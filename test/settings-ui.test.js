@@ -54,9 +54,9 @@ test('history cleanup includes activity namespaces without deleting settings or 
 test('Groq remains visible when an older main process returns an incomplete provider list', () => {
   const vm = require('node:vm');
   const app = read('app.js');
-  const start = app.indexOf('function ensureProviderRegistry(savedSettings) {');
+  const start = app.indexOf('const REQUIRED_PROVIDER_PRESETS = {');
   const end = app.indexOf('\nconst providerLabels', start);
-  assert.ok(start >= 0 && end > start, 'renderer fallback registry helper must exist');
+  assert.ok(start >= 0 && end > start, 'renderer fallback provider registry must exist');
   const helper = app.slice(start, end);
   const ensureProviderRegistry = vm.runInNewContext(helper + '; ensureProviderRegistry');
   const settings = { providers: { openai: { base: 'https://api.openai.com/v1' } } };
