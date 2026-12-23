@@ -1,0 +1,55 @@
+{
+  "name": "fluffy-scold",
+  "version": "0.1.0",
+  "description": "A floating Windows desktop agent with voice and connected tools.",
+  "main": "main.js",
+  "author": "Fluffy Scold contributors",
+  "license": "MIT",
+  "scripts": {
+    "prestart": "node build-voice.js",
+    "start": "electron .",
+    "predist:win": "node build-voice.js",
+    "dist:win": "electron-builder --win nsis"
+  },
+  "dependencies": {
+    "docx": "^9.19.0",
+    "mammoth": "1.13.1",
+    "pdfjs-dist": "6.5.438"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.github.realahmad07.fluffyscold",
+    "productName": "Fluffy Scold",
+    "extraResources": [
+      {
+        "from": "native/FluffyVoice.exe",
+        "to": "FluffyVoice.exe"
+      },
+      {
+        "from": "assets/fluffy-tray.png",
+        "to": "fluffy-tray.png"
+      }
+    ],
+    "files": [
+      "*.js",
+      "*.html",
+      "*.css",
+      "assets/**/*"
+    ],
+    "win": {
+      "icon": "assets/fluffy.ico",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "installerIcon": "assets/fluffy.ico",
+      "uninstallerIcon": "assets/fluffy.ico",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

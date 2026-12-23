@@ -1,0 +1,10 @@
+node_modules/
+dist/
+release/
+out/
+*.log
+.env*
+!.env.example
+native/FluffyVoice.exe
+.DS_Store
+Thumbs.db

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Fluffy Scold</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="agent">
+    <header class="agent-header">
+      <div class="brand"><img src="assets/fluffy-icon.png" alt=""><div><strong>Fluffy Scold</strong><small>Desktop agent</small></div></div>
+      <div class="header-actions">
+        <button id="expand" title="Resize conversation">Expand</button>
+        <button id="settings-open" title="Open settings">Settings</button>
+      </div>
+    </header>
+    <section class="thread" id="agent-thread" aria-label="Conversation" aria-live="polite"></section>
+    <form class="composer" id="agent-form">
+      <label class="sr-only" for="agent-input">Give Fluffy a task</label>
+      <textarea id="agent-input" rows="3" placeholder="Ask Fluffy to do something…"></textarea>
+      <div class="composer-actions">
+        <button type="button" id="mic" title="Voice typing" aria-label="Voice typing">🎙</button>
+        <button type="button" id="read-reply">Read</button>
+        <button class="primary" type="submit">Send ↑</button>
+      </div>
+    </form>
+    <footer>Ctrl + Shift + Space · Open agent &nbsp; | &nbsp; Ctrl + Shift + D · Voice</footer>
+  </main>
+  <dialog id="settings-dialog">
+    <form id="settings-form">
+      <div class="dialog-heading"><h2>Agent settings</h2><button type="button" id="settings-close" aria-label="Close settings">×</button></div>
+      <label>Model provider<select id="provider"></select></label>
+      <label>Model name<input id="model" required></label>
+      <label>API base URL<input id="api-base" required></label>
+      <label>API key<input id="api-key" type="password" autocomplete="off" placeholder="Leave blank to keep the saved key"></label>
+      <p id="key-status" class="muted"></p>
+      <label>Personality<select id="personality"><option value="adaptive">Adaptive</option><option value="encouraging">Encouraging</option><option value="playful">Playful</option><option value="focused">Focused</option></select></label>
+      <label class="check"><input type="checkbox" id="speak-replies"> Read replies aloud</label>
+      <p id="settings-error" class="error" role="status"></p>
+      <button class="primary" type="submit">Save settings</button>
+    </form>
+  </dialog>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="agent-voice.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
