@@ -230,7 +230,48 @@ button:disabled{cursor:default;opacity:.55}
   .welcome-copy{margin-bottom:16px;font-size:10px}
   .welcome-orb{width:76px;height:76px;border-radius:24px}
   .welcome-orb img{width:66px;height:66px}
-  .agent:not(.sidebar-collapsed) .sidebar{position:absolute;top:8px;bottom:8px;left:8px;z-index:25;width:220px;flex-basis:220px;border:1px solid #e8e2f1;border-radius:15px;box-shadow:0 12px 30px rgba(31,23,66,.16)}
+  .agent:not(.sidebar-collapsed) .sidebar{position:absolute;top:54px;bottom:8px;left:8px;z-index:25;width:220px;flex-basis:220px;border:1px solid #dfe2e8;border-radius:0 0 5px 5px;box-shadow:0 8px 20px rgba(31,23,66,.12)}
   .sidebar-collapsed .sidebar{width:0}
 }
+
+/* Keep the workspace surfaces restrained and easy to scan. */
+.app-shell{border-color:#e3e5ea;border-radius:15px;background:#fff;box-shadow:0 12px 34px rgba(30,34,48,.15)}
+.sidebar{background:#f7f7f9;border-right-color:#e2e4e9}
+.chat-header{background:#fff;border-bottom-color:#e5e7eb}
+.new-chat-button,.space-section select,.activity-item,.sidebar-footer>button,
+.icon-button,.connection-pill,.suggestion-card,.suggestion-icon,.user-message,
+.composer,.send-button,.task-settings>summary,.task-settings-popover,
+.task-settings-popover select,.task-settings-popover button,.office-context,
+.screen-panel,.screen-panel select,.screen-panel button,.app-dialog,
+.dialog-close,.app-dialog input:not([type=checkbox]),.app-dialog select,
+.app-dialog textarea,.primary,.companion-settings,.companion-preview-row button,
+.danger-button,.history-item,.toast{border-radius:5px}
+.new-chat-button{border-color:#dfe2e8;background:#fff;box-shadow:none}
+.new-chat-button:hover{border-color:#c8cbd3;background:#f9f9fb}
+.new-chat-icon{border-radius:4px;background:#f0eef6}
+.space-section select,.history-item{border-color:#dfe2e8;background:#fff}
+.activity-item:hover{border-color:#e2e4e9;background:#eef0f3}
+.sidebar-footer>button:hover,.icon-button:hover{background:#eef0f3;color:#343640}
+.connection-pill{border-color:#e2e4e9;background:#fff}
+.welcome-orb{border-radius:16px;background:#f6f4fa;box-shadow:none}
+.welcome-orb:before{display:none}
+.suggestion-card{border-color:#dfe2e8;border-radius:5px;background:#fff;box-shadow:none}
+.suggestion-card:hover{transform:none;border-color:#bcb5d1;background:#f8f7fa;box-shadow:none}
+.suggestion-icon{border-radius:4px;background:#f0eef6}
+.user-message{border-color:#e0e2e7;background:#f0f1f3;color:#343640;box-shadow:none}
+.composer{border-color:#d8dbe1;background:#fff;box-shadow:none}
+.composer:focus-within{border-color:#9d91bd;box-shadow:0 0 0 2px rgba(115,88,216,.14)}
+.send-button{background:#6753a5;box-shadow:none}
+.send-button:hover{filter:brightness(1.08);transform:none}
+.task-settings-popover{border-color:#dfe2e8;box-shadow:0 8px 24px rgba(30,34,48,.12)}
+.office-context,.screen-panel{border-color:#dfe2e8;background:#f7f7f9}
+.app-dialog{border-color:#dfe2e8;box-shadow:0 18px 50px rgba(30,34,48,.2)}
+.dialog-close{background:#eef0f3}
+.app-dialog input:focus,.app-dialog select:focus,.app-dialog textarea:focus{border-color:#9285b4;box-shadow:0 0 0 2px rgba(115,88,216,.12)}
+.companion-settings{border-color:#dfe2e8}
+.history-item:hover{background:#f4f4f6}
+.icon-button.sidebar-toggle{position:relative;z-index:30;width:36px;height:36px;border:1px solid #dfe2e8;border-radius:5px;background:#fff;color:#3b3d46;-webkit-app-region:no-drag;pointer-events:auto}
+.icon-button.sidebar-toggle:hover,.icon-button.sidebar-toggle[aria-expanded="true"]{border-color:#c9c3d7;background:#f2f0f6;color:#35313e}
+.icon-button.sidebar-toggle:focus-visible{outline:2px solid #7865ad;outline-offset:2px}
+@media(max-width:560px){.chat-header{position:relative;z-index:26}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}

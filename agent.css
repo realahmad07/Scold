@@ -43,3 +43,14 @@
   margin:5px 0;padding:6px 8px;border-left:2px solid #a48fe0;
   background:#faf8ff;color:#81749f;font-size:9px
 }
+
+.artifact-card,.observation-preview{border-color:#dfe2e8;border-radius:6px;background:#fff;box-shadow:none}
+.artifact-card input,.artifact-card textarea,.artifact-controls button,.artifact-controls select,
+.observation-preview pre,.screen-preview-image,.screen-guide img,.screen-typed-text,
+.screen-steering-controls,.screen-steering-controls button{border-radius:4px}
+.artifact-card input,.artifact-card textarea,.artifact-controls button,.artifact-controls select,
+.screen-typed-text,.screen-steering-controls{border-color:#dfe2e8}
+.observation-preview{background:#f7f7f9}
+.observation-preview pre{background:#eef0f3}
+.screen-steering-controls{background:#f7f7f9}
+.screen-steering-controls button{border-color:#d1ccd9;background:#eeecf2;color:#514964}

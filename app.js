@@ -203,8 +203,22 @@ function autoSizeComposer() {
   input.style.height = 'auto';
   input.style.height = Math.min(input.scrollHeight, 140) + 'px';
 }
+function setSidebarOpen(open) {
+  const isOpen = Boolean(open);
+  const sidebar = $('#sidebar'), toggle = $('#sidebar-toggle');
+  $('.agent').classList.toggle('sidebar-collapsed', !isOpen);
+  sidebar.setAttribute('aria-hidden', String(!isOpen));
+  sidebar.inert = !isOpen;
+  toggle.setAttribute('aria-expanded', String(isOpen));
+  toggle.setAttribute('aria-label', isOpen ? 'Close workspace menu' : 'Open workspace menu');
+  toggle.title = isOpen ? 'Close workspace menu' : 'Open workspace menu';
+}
 function initializeChatChrome() {
-  $('#sidebar-toggle').onclick = () => $('.agent').classList.toggle('sidebar-collapsed');
+  const agent = $('.agent');
+  setSidebarOpen(!agent.classList.contains('sidebar-collapsed'));
+  $('#sidebar-toggle').addEventListener('click', () => {
+    setSidebarOpen($('.agent').classList.contains('sidebar-collapsed'));
+  });
   $('#new-chat').onclick = () => {
     if (activeAgentRun || activeScreenTask) { toast('Finish or stop the current task first.'); return; }
     $('#history-open').click();
@@ -216,7 +230,7 @@ function initializeChatChrome() {
     expanded = !expanded;
     $('#expand').textContent = expanded ? '⤡' : '⤢';
     $('#expand').title = expanded ? 'Compact chat' : 'Expand chat';
-    $('.agent').classList.toggle('sidebar-collapsed', !expanded);
+    setSidebarOpen(expanded);
     try { await window.fluffy.setExpanded(expanded); } catch (error) { toast(error.message); }
   };
   $('#agent-input').addEventListener('input', autoSizeComposer);

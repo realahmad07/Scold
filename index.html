@@ -11,7 +11,7 @@
 <body class="app-body">
   <main class="agent sidebar-collapsed" aria-label="Fluffy Scold chat">
     <div class="app-shell">
-      <aside class="sidebar" id="sidebar" aria-label="Workspace sidebar">
+      <aside class="sidebar" id="sidebar" aria-label="Workspace sidebar" aria-hidden="true">
         <button class="new-chat-button" id="new-chat" type="button">
           <span class="new-chat-icon">＋</span><span>New chat</span><kbd>Ctrl K</kbd>
         </button>
@@ -43,7 +43,7 @@
       <section class="chat-shell">
         <header class="chat-header">
           <div class="chat-header-left">
-            <button class="icon-button sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Toggle sidebar" title="Toggle sidebar">☰</button>
+            <button class="icon-button sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Open workspace menu" title="Open workspace menu" aria-controls="sidebar" aria-expanded="false">☰</button>
             <div class="chat-brand">
               <img src="assets/fluffy-icon.png" alt="">
               <div><strong>Fluffy</strong><small id="header-space-label">Personal space</small></div>
