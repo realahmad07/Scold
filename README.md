@@ -13,6 +13,7 @@ The interaction draws inspiration from [Freefall](https://github.com/walidboulan
 - Ask the agent to choose a local file or folder, read supported documents, open an app or web page, and work through a multi-step plan.
 - Create editable documents, presentations, and spreadsheets in the conversation. Save them as Word, PDF, text, Markdown, PowerPoint, or Excel files as appropriate.
 - Choose a working folder and ask the agent to create files there. It can also propose replacements for text, Markdown, CSV, and JSON files for your approval.
+- Connect to an open Word, Excel, or PowerPoint file. Preview text, approve edits in the conversation, and save the file when ready.
 - Copy text to the Windows clipboard or use clipboard text as the starting point for a task.
 - Choose Ask first, Act and report, or Plan only for each task. File contents and each window preview are shown for approval before they are sent to the model.
 - Start a new conversation or restore an archived one from History.
@@ -44,6 +45,7 @@ Use **Ctrl+Shift+Space** to open the agent and **Ctrl+Shift+D** to start or stop
 - “Choose a folder and turn the meeting notes into a Word report in that folder.”
 - “Use the text on my clipboard to draft a concise reply, then copy the reply.”
 - “Open PowerPoint.”
+- Choose an open Word file with **Office**, then ask “Replace the meeting date with Friday.”
 - With **On-screen control**, choose an open app window and ask the agent to work in it. Review the preview before each share.
 
 Local commands such as “double click at 240, 160,” “press ctrl+f,” and “drag from 100, 120 to 400, 120” use the selected window without sending its preview to a model. Coordinates refer to the displayed preview.
@@ -59,6 +61,8 @@ Conversation text is sent to the configured provider when planning. Selected fil
 The local connector reads text, Markdown, CSV, JSON, Word, text-based PDF, and Excel files up to 15 MB. Scanned PDFs need OCR outside the app. Web links are opened in the browser; the agent does not read browser contents through the link tool. Hosted Google Drive and Calendar connectors are not included in this release.
 
 Folder output supports new DOCX, PDF, TXT, Markdown, PPTX, and XLSX artifacts. Text, Markdown, CSV, and JSON files can be created or replaced after reviewing the proposed content. Replacing an existing file always requires approval. Clipboard text is shown for approval before it is sent to the model.
+
+The Office connector uses locally running desktop Office applications. Choose an open file and review its text before sending it to a model. Word supports appending and replacing unique text, Excel supports updating cells and formulas, and PowerPoint supports appending slides. Edits require approval and stay in the open application until you explicitly save. See [Office workflows](docs/workflows.md#work-with-open-office-files) for local commands and limits.
 
 ## Build for Windows
 

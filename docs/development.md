@@ -2,7 +2,7 @@
 
 ## Project layout
 
-The root JavaScript files are intentionally small modules. See [Architecture](architecture.md) for the process map. The HTML and CSS files implement the two windows. The native folder contains the C# source for the Windows voice and input helpers.
+The root JavaScript files are intentionally small modules. See [Architecture](architecture.md) for the process map. The HTML and CSS files implement the two windows. The native folder contains the C# source for the Windows voice, input, and Office helpers.
 
 ## Run locally
 
@@ -13,7 +13,7 @@ npm install
 npm start
 ~~~
 
-The prestart script compiles both helpers into the native folder. The generated executables are excluded from Git. If the compiler or speech assembly is unavailable, install the corresponding Windows .NET Framework components before starting from source.
+The prestart script compiles the three helpers into the native folder. The generated executables are excluded from Git. If the compiler or speech assembly is unavailable, install the corresponding Windows .NET Framework components before starting from source. The Office helper requires the desktop Office application for the chosen file at runtime.
 
 ## Build
 
@@ -21,7 +21,7 @@ The prestart script compiles both helpers into the native folder. The generated 
 npm run dist:win
 ~~~
 
-The prebuild script compiles both helpers, then Electron Builder creates the Windows NSIS installer in dist. For an unpacked application, run
+The prebuild script compiles the helpers, then Electron Builder creates the Windows NSIS installer in dist. For an unpacked application, run
 
 ~~~powershell
 npm run prestart
@@ -39,8 +39,9 @@ Generated packages and dependencies are excluded from source control.
 - Add model adapters in model-client.js. Keep the common request and response contract consistent across providers.
 - Add companion moods in companion.js and companion.css, and send the state from the agent renderer.
 - Update desktop-actions.js, desktop.js, and native/FluffyDesktop.cs together when adding a window action. The build-native.js script compiles the helper.
+- Office operations live in office.js, office-ui.js, and native/FluffyOffice.cs. Update the planner tool description and renderer together when adding an edit type. Keep previews and saves explicit, and check the target again before applying an edit.
 
-Keep file selection and window sharing visible in the conversation. When a tool returns selected content, show it for approval before the next model request. Report the actual outcome of each step so a later planning round can use it.
+Keep file selection and window sharing visible in the conversation. When a tool returns selected content, show it for approval before the next model request. Report the actual outcome of each step so a later planning round can use it. Office helper errors can follow a partial edit or save, so tell the user to inspect the open file before retrying.
 
 ## Release checklist
 

@@ -14,6 +14,8 @@ flowchart LR
   Desktop --> Input[Windows input helper]
   Main --> Files[Local file and app tools]
   Main --> Workspace[Selected folder and clipboard]
+  Main --> Office[Office connector]
+  Office --> OfficeHelper[Windows Office helper]
   Main --> Exports[Artifact exporters]
   Main --> Voice[Windows voice helper]
   Agent --> History[Local conversation history]
@@ -33,6 +35,8 @@ flowchart LR
 | Windows input helper | Maps preview coordinates to the selected window and performs pointer, keyboard, typing, and scrolling actions. |
 | Document tools | Open Windows pickers, extract supported document text, list a chosen folder, launch apps, and open web links. |
 | Workspace connector | Creates files in the chosen folder, previews text replacements, and reads or writes clipboard text on request. |
+| Office connector | Lists running Office files, manages the selected file, previews edits, and requests explicit approval before edits or saves. |
+| Windows Office helper | Uses the desktop Office object models to read and modify the selected Word, Excel, or PowerPoint file. |
 | Artifact exporters | Turn editable conversation artifacts into Word, PDF, text, Markdown, PowerPoint, or Excel files. |
 | Voice helper | Uses Windows System.Speech for local dictation and reports interim and final text to the agent. |
 | Sessions | Store the current conversation and up to ten archives in the application’s local browser storage. |
@@ -68,3 +72,9 @@ The current implementation uses a foreground Windows input controller. It does n
 The document picker records the selected working folder in the main process. The workspace connector prepares a proposed file in memory and returns its preview to the agent. The renderer requests approval for replacements and for new files in Ask first mode. Act and report can create a new file in the selected folder after the plan is displayed. A prepared write expires after five minutes.
 
 New exported artifacts use the same serializers as the Save file action. Text replacements support TXT, Markdown, CSV, and JSON. The connector checks whether the existing text changed since the preview before writing it. Exported binary artifacts require a new name. Clipboard reads are previewed before model sharing.
+
+## Office connection
+
+The Office helper attaches to running desktop Office applications through their COM object models. The main process keeps file locators and exposes opaque choices to the renderer. The user selects an open document and reviews its extracted text before it can be shared with the configured provider. The preview includes up to 23,000 characters and is also limited to 12 worksheets, 100 rows and 20 columns per used range, or 80 slides.
+
+An edit is prepared in the main process and displayed for approval. The helper checks the relevant content again before applying the edit. Word checks the document text, Excel checks the target cells, and PowerPoint checks the slide count. Edits affect the open application. Saving requires a separate approval and uses the existing file or a destination selected in the Windows save dialog. A failed or interrupted Office operation may have partially completed, so inspect the open file before retrying.

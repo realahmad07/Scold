@@ -29,6 +29,28 @@ Ask the agent to choose a working folder and create a file there. Select the fol
 
 The selected folder remains available until another folder is chosen or the app closes. Use **Plan only** to see the proposal without running its steps.
 
+## Work with open Office files
+
+Open a document in the desktop version of Word, Excel, or PowerPoint. Click **Office** in the agent, select the file, and choose **Preview file**. Review the extracted text and the provider destination before choosing **Use with next request**. The preview applies to one connected request. The file stays selected locally for later Office commands. Use **Remove** in the composer to clear the selection.
+
+Ask the agent to change the selected file. Review the proposed edit and choose **Apply edit**. The change appears in the open Office application. Ask to save it when ready, then review the destination and choose **Save file**. Edits and saves always request approval, including in **Act and report** mode. **Plan only** leaves the file unchanged.
+
+Local commands work without a model request. Choose a file with **Office** before sending a command. The selected file remains available for subsequent local commands. The same preview and approval steps apply.
+
+~~~text
+/office append Follow up on the proposal Friday.
+/office replace Tuesday => Wednesday
+/office cell Sheet1!B2 = 42
+/office cell Sheet1!C2 = =B2*2
+/office slide Project update | Timeline confirmed | Next review Friday
+/office save
+/office save as
+~~~
+
+Word replacement requires text that occurs exactly once. Excel accepts a single cell address in a local command. PowerPoint adds a title and bullet list at the end of the presentation. The model can propose changes to up to 100 Excel cells at once.
+
+The connector reads text from the open application. Previews include up to 23,000 characters, with additional limits of 12 worksheets, 100 rows and 20 columns per used range, or 80 slides. Formatting, charts, and embedded objects are outside the text preview. A file in Protected View or an Office instance unavailable to the connector may not appear. Close Office dialogs and try again if the file is missing. Inspect the open file if an edit or save reports an error before retrying.
+
 ## Use the clipboard
 
 Ask “Summarize the text on my clipboard” or “Copy the result to my clipboard.” Before clipboard text is sent to the model, review the local preview and choose **Send content and continue**. Copying new text replaces the current clipboard contents. Ask first mode displays the text for approval.
