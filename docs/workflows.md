@@ -2,13 +2,13 @@
 
 ## Open and speak
 
-Click the cloud or press Ctrl+Shift+Space. Click the microphone or press Ctrl+Shift+D to toggle Windows dictation. Interim text appears near the input. Final text is inserted into the composer so you can edit it before sending. Settings can enable spoken replies when a matching local voice is available.
+Click the animated Fluffy icon in the desktop corner or press Ctrl+Shift+Space. The companion stays available when you minimize or hide the frameless chat. Click the microphone or press Ctrl+Shift+D to toggle Windows dictation. Interim text appears near the input. Final text is inserted into the composer so you can edit it before sending. Settings can enable spoken replies when a matching local voice is available.
 
 ## Customize the companion
 
-Open **Settings** and expand **Cloud companion appearance**. Choose a local PNG, GIF, or WebP image up to 5 MB, or select **Use default** to restore the cloud. Choose a size and whether to animate the companion or show its status label. Save settings to apply the changes.
+Open **Settings** and expand **Corner companion appearance**. Choose a local PNG, GIF, or WebP image up to 5 MB, or select **Use default** to restore the cloud. Choose a size and whether to animate the companion or show its status label. Save settings to apply the changes.
 
-Drag the handle below the companion to move it. Its position and appearance are stored on this PC. Turning off animation freezes the image and stops the companion’s pose motion. Windows reduced-motion preferences are also respected.
+Drag the handle below the companion to move it. Its position and appearance are stored on this PC. Turning off animation freezes the image and stops the companion’s pose motion. The icon floats gently while idle and changes its movement and status accent for thinking, planning, working, listening, and completion. Windows reduced-motion preferences are also respected.
 
 ## Connected tools
 
@@ -107,6 +107,25 @@ Some app interactions require the user to complete a step. The controller operat
 If another window covers the proposed pointer position, move it aside and retry. Use **Stop after this step** while an action batch is running to prevent further rounds.
 
 If a preview is blank, Fluffy can try a second local capture of the selected window. Restore the app if it is minimized. Some applications may still return no usable preview.
+
+## Spaces and recent activity
+
+Use **＋** beside Spaces to create a local Space for a project or recurring area of work. Give it a name and add instructions such as goals, background, preferred output format, or project conventions. Fluffy includes this user-authored text when planning browser/file tasks and selected-window tasks in that Space.
+
+Each Space has its own conversation history. Spaces are stored on this PC, not in a cloud account. They do not automatically scan folders or infer project state. Select **Personal** for general work or switch to a named Space. Edit or delete a Space from the sidebar.
+
+The Recent activity list records the last twelve requests with their Space and time. Selecting an item fills the composer with a continuation prompt; it does not silently resume or run the task.
+
+## Chat window controls
+
+The chat is frameless and can be hidden or minimized without closing the corner companion. Use the top-right controls to expand, minimize or hide it. Global shortcuts:
+
+- **Ctrl+Shift+Space** — open the chat.
+- **Ctrl+Shift+D** — start or stop local dictation.
+- **Ctrl+Shift+Backspace** — request a stop for the current task.
+- **Ctrl+K** — start a new chat and archive the active conversation.
+
+The tray menu also has a Stop current task action. A stop request prevents additional planning rounds; it cannot undo an action that has already reached another application.
 
 ## Conversations
 

@@ -1,24 +1,27 @@
 [hidden]{display:none!important}
-.task-options,.artifact-controls,.screen-panel>div,.screen-preview-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.task-options{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:7px;margin-bottom:6px}
-.task-options label,.screen-panel small{color:#6d6585;font-size:10px}
-select,.artifact-card input,.artifact-card textarea{border:1px solid var(--line);border-radius:7px;background:white;color:inherit;padding:5px}
-.screen-panel{padding:8px;background:#f6f3ff;border:1px solid var(--line);border-radius:8px;margin-bottom:7px}
-.screen-panel>div{margin:5px 0}.screen-panel select{flex:1;min-width:0}
-.screen-preview-image,.screen-guide img{display:block;width:100%;border-radius:7px;margin:8px 0}
-.screen-guide{position:relative}.screen-guide-marker{position:absolute;background:#6552cc;color:white;border-radius:50%;padding:2px 6px}
-.screen-typed-text{white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:6px;padding:6px;margin:4px 0;font:inherit}
-.screen-action-list,.step-list{padding-left:20px;margin:7px 0}.step-list .done{color:#40805d}.step-list .running{font-weight:600}
-.artifact-card,.observation-preview{white-space:normal;width:100%;border:1px solid #d8d0f2;background:#fff;border-radius:10px;padding:10px;margin:9px 0}
-.artifact-card input,.artifact-card textarea{width:100%;margin:4px 0}
-.artifact-card textarea{font-family:inherit;min-height:60px;resize:vertical}
-.artifact-controls{margin-top:6px}.artifact-controls button{padding:5px 8px}
-.observation-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto;font:11px/1.45 Consolas,monospace}
-.assistant-message p{margin:3px 0 7px}.assistant-message{width:fit-content;min-width:0}
-#history-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
-.history-item{text-align:left;overflow-wrap:anywhere}
-.office-context{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px}
+.step-list,.screen-action-list{padding-left:20px;margin:8px 0}
+.step-list li,.screen-action-list li{padding:3px 0;color:#6d657d;font-size:11px}
+.step-list .done{color:#488d6b}
+.step-list .running{color:#5f47bb;font-weight:700}
+.artifact-card,.observation-preview{
+  width:100%;margin:10px 0;padding:12px;border:1px solid #e5deef;border-radius:13px;
+  background:#fff;box-shadow:0 4px 15px rgba(49,36,89,.04);white-space:normal
+}
+.artifact-card input,.artifact-card textarea{width:100%;margin:5px 0;padding:8px;border:1px solid #e8e3ef;border-radius:8px;background:#fcfbff;color:#383248}
+.artifact-card textarea{min-height:60px;resize:vertical;font-family:inherit}
+.artifact-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:8px}
+.artifact-controls button,.artifact-controls select{padding:6px 9px;border:1px solid #e8e3ef;border-radius:8px;background:#fff;color:#6d6480;font-size:10px}
+.artifact-controls .primary{border-color:#7358d8;background:#7358d8;color:#fff}
+.observation-preview{border-color:#e3dbf4;background:#fbfaff}
+.observation-preview pre{max-height:180px;overflow:auto;margin:8px 0;padding:9px;border-radius:8px;background:#f5f2fb;color:#625a72;font:10px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.observation-preview p{color:#756c88;font-size:10px}
+.screen-preview-image,.screen-guide img{display:block;width:100%;height:auto;margin:9px 0;border:1px solid #e7e2ef;border-radius:10px}
+.screen-guide{position:relative;margin:10px 0}
+.screen-guide-marker{position:absolute;display:grid;place-items:center;min-width:21px;height:21px;padding:0 5px;border:2px solid #fff;border-radius:50%;background:#7659d6;color:#fff;font-size:9px;font-weight:750;box-shadow:0 2px 9px rgba(49,30,112,.35);transform:translate(-50%,-50%)}
+.screen-action-list{counter-reset:screen-step}
+.screen-typed-text{max-height:130px;overflow:auto;margin:5px 0;padding:7px;border:1px solid #e8e3ef;border-radius:8px;background:#fff;color:#655e75;font:10px/1.45 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.tool-result{margin:8px 0;padding:8px 10px;border-left:2px solid #a892df;border-radius:0 8px 8px 0;background:#f8f5ff;color:#64577f;font-size:10px;line-height:1.5}
+.assistant-message .artifact-card,.assistant-message .observation-preview{margin-left:0}
 .office-context span{overflow-wrap:anywhere}
 .office-picker select{width:100%;margin:5px 0}
 .office-picker button{margin:3px}
-

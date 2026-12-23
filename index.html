@@ -3,48 +3,130 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f7f5ff">
   <title>Fluffy Scold</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="agent.css">
 </head>
-<body>
-  <main class="agent">
-    <header class="agent-header">
-      <div class="brand"><img src="assets/fluffy-icon.png" alt=""><div><strong>Fluffy Scold</strong><small>Desktop agent</small></div></div>
-      <div class="header-actions">
-        <button id="history-open" title="Conversation history">History</button>
-        <button id="expand" title="Resize conversation">Expand</button>
-        <button id="settings-open" title="Open settings">Settings</button>
-      </div>
-    </header>
-    <section class="thread" id="agent-thread" aria-label="Conversation" aria-live="polite"></section>
-    <form class="composer" id="agent-form">
-      <div class="task-options">
-        <label>Method <select id="task-method"><option value="tools">Connected tools</option><option value="screen">On-screen control</option></select></label>
-        <label>Mode <select id="task-mode"><option value="ask">Ask first</option><option value="act">Act and report</option><option value="plan">Plan only</option></select></label>
-      </div>
-      <div id="screen-panel" class="screen-panel" hidden>
-        <label for="screen-window-select">Selected app window</label>
-        <div><select id="screen-window-select"><option value="">Choose a window…</option></select><button type="button" id="refresh-screen">Refresh</button></div>
-        <small>Review each window preview before sharing it with your model.</small>
-      </div>
-      <div id="office-context" class="screen-panel office-context" hidden>
-        <span id="office-context-label"></span><button type="button" id="office-context-remove">Remove</button>
-      </div>
-      <label class="sr-only" for="agent-input">Give Fluffy a task</label>
-      <textarea id="agent-input" rows="3" placeholder="Ask Fluffy to do something…"></textarea>
-      <div class="composer-actions">
-        <button type="button" id="mic" title="Voice typing" aria-label="Voice typing">🎙</button>
-        <button type="button" id="read-reply">Read</button>
-        <button type="button" id="office-open" title="Choose an open Office file">Office</button>
-        <button class="primary" type="submit">Send ↑</button>
-      </div>
-    </form>
-    <footer>Ctrl + Shift + Space · Open agent &nbsp; | &nbsp; Ctrl + Shift + D · Voice</footer>
+<body class="app-body">
+  <main class="agent sidebar-collapsed" aria-label="Fluffy Scold chat">
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar" aria-label="Workspace sidebar">
+        <button class="new-chat-button" id="new-chat" type="button">
+          <span class="new-chat-icon">＋</span><span>New chat</span><kbd>Ctrl K</kbd>
+        </button>
+
+        <section class="sidebar-section space-section">
+          <div class="sidebar-section-heading"><span>Spaces</span><button id="space-manage" type="button" title="Manage this space">＋</button></div>
+          <select id="space-select" aria-label="Active space"></select>
+          <p id="space-description" class="space-description">A focused place for related work and context.</p>
+        </section>
+
+        <section class="sidebar-section activity-section">
+          <div class="sidebar-section-heading"><span>Recent activity</span><span class="live-dot"></span></div>
+          <div id="activity-list" class="activity-list">
+            <p class="sidebar-empty">Your recent tasks will appear here.</p>
+          </div>
+        </section>
+
+        <div class="sidebar-footer">
+          <button id="history-open" type="button"><span>◷</span> Conversation history</button>
+          <button id="settings-open" type="button"><span>⚙</span> Settings</button>
+          <div class="sidebar-identity">
+            <img src="assets/fluffy-icon.png" alt="">
+            <div><strong>Fluffy Scold</strong><small>Local desktop companion</small></div>
+            <span class="identity-status" title="Ready"></span>
+          </div>
+        </div>
+      </aside>
+
+      <section class="chat-shell">
+        <header class="chat-header">
+          <div class="chat-header-left">
+            <button class="icon-button sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Toggle sidebar" title="Toggle sidebar">☰</button>
+            <div class="chat-brand">
+              <img src="assets/fluffy-icon.png" alt="">
+              <div><strong>Fluffy</strong><small id="header-space-label">Personal space</small></div>
+            </div>
+            <span class="connection-pill"><span></span> Ready</span>
+          </div>
+          <div class="window-actions">
+            <button class="icon-button" id="expand" type="button" title="Expand chat" aria-label="Expand chat">⤢</button>
+            <button class="icon-button" id="window-minimize" type="button" title="Minimize" aria-label="Minimize">−</button>
+            <button class="icon-button close-button" id="window-hide" type="button" title="Hide chat" aria-label="Hide chat">×</button>
+          </div>
+        </header>
+
+        <div class="thread-stage">
+          <div class="welcome-panel" id="welcome-panel">
+            <div class="welcome-orb"><img src="assets/fluffy-cloud.gif" alt=""></div>
+            <p class="eyebrow">YOUR DESKTOP COMPANION</p>
+            <h1>What can we get done?</h1>
+            <p class="welcome-copy">Ask a question, work across your apps, or hand off a task. You stay in control while Fluffy handles the steps.</p>
+            <div class="suggestion-grid">
+              <button type="button" class="suggestion-card" data-prompt="Research the latest developments in AI agents and create a concise briefing.">
+                <span class="suggestion-icon">⌕</span><span><strong>Research something</strong><small>Find information and make a briefing</small></span>
+              </button>
+              <button type="button" class="suggestion-card" data-prompt="Help me organize and summarize a document I choose.">
+                <span class="suggestion-icon">▤</span><span><strong>Work with files</strong><small>Read, organize and create documents</small></span>
+              </button>
+              <button type="button" class="suggestion-card" data-prompt="Open Chrome and search for the official documentation for my current task.">
+                <span class="suggestion-icon">◉</span><span><strong>Use my browser</strong><small>Search, navigate and control media</small></span>
+              </button>
+              <button type="button" class="suggestion-card" data-prompt="Look at the app window I select and guide me through the task.">
+                <span class="suggestion-icon">▧</span><span><strong>Help on my screen</strong><small>See an app and guide the next steps</small></span>
+              </button>
+            </div>
+          </div>
+
+          <section class="thread" id="agent-thread" aria-label="Conversation" aria-live="polite"></section>
+        </div>
+
+        <form class="composer" id="agent-form">
+          <div id="office-context" class="office-context" hidden>
+            <span id="office-context-label"></span><button type="button" id="office-context-remove" aria-label="Remove Office context">×</button>
+          </div>
+
+          <div id="screen-panel" class="screen-panel" hidden>
+            <label for="screen-window-select">Choose the app window to work with</label>
+            <div><select id="screen-window-select"><option value="">Choose a window…</option></select><button type="button" id="refresh-screen">Refresh</button></div>
+            <small>Preview and approve every screen share before it reaches your model.</small>
+          </div>
+
+          <label class="sr-only" for="agent-input">Message Fluffy</label>
+          <textarea id="agent-input" rows="1" placeholder="Message Fluffy…" autocomplete="off"></textarea>
+          <div class="composer-bottom">
+            <div class="composer-tools">
+              <button type="button" class="composer-tool" id="mic" title="Voice input" aria-label="Voice input">⌁</button>
+              <button type="button" class="composer-tool" id="office-open" title="Choose an open Office file" aria-label="Choose Office file">▤</button>
+              <details class="task-settings">
+                <summary title="Task settings" aria-label="Task settings">⚙</summary>
+                <div class="task-settings-popover">
+                  <label>Work method
+                    <select id="task-method"><option value="tools">Connected tools and browser</option><option value="screen">On-screen control</option></select>
+                  </label>
+                  <label>Approval mode
+                    <select id="task-mode"><option value="ask">Ask before actions</option><option value="act">Act and report</option><option value="plan">Plan only</option></select>
+                  </label>
+                  <p>Screen sharing, file changes and sensitive actions keep their own approval checks.</p>
+                  <button type="button" id="read-reply">Read last reply aloud</button>
+                </div>
+              </details>
+            </div>
+            <div class="composer-right">
+              <span class="composer-hint">Enter to send · Shift + Enter for a new line</span>
+              <button class="send-button" id="send-button" type="submit" aria-label="Send message" title="Send message">↑</button>
+            </div>
+          </div>
+          <footer class="composer-footer"><span>Fluffy may make mistakes. Review important actions.</span><span>Ctrl + Shift + Space · Open &nbsp; Ctrl + Shift + Backspace · Stop</span></footer>
+        </form>
+      </section>
+    </div>
   </main>
-  <dialog id="settings-dialog">
+
+  <dialog id="settings-dialog" class="app-dialog">
     <form id="settings-form">
-      <div class="dialog-heading"><h2>Agent settings</h2><button type="button" id="settings-close" aria-label="Close settings">×</button></div>
+      <div class="dialog-heading"><div><p class="eyebrow">PREFERENCES</p><h2>Agent settings</h2></div><button type="button" id="settings-close" class="dialog-close" aria-label="Close settings">×</button></div>
       <label>Model provider<select id="provider"></select></label>
       <label>Model name<input id="model" required></label>
       <label>API base URL<input id="api-base" required></label>
@@ -53,29 +135,38 @@
       <label>Personality<select id="personality"><option value="adaptive">Adaptive</option><option value="encouraging">Encouraging</option><option value="playful">Playful</option><option value="focused">Focused</option></select></label>
       <label class="check"><input type="checkbox" id="speak-replies"> Read replies aloud</label>
       <details class="companion-settings">
-        <summary>Cloud companion appearance</summary>
+        <summary>Corner companion appearance</summary>
         <div class="companion-preview-row">
-          <img id="companion-preview" src="assets/fluffy-cloud.gif" alt="Companion preview">
-          <div>
-            <button type="button" id="companion-image-pick">Choose image</button>
-            <button type="button" id="companion-image-default">Use default</button>
-          </div>
+          <img id="companion-preview" src="assets/fluffy-cloud.gif" alt="Animated companion preview">
+          <div><button type="button" id="companion-image-pick">Choose image</button><button type="button" id="companion-image-default">Use Fluffy default</button></div>
         </div>
-        <p class="muted">PNG, GIF, or WebP up to 5 MB. Images stay on this PC.</p>
+        <p class="muted">PNG, GIF, or WebP up to 5 MB. Custom images stay on this PC.</p>
         <label>Companion size<select id="companion-size"><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select></label>
         <label class="check"><input type="checkbox" id="companion-motion"> Animate companion</label>
-        <label class="check"><input type="checkbox" id="companion-label"> Show status label</label>
+        <label class="check"><input type="checkbox" id="companion-label"> Show live status label</label>
       </details>
       <p id="settings-error" class="error" role="status"></p>
       <button class="primary" type="submit">Save settings</button>
     </form>
   </dialog>
-  <dialog id="history-dialog">
-    <div class="dialog-heading"><h2>Conversations</h2><button type="button" id="history-close" aria-label="Close history">×</button></div>
-    <p class="muted">Starting a new conversation archives the current one on this PC.</p>
-    <button type="button" class="primary" id="new-conversation">New conversation</button>
+
+  <dialog id="history-dialog" class="app-dialog">
+    <div class="dialog-heading"><div><p class="eyebrow">ON THIS DEVICE</p><h2>Conversation history</h2></div><button type="button" id="history-close" class="dialog-close" aria-label="Close history">×</button></div>
+    <p class="muted">Archived conversations are stored locally in this app.</p>
+    <button type="button" class="primary" id="new-conversation">＋ New conversation</button>
     <div id="history-list"></div>
   </dialog>
+
+  <dialog id="space-dialog" class="app-dialog">
+    <form id="space-form">
+      <div class="dialog-heading"><div><p class="eyebrow">LOCAL WORKSPACE</p><h2 id="space-dialog-title">Create a Space</h2></div><button type="button" id="space-close" class="dialog-close" aria-label="Close Space editor">×</button></div>
+      <label>Space name<input id="space-name" maxlength="48" required placeholder="e.g. Mirror-7 research"></label>
+      <label>What is this Space for?<textarea id="space-instructions" rows="5" maxlength="4000" placeholder="Add goals, project rules, preferred format, background or decisions Fluffy should keep in context for this Space."></textarea></label>
+      <p class="muted">Space instructions are saved only on this PC and included as context when you work in this Space. They are not automatically inferred from private files.</p>
+      <div class="space-dialog-actions"><button type="button" id="space-delete" class="danger-button">Delete Space</button><button type="submit" class="primary">Save Space</button></div>
+    </form>
+  </dialog>
+
   <div class="toast" id="toast" role="status"></div>
   <script src="agent-voice.js"></script>
   <script src="artifact-ui.js"></script>

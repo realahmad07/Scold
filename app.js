@@ -7,6 +7,7 @@ function toast(message) {
 }
 function setAgentMood(mood, label) { window.fluffy.setMascotState(mood, label); }
 function addMessage(role, text) {
+  if (role === 'user') $('#welcome-panel')?.classList.add('hidden');
   const node = document.createElement('div');
   node.className = role === 'user' ? 'user-message' : 'assistant-message';
   node.dataset.role = role; node.textContent = text;
@@ -23,25 +24,226 @@ function snapshotThread() {
     role: node.dataset.role, content: messageText(node).slice(0, 20000), artifacts: node.fluffyArtifacts || []
   }));
 }
+function conversationStorageKey() {
+  return 'fluffy-conversation:' + String(activeSpaceId || 'personal');
+}
 function persistAgentThread() {
   const messages = snapshotThread();
-  try { localStorage.setItem('fluffy-conversation', JSON.stringify(messages)); } catch {}
+  try { localStorage.setItem(conversationStorageKey(), JSON.stringify(messages)); } catch {}
 }
 function restoreThread() {
   let messages = [];
-  try { messages = JSON.parse(localStorage.getItem('fluffy-conversation') || '[]'); } catch {}
-  if (!Array.isArray(messages) || !messages.length) addMessage('assistant', 'Hi, I am Fluffy Scold. Tell me what you want done.');
-  else messages.forEach(item => {
+  try {
+    let stored = localStorage.getItem(conversationStorageKey());
+    // Migrate the pre-Spaces conversation into the Personal Space once.
+    if (stored === null && activeSpaceId === 'personal') {
+      stored = localStorage.getItem('fluffy-conversation');
+      if (stored !== null) localStorage.setItem(conversationStorageKey(), stored);
+    }
+    messages = JSON.parse(stored || '[]');
+  } catch {}
+  if (!Array.isArray(messages) || !messages.length) $('#welcome-panel')?.classList.remove('hidden');
+  else {
+    $('#welcome-panel')?.classList.add('hidden');
+    messages.forEach(item => {
     const node = addMessage(item.role, String(item.content || ''));
     (item.artifacts || []).forEach(artifact => createArtifactCard(node, artifact));
-  });
+    });
+  }
 }
+const DEFAULT_SPACE = { id: 'personal', name: 'Personal', instructions: 'Use this Space for everyday tasks. Prefer clear, practical answers and ask before actions that have external consequences.' };
+let spaces = [];
+let activeSpaceId = 'personal';
+
+function readSpaces() {
+  try {
+    const stored = JSON.parse(localStorage.getItem('fluffy-spaces') || '[]');
+    return Array.isArray(stored) ? stored.filter(item =>
+      item && typeof item.id === 'string' && typeof item.name === 'string'
+    ).slice(0, 20) : [];
+  } catch { return []; }
+}
+function activeSpace() {
+  return spaces.find(item => item.id === activeSpaceId) || DEFAULT_SPACE;
+}
+function getActiveSpaceContext() {
+  const space = activeSpace();
+  const instructions = String(space.instructions || '').trim().slice(0, 4000);
+  return 'Active Space: ' + space.name + (instructions ? '\nSpace instructions: ' + instructions : '');
+}
+function saveSpaces() {
+  localStorage.setItem('fluffy-spaces', JSON.stringify(spaces.slice(0, 20)));
+  localStorage.setItem('fluffy-active-space', activeSpaceId);
+  renderSpaces();
+}
+function renderSpaces() {
+  const select = $('#space-select');
+  if (!select) return;
+  select.replaceChildren(...spaces.map(space => new Option(space.name, space.id)));
+  if (!spaces.some(space => space.id === activeSpaceId)) activeSpaceId = 'personal';
+  select.value = activeSpaceId;
+  const space = activeSpace();
+  $('#space-description').textContent = String(space.description || (space.id === 'personal' ? 'A flexible space for everyday work.' : 'Your saved project context is active.')).slice(0, 110);
+  $('#header-space-label').textContent = space.name;
+  $('#space-manage').disabled = space.id === 'personal';
+}
+function initializeSpaces() {
+  spaces = readSpaces();
+  if (!spaces.some(space => space.id === 'personal')) spaces.unshift(DEFAULT_SPACE);
+  activeSpaceId = localStorage.getItem('fluffy-active-space') || 'personal';
+  if (!spaces.some(space => space.id === activeSpaceId)) activeSpaceId = 'personal';
+  renderSpaces();
+  $('#space-select').onchange = () => {
+    if (activeAgentRun || activeScreenTask) {
+      $('#space-select').value = activeSpaceId;
+      toast('Stop the active task before switching Spaces.');
+      return;
+    }
+    persistAgentThread();
+    activeSpaceId = $('#space-select').value || 'personal';
+    saveSpaces();
+    $('#agent-thread').replaceChildren();
+    restoreThread();
+    toast('Switched to ' + activeSpace().name + '.');
+  };
+  const dialog = $('#space-dialog');
+  function openSpaceEditor(space, create = false) {
+    $('#space-dialog-title').textContent = create ? 'Create a Space' : 'Edit Space';
+    $('#space-name').value = create ? '' : space.name;
+    $('#space-instructions').value = create ? '' : String(space.instructions || '');
+    $('#space-delete').hidden = create || space.id === 'personal';
+    dialog.dataset.editingId = create ? '' : space.id;
+    dialog.showModal();
+    $('#space-name').focus();
+  }
+  $('#space-new').onclick = () => {
+    if (spaces.length >= 20) return toast('You can keep up to 20 Spaces on this device.');
+    openSpaceEditor(null, true);
+  };
+  $('#space-manage').onclick = () => openSpaceEditor(activeSpace(), false);
+  $('#space-close').onclick = () => dialog.close();
+  $('#space-form').onsubmit = event => {
+    event.preventDefault();
+    const name = $('#space-name').value.trim().slice(0, 48);
+    if (!name) return;
+    const instructions = $('#space-instructions').value.trim().slice(0, 4000);
+    const editingId = dialog.dataset.editingId;
+    if (editingId) {
+      const target = spaces.find(item => item.id === editingId);
+      if (target) { target.name = name; target.instructions = instructions; target.description = instructions.slice(0, 110); }
+    } else {
+      const id = 'space-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+      spaces.push({ id, name, instructions, description: instructions.slice(0, 110) });
+      activeSpaceId = id;
+    }
+    saveSpaces();
+    dialog.close();
+    toast('Space saved on this device.');
+  };
+  $('#space-delete').onclick = () => {
+    const id = dialog.dataset.editingId;
+    if (!id || id === 'personal') return;
+    spaces = spaces.filter(item => item.id !== id);
+    try { localStorage.removeItem('fluffy-conversation:' + id); } catch {}
+    activeSpaceId = 'personal';
+    saveSpaces();
+    $('#agent-thread').replaceChildren();
+    restoreThread();
+    dialog.close();
+    toast('Space deleted from this device.');
+  };
+}
+
+function readActivity() {
+  try {
+    const items = JSON.parse(localStorage.getItem('fluffy-activity') || '[]');
+    return Array.isArray(items) ? items.slice(0, 12) : [];
+  } catch { return []; }
+}
+function renderActivity() {
+  const list = $('#activity-list');
+  if (!list) return;
+  const items = readActivity();
+  list.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement('p');
+    empty.className = 'sidebar-empty';
+    empty.textContent = 'Your recent tasks will appear here.';
+    list.append(empty);
+    return;
+  }
+  for (const item of items) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'activity-item';
+    const title = document.createElement('strong');
+    title.textContent = item.text;
+    const time = document.createElement('small');
+    time.textContent = (item.space ? item.space + ' · ' : '') + new Date(item.time).toLocaleString();
+    button.append(title, time);
+    button.onclick = () => {
+      $('#agent-input').value = 'Continue working on: ' + item.text;
+      $('#agent-input').focus();
+      $('#agent-input').dispatchEvent(new Event('input'));
+    };
+    list.append(button);
+  }
+}
+function recordActivity(text) {
+  const items = readActivity();
+  items.unshift({ text: String(text || '').trim().slice(0, 160), space: activeSpace().name, time: Date.now() });
+  try { localStorage.setItem('fluffy-activity', JSON.stringify(items.slice(0, 12))); } catch {}
+  renderActivity();
+}
+function autoSizeComposer() {
+  const input = $('#agent-input');
+  if (!input) return;
+  input.style.height = 'auto';
+  input.style.height = Math.min(input.scrollHeight, 140) + 'px';
+}
+function initializeChatChrome() {
+  $('#sidebar-toggle').onclick = () => $('.agent').classList.toggle('sidebar-collapsed');
+  $('#new-chat').onclick = () => {
+    if (activeAgentRun || activeScreenTask) { toast('Finish or stop the current task first.'); return; }
+    $('#history-open').click();
+    $('#new-conversation').click();
+  };
+  $('#window-minimize').onclick = () => window.fluffy.minimizeAgent();
+  $('#window-hide').onclick = () => window.fluffy.hideAgent();
+  $('#expand').onclick = async () => {
+    expanded = !expanded;
+    $('#expand').textContent = expanded ? '⤡' : '⤢';
+    $('#expand').title = expanded ? 'Compact chat' : 'Expand chat';
+    $('.agent').classList.toggle('sidebar-collapsed', !expanded);
+    try { await window.fluffy.setExpanded(expanded); } catch (error) { toast(error.message); }
+  };
+  $('#agent-input').addEventListener('input', autoSizeComposer);
+  window.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      $('#new-chat').click();
+    }
+  });
+  $('#agent-input').addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      $('#agent-form').requestSubmit();
+    }
+  });
+  $('.suggestion-card').forEach(button => button.addEventListener('click', () => {
+    $('#agent-input').value = button.dataset.prompt || '';
+    autoSizeComposer();
+    $('#agent-input').focus();
+  }));
+}
+
 async function sendTask(text) {
   if (activeAgentRun || activeScreenTask) { toast('Finish or stop the current task first.'); return; }
   const history = $$('#agent-thread > [data-role]').slice(-12).map(node => ({
     role: node.dataset.role,
     content: messageText(node) + (node.fluffyArtifacts?.length ? '\nArtifacts: ' + JSON.stringify(node.fluffyArtifacts) : '')
   }));
+  recordActivity(text);
   addMessage('user', text); const answer = addMessage('assistant', 'Thinking…');
   setAgentMood('thinking', 'Thinking…');
   try {
@@ -72,10 +274,7 @@ $('#agent-form').addEventListener('submit', event => {
 });
 $('#mic').onclick = event => toggleLocalDictation(event.currentTarget, $('#agent-input'));
 $('#read-reply').onclick = readLastAgentReply;
-$('#expand').onclick = async () => {
-  expanded = !expanded; $('#expand').textContent = expanded ? 'Compact' : 'Expand';
-  try { await window.fluffy.setExpanded(expanded); } catch (error) { toast(error.message); }
-};
+// The frameless chat controls are wired in initializeChatChrome().
 const dialog = $('#settings-dialog');
 let settings, pendingCompanionImage;
 function populateProvider(changed = false) {
@@ -136,7 +335,16 @@ $('#settings-form').onsubmit = async event => {
 };
 window.fluffy.onAssistantFocus(() => $('#agent-input').focus());
 window.fluffy.onVoiceShortcut(() => { $('#agent-input').focus(); toggleLocalDictation($('#mic'), $('#agent-input')); });
-restoreThread();
+window.fluffy.onStopShortcut(() => {
+  stopAgentRun();
+  stopScreenTaskOnNavigation();
+  setAgentMood('idle', 'Stopped');
+  toast('Stop requested.');
+});
 loadVoicePreferences();
 initializeSessions();
 initializeOfficePicker();
+initializeSpaces();
+restoreThread();
+renderActivity();
+initializeChatChrome();

@@ -1,12 +1,14 @@
 # Fluffy Scold
 
-Fluffy Scold is a floating, general-purpose Windows desktop agent. Ask by typing or dictating, choose how the agent should work, and follow its progress in one compact conversation. The animated cloud can stay on your desktop while the conversation is hidden.
+Fluffy Scold is a local-first Windows desktop agent with an animated corner companion and a polished frameless chat workspace. Ask by typing or dictating, keep related work in local Spaces, and hand off browser, file, Office, or selected-window tasks while retaining approval controls.
 
 The interaction draws inspiration from [Freefall](https://github.com/walidboulanouar/freefall), [Meta Muse](https://muse.ai/), and OpenAI Dots. Scold is an independent, local-first Windows desktop agent. It does not currently provide Muse's hosted Secure VM, mobile/WhatsApp clients, or Dots' cloud execution between sessions; browser automation and task execution run on this Windows PC.
 
 ## What it does
 
-- Open a compact agent from the cloud, tray, or global shortcut. Expand the same conversation when you need more space.
+- Open a frameless chat workspace from the animated corner companion, system tray, or global shortcut. Minimize or hide the chat without dismissing the companion; expand the same conversation when you need more space.
+- Keep up to 20 local Spaces with separate conversations and user-authored project instructions/context.
+- Revisit a recent-activity rail and local conversation archives. Stop active work with the in-chat control, tray menu, or Ctrl+Shift+Backspace.
 - Customize the floating companion with a local PNG, GIF, or WebP image, choose its size, and control motion and status labels in Settings.
 - Dictate locally with an installed Windows speech recognizer and optionally hear replies through a local voice.
 - Choose a model provider and use connected tools, or select a specific app window for on-screen control.
@@ -39,9 +41,9 @@ npm start
 
 Click the cloud, open **Settings**, and select a provider and model. Enter the provider key when required. A local OpenAI-compatible server can be used without a key when configured for it.
 
-Open **Settings** and expand **Cloud companion appearance** to choose an image or restore the built-in cloud. Drag the handle beneath the cloud to move it. The app remembers its position and appearance on this PC.
+Open **Settings** and expand **Corner companion appearance** to choose an image or restore the built-in cloud. Drag the handle beneath the cloud to move it. The app remembers its position and appearance on this PC.
 
-Use **Ctrl+Shift+Space** to open the agent and **Ctrl+Shift+D** to start or stop dictation. Click the microphone to toggle it too. If Windows speech recognition is unavailable, use **Win+H** in the text field.
+Use **Ctrl+Shift+Space** to open the chat, **Ctrl+Shift+D** to start or stop dictation, **Ctrl+Shift+Backspace** to stop the current task, and **Ctrl+K** to start a new chat. Click the microphone to toggle it too. If Windows speech recognition is unavailable, use **Win+H** in the text field.
 
 ## Try a task
 
@@ -54,6 +56,7 @@ Use **Ctrl+Shift+Space** to open the agent and **Ctrl+Shift+D** to start or stop
 - “Open Chrome, search YouTube for Karan Aujla Kya Baat Aa, and play the closest matching result.”
 - “Search the web for recent developments in quantum computing and summarize the strongest sources.”
 - “Open VS Code and create a new project folder in my chosen workspace.”
+- Create a Space called **Mirror-7** and add its goals, architecture and development rules so they remain available in that Space.
 - Choose an open Word file with **Office**, then ask “Replace the meeting date with Friday.”
 - With **On-screen control**, choose an open app window and ask the agent to work in it. Review the preview before each share.
 
@@ -87,6 +90,7 @@ The installer is written under the project’s dist folder. The build is unsigne
 - [Workflows](docs/workflows.md) describes task modes, file selection, exports, voice, browser automation, and window control.
 - [Browser automation](docs/browser-automation.md) explains the managed browser profile, supported actions, privacy and safety limits.
 - [Development guide](docs/development.md) covers setup, extension points, and packaging.
+- [Competitive review](docs/competitive-review.md) compares Scold with Claude Cowork, OpenAI Skydive and Meta Muse, including the next roadmap.
 
 ## License
 

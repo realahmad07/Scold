@@ -159,7 +159,10 @@ async function previewScreenRound(task) {
       stop.onclick = () => { task.stopped = true; stop.disabled = true; stop.textContent = 'Stopping…'; };
       setAgentMood('analyzing', 'Looking at the selected app…');
       try {
-        const result = await window.fluffy.analyzeDesktopWindow({ captureId: capture.captureId, prompt: task.text, progress: task.progress });
+        const result = await window.fluffy.analyzeDesktopWindow({
+          captureId: capture.captureId, prompt: task.text, progress: task.progress,
+          workspaceContext: typeof getActiveSpaceContext === 'function' ? getActiveSpaceContext() : ''
+        });
         task.captureId = null;
         task.busy = false;
         if (task.stopped) return finishScreenTask(task, 'Task stopped before running further steps.');

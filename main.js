@@ -37,15 +37,34 @@ async function modelKey(settings) {
 }
 function compactBounds() {
   const area = screen.getPrimaryDisplay().workArea;
-  const width = Math.min(480, area.width - 24), height = Math.min(560, area.height - 24);
-  return { width, height, x: Math.max(area.x, area.x + area.width - width - 182), y: Math.max(area.y, area.y + area.height - height - 18) };
+  const width = Math.min(530, area.width - 32), height = Math.min(700, area.height - 32);
+  return {
+    width, height,
+    x: Math.max(area.x + 16, area.x + area.width - width - 164),
+    y: Math.max(area.y + 16, area.y + area.height - height - 18)
+  };
+}
+function expandedBounds() {
+  const area = screen.getPrimaryDisplay().workArea;
+  const width = Math.min(940, area.width - 40), height = Math.min(820, area.height - 40);
+  return {
+    width, height,
+    x: Math.max(area.x + 20, area.x + area.width - width - 164),
+    y: Math.max(area.y + 20, area.y + area.height - height - 20)
+  };
 }
 function createAgentWindow() {
   expanded = false;
   agentWindow = new BrowserWindow({
-    ...compactBounds(), minWidth: 420, minHeight: 420, alwaysOnTop: true,
-    title: 'Fluffy Scold', backgroundColor: '#f8f7ff', show: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+    ...compactBounds(),
+    minWidth: 420, minHeight: 500, maxWidth: 1180, maxHeight: 1100,
+    frame: false, transparent: true, backgroundColor: '#00000000',
+    hasShadow: true, roundedCorners: true, resizable: true, movable: true,
+    alwaysOnTop: true, skipTaskbar: false, title: 'Fluffy Scold',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true, nodeIntegration: false, sandbox: true
+    }
   });
   agentWindow.setAlwaysOnTop(true, 'floating');
   agentWindow.loadFile(path.join(__dirname, 'index.html'));
@@ -110,6 +129,7 @@ function createTray() {
   tray.setContextMenu(require('electron').Menu.buildFromTemplate([
     { label: 'Open agent', click: () => showAgent() },
     { label: 'Voice typing', click: () => showAgent(true) },
+    { label: 'Stop current task', click: () => agentWindow?.webContents.send('fluffy:agent:stop') },
     { label: 'Show cloud', click: createCompanion },
     { type: 'separator' },
     { label: 'Quit Fluffy Scold', click: () => { quitting = true; app.quit(); } }
@@ -119,8 +139,15 @@ function createTray() {
 ipcMain.handle('fluffy:window:expand', (_event, value) => {
   if (!agentWindow || expanded === !!value) return;
   expanded = !!value;
-  if (expanded) { agentWindow.setMinimumSize(600, 500); agentWindow.setSize(820, 740); agentWindow.center(); }
-  else { agentWindow.setMinimumSize(420, 420); agentWindow.setBounds(compactBounds()); }
+  if (expanded) { agentWindow.setMinimumSize(560, 540); agentWindow.setBounds(expandedBounds()); }
+  else { agentWindow.setMinimumSize(420, 500); agentWindow.setBounds(compactBounds()); }
+});
+ipcMain.handle('fluffy:window:minimize', () => {
+  if (agentWindow && !agentWindow.isDestroyed()) agentWindow.minimize();
+});
+ipcMain.handle('fluffy:window:hide', () => {
+  stopWindowsVoice();
+  if (agentWindow && !agentWindow.isDestroyed()) agentWindow.hide();
 });
 ipcMain.on('fluffy:agent:show', () => showAgent());
 ipcMain.on('fluffy:mascot:open', () => showAgent());
@@ -170,6 +197,7 @@ else {
     createTray(); createCompanion();
     globalShortcut.register('Control+Shift+Space', () => showAgent());
     globalShortcut.register('Control+Shift+D', () => showAgent(true));
+    globalShortcut.register('Control+Shift+Backspace', () => agentWindow?.webContents.send('fluffy:agent:stop'));
   });
   app.on('before-quit', () => { quitting = true; });
   app.on('will-quit', () => { stopWindowsVoice(); globalShortcut.unregisterAll(); tray?.destroy(); });

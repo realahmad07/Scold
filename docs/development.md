@@ -2,7 +2,7 @@
 
 ## Project layout
 
-The root JavaScript files are intentionally small modules. See [Architecture](architecture.md) for the process map. The HTML and CSS files implement the two windows. The native folder contains the C# source for the Windows voice, input, and Office helpers.
+The root JavaScript files are intentionally small modules. See [Architecture](architecture.md) for the process map. The HTML and CSS files implement the frameless chat workspace and transparent corner companion. The native folder contains the C# source for the Windows voice, input, and Office helpers.
 
 ## Run locally
 
@@ -49,11 +49,21 @@ The Node test runner covers URL validation, browser keyboard normalization, YouT
 - Add model adapters in model-client.js. Keep the common request and response contract consistent across providers.
 - Add browser capabilities in browser.js and expose them as narrowly scoped IPC operations through preload.js. Keep browser profile paths under Electron user data, bind the DevTools port to loopback, and add tests for any new browser operation.
 - Add companion moods in companion.js and companion.css, and send the state from the agent renderer.
+- The frameless chat is implemented in index.html and styles.css. Window sizing, minimize/hide IPC, tray actions, and global shortcuts are owned by main.js.
+- Spaces and recent activity are local renderer state in app.js. Add new context sources deliberately; do not silently index private files or put secrets into Space instructions.
 - Companion image selection and appearance settings live in companion-config.js. The main process sizes and positions the companion window, and the companion renderer applies its appearance.
 - Update desktop-actions.js, desktop.js, and native/FluffyDesktop.cs together when adding a window action. The build-native.js script compiles the helper.
 - Office operations live in office.js, office-ui.js, and native/FluffyOffice.cs. Update the planner tool description and renderer together when adding an edit type. Keep previews and saves explicit, and check the target again before applying an edit.
 
 Keep file selection and window sharing visible in the conversation. When a tool returns selected content, show it for approval before the next model request. Report the actual outcome of each step so a later planning round can use it. Office helper errors can follow a partial edit or save, so tell the user to inspect the open file before retrying.
+
+## Chat and companion smoke test
+
+On Windows, verify the frameless chat can be opened from the corner companion, system tray and Ctrl+Shift+Space. Confirm the companion remains visible when the chat is minimized or hidden. Test compact/expanded sizing, the responsive sidebar, Enter/Shift+Enter behavior, Ctrl+K, and Ctrl+Shift+Backspace.
+
+Create two Spaces with different names and instructions. Confirm each Space keeps a separate conversation after switching away and back, and that the active Space context appears in both the browser/file planner request and selected-window analysis. Confirm a legacy fluffy-conversation value migrates into Personal.
+
+Trigger idle, thinking, planning, working, listening, happy and sad companion states. Verify reduced-motion settings disable animation and custom PNG/GIF/WebP image selection still works. Check that stopping a task prevents later planning rounds and that an action already sent to another application is not represented as undone.
 
 ## Release checklist
 

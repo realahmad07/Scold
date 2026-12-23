@@ -3,9 +3,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const sizes = {
-  small: { width: 116, height: 140 },
-  normal: { width: 154, height: 184 },
-  large: { width: 210, height: 244 }
+  small: { width: 96, height: 112 },
+  normal: { width: 120, height: 138 },
+  large: { width: 152, height: 174 }
 };
 const imagePath = () => path.join(app.getPath('userData'), 'companion-image.bin');
 const maxImageBytes = 5 * 1024 * 1024;

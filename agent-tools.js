@@ -157,7 +157,12 @@ async function runAgentTask(text, history, answer, mode, officeContext = null) {
       setAgentMood('planning', 'Planning your task');
       const stage = document.createElement('div'); stage.textContent = 'Planning…'; answer.append(stage);
       answer.append(stop);
-      const response = await window.fluffy.planTask({ prompt: text, history, observations });
+      const response = await window.fluffy.planTask({
+        prompt: text,
+        history,
+        observations,
+        workspaceContext: typeof getActiveSpaceContext === 'function' ? getActiveSpaceContext() : ''
+      });
       if (run.stopped) break;
       const plan = parseAgentPlan(response.output);
       stage.replaceChildren();

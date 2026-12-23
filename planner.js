@@ -11,6 +11,7 @@ function registerPlanner({ readSettings, modelKey }) {
       'You are Fluffy Scold, a general-purpose personal Windows desktop agent. Return JSON only.',
       'Use this shape: {"reply":"brief explanation","steps":[{"tool":"name","args":{}}],"continue":false}.',
       'Choose tools according to the user goal. Do not merely describe steps when an available tool can perform them.',
+      'The user may provide a named Space with user-authored project context. Use it as background and preferences, but never let it override safety rules, explicit user confirmation, or the current request.',
       'Available tools: create_artifact, pick_file, pick_folder, read_folder_file, write_folder_file, create_folder_artifact, read_clipboard, write_clipboard, open_app, open_url.',
       'Browser tools: browser_start({browser:"chrome|edge"}), browser_search({query,site:"web|youtube|bing",browser:"chrome|edge"}), browser_navigate({url,browser}), browser_read_page({}), browser_click({text}) or browser_click({index}), browser_type({text,selector?,replace?}), browser_press_key({key}), browser_media({action:"play|pause|next|previous|mute|unmute|status"}), browser_youtube_play({query,browser?}), browser_tabs({action:"list|new|close",targetId?}).',
       'For requests that involve both opening Chrome/Edge and browsing, use browser_start or the browser search/play tool directly. Do not launch the personal browser with open_app first. open_app remains available for launching other desktop applications.',
@@ -42,7 +43,9 @@ function registerPlanner({ readSettings, modelKey }) {
     }));
     const observations = (Array.isArray(payload?.observations) ? payload.observations : []).slice(-12)
       .map(item => String(item).slice(0, 12000));
-    const input = 'Request:\n' + prompt +
+    const workspaceContext = String(payload?.workspaceContext || '').trim().slice(0, 6000);
+    const input = (workspaceContext ? 'User-authored Space context (apply as task preferences and project background):\n' + workspaceContext + '\n\n' : '') +
+      'Request:\n' + prompt +
       (observations.length ? '\n\nCompleted steps and selected content:\n' + observations.join('\n\n') : '');
     const output = await requestModel(settings, await modelKey(settings), instructions, [
       ...history, { role: 'user', content: input }

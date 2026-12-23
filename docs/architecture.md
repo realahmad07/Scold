@@ -1,6 +1,6 @@
 # Architecture
 
-Fluffy Scold is an Electron application with two visible windows. The cloud companion is a small, movable overlay. The agent window contains the conversation, task controls, and settings. Expanding changes the size of that same conversation.
+Fluffy Scold is an Electron application with two visible windows. A small, animated, always-on-top companion sits in the desktop corner and opens a frameless chat workspace. The chat contains local Spaces, recent activity, task controls and settings. It can be hidden or minimized while the companion remains available; expanding resizes the same conversation.
 
 ~~~mermaid
 flowchart LR
@@ -28,7 +28,7 @@ flowchart LR
 
 | Component | Responsibility |
 | --- | --- |
-| Agent renderer | Displays messages, task plans, previews, editable artifacts, settings, and conversation history. |
+| Agent renderer | Displays the frameless chat, local Space selector, recent activity, messages, task plans, previews, editable artifacts, settings, and conversation history. |
 | Companion renderer | Displays the animated cloud and its current mood. Clicking it opens the agent. |
 | Companion settings | Stores the selected image, size, motion preference, and status label preference locally. The main process remembers the window position. |
 | Preload bridge | Exposes the specific application operations the renderers call through Electron IPC. |
@@ -44,7 +44,8 @@ flowchart LR
 | Windows Office helper | Uses the desktop Office object models to read and modify the selected Word, Excel, or PowerPoint file. |
 | Artifact exporters | Turn editable conversation artifacts into Word, PDF, text, Markdown, PowerPoint, or Excel files. |
 | Voice helper | Uses Windows System.Speech for local dictation and reports interim and final text to the agent. |
-| Sessions | Store the current conversation and up to ten archives in the application’s local browser storage. |
+| Sessions | Store a separate conversation per Space and up to ten local archives in renderer storage. |
+| Spaces and activity | Store up to 20 named Spaces with user-written instructions and a 12-item recent-activity list in local renderer storage. Space context is passed to the planner and selected-window analyzer; files are not silently indexed. |
 
 ## Request path
 
@@ -53,7 +54,7 @@ flowchart LR
 3. The model adapter submits the prompt and recent conversation. The planner asks for a reply and up to five tool steps.
 4. The renderer displays the plan. The selected mode determines whether to wait for approval, run the steps, or display the plan only.
 5. A chosen file or folder is previewed locally. The user can approve the content for the next model request.
-6. Results can trigger another planning round. The renderer stops after five rounds or when the user stops the task.
+6. Results can trigger another planning round. The renderer stops after five rounds or when the user stops the task. The active Space's user-authored instructions are included as bounded context.
 7. Artifacts remain editable in the conversation until the user chooses a save destination.
 
 ## Window control path
@@ -68,9 +69,9 @@ If Electron returns an empty or uniformly colored thumbnail, the helper can requ
 
 ## Data locations
 
-Settings and provider keys are stored in the app’s Windows user-data directory. Conversation history lives in the renderer’s local storage. File content is read only after the user selects a file or folder. Window images are temporary previews in the main process and are shared only when the user chooses the share action.
+Settings and provider keys are stored in the app’s Windows user-data directory. Conversation history, Space definitions and recent activity live in renderer local storage. File content is read only after the user selects a file or folder. Window images are temporary previews in the main process and are shared only when the user chooses the share action.
 
-The current implementation uses a foreground Windows input controller. It does not provide continuous screen streaming or background input into arbitrary applications. Browser automation uses a separate persistent Chrome/Edge profile with a localhost-only DevTools endpoint; it does not attach to the user's everyday browser profile.
+The current implementation uses a foreground Windows input controller. It does not provide continuous screen streaming, annotated desktop overlays, or background input into arbitrary applications. The companion is a separate transparent always-on-top window; the frameless chat remains a local Electron window. Browser automation uses a separate persistent Chrome/Edge profile with a localhost-only DevTools endpoint; it does not attach to the user's everyday browser profile.
 
 ## Workspace writes
 
