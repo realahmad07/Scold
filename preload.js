@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('fluffy', {
   pickCompanionImage: () => invoke('companion:pick-image'),
   onCompanionAppearance: callback => listen('companion:appearance', callback),
   planTask: payload => invoke('agent:plan', payload),
+  cancelAgentTask: taskId => send('agent:cancel', String(taskId || '')),
   pickFile: () => invoke('files:pick'),
   pickFolder: () => invoke('files:folder'),
   readFolderFile: name => invoke('files:read-folder', name),
