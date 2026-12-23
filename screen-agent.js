@@ -410,7 +410,7 @@ async function previewScreenRound(task) {
           runButton.onclick = async () => {
             runButton.disabled = true;
             stopButton.disabled = true;
-            try { await run(); } catch (error) { finishScreenTask(task, error.message, 'sad'); }
+            try { await run(); } catch (error) { pauseForManualControl(task, 'The desktop action batch failed: ' + (error.message || 'unknown error') + '. Check the current display before continuing.', false); setAgentMood('sad', 'Needs attention'); }
           };
           stopButton.onclick = () => { task.stopped = true; finishScreenTask(task, 'Task stopped before running the proposed steps.'); };
           answer.append(runButton, stopButton);
