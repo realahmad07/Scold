@@ -385,7 +385,8 @@ class BrowserController {
     const script = '(() => {' +
       'const el = ' + (selector ? 'document.querySelector(' + JSON.stringify(selector) + ')' : 'document.activeElement') + ';' +
       'if (!el || !/^(INPUT|TEXTAREA)$/.test(el.tagName) && !el.isContentEditable) return {ok:false,message:"Focus a text field first or provide a field selector."};' +
-      'if (el.type === "password" || /password|cc-number|cc-csc|one-time-code/i.test((el.name||"")+" "+(el.autocomplete||""))) return {ok:false,message:"Scold will not type passwords, payment details or one-time codes into a browser page."};' +
+      'const sensitive = [el.type,el.name,el.autocomplete,el.id,el.placeholder,el.getAttribute("aria-label")].join(" ");' +
+      'if (el.type === "password" || /password|passwd|cc-|card|cvv|cvc|csc|security.?code|one.?time.?code|otp|bank.?account|routing.?number|iban/i.test(sensitive)) return {ok:false,message:"Scold will not type passwords, payment details, security codes or bank account details into a browser page."};' +
       'el.focus(); return {ok:true};' +
       '})()';
     const focused = await this.evaluate(script);
@@ -397,8 +398,7 @@ class BrowserController {
       await this.connection.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Control', code: 'ControlLeft' }, this.sessionId);
     }
     await this.connection.send('Input.insertText', { text }, this.sessionId);
-    const page = await this.evaluate('({title:document.title||"",url:location.href})');
-    return { typedCharacters: text.length, page };
+    return { typedCharacters: text.length };
   }
 
   async pressKey(value, allowSubmit = false) {
@@ -415,7 +415,7 @@ class BrowserController {
       windowsVirtualKeyCode: key.windowsVirtualKeyCode, modifiers: key.modifiers
     }, this.sessionId);
     await sleep(250);
-    return this.readPage();
+    return { pressed: key.key };
   }
 
   async media(action) {
@@ -488,7 +488,7 @@ class BrowserController {
     const type = String(payload.type || '');
     if (type === 'start') {
       await this.ensure(payload.browser);
-      return { started: true, browser: this.browserName, tabs: await this.tabs('list') };
+      return { started: true, browser: this.browserName };
     }
     if (type === 'search') return this.search(payload.query, payload.site, payload.browser);
     if (type === 'navigate') return this.navigate(payload.url, payload.browser);

@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseAgentPlan, describeAgentStep } = require('../agent-tools');
+const { parseAgentPlan, describeAgentStep, summarizeBrowserResult } = require('../agent-tools');
 
 test('accepts a browser automation plan', () => {
   const plan = parseAgentPlan(JSON.stringify({
@@ -40,4 +40,24 @@ test('rejects unknown tools and oversized plans', () => {
 
 test('rejects malformed action arguments', () => {
   assert.throws(() => parseAgentPlan(JSON.stringify({steps:[{tool:'browser_click',args:null}]})), /unusable plan/);
+});
+
+test('browser result summaries report verified playback honestly', () => {
+  const verified = summarizeBrowserResult('browser_youtube_play', {
+    found: true, title: 'Kya Baat Aa', channel: 'Karan Aujla',
+    playback: { verified: true }
+  });
+  assert.match(verified, /verified/i);
+  const unverified = summarizeBrowserResult('browser_youtube_play', {
+    found: true, title: 'Kya Baat Aa', playback: { verified: false }
+  });
+  assert.match(unverified, /could not be verified/i);
+});
+
+test('browser result summaries do not claim an unmatched song was played', () => {
+  const summary = summarizeBrowserResult('browser_youtube_play', {
+    found: false, candidates: [{title:'Possible video',channel:'Artist'}]
+  });
+  assert.match(summary, /No confident YouTube match/i);
+  assert.match(summary, /Possible video/i);
 });

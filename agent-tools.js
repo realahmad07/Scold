@@ -31,6 +31,53 @@ function describeAgentStep(step) {
     browser_start: 'Start managed ' + (a.browser || 'Chrome') + ' browser'
   })[step.tool];
 }
+
+function summarizeBrowserResult(tool, value) {
+  const result = value && typeof value === 'object' ? value : {};
+  const page = result.page && typeof result.page === 'object' ? result.page : {};
+  const excerpt = String(page.text || result.text || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+  if (tool === 'browser_youtube_play') {
+    if (!result.found) {
+      const candidates = (result.candidates || []).slice(0, 3)
+        .map(item => (item.title || 'Untitled') + (item.channel ? ' — ' + item.channel : ''));
+      return candidates.length
+        ? 'No confident YouTube match was selected. Possible results: ' + candidates.join(' | ')
+        : 'No confident YouTube match was found. Try a more specific song or artist name.';
+    }
+    const playback = result.playback || {};
+    return 'Opened "' + (result.title || 'the selected video') + '"' +
+      (result.channel ? ' by ' + result.channel : '') +
+      (playback.verified ? '. Playback started and was verified.' : '. The video opened, but playback could not be verified.');
+  }
+  if (tool === 'browser_search') {
+    return 'Searched ' + (result.site || 'the web') + ' for "' + (result.search || '') +
+      '". Page: ' + (page.title || 'search results') + (page.url ? ' (' + page.url + ')' : '') +
+      (excerpt ? '. Preview: ' + excerpt : '.');
+  }
+  if (tool === 'browser_navigate' || tool === 'browser_read_page') {
+    return (page.title || 'Read browser page') + (page.url ? ' — ' + page.url : '') +
+      (excerpt ? '. Preview: ' + excerpt : '.');
+  }
+  if (tool === 'browser_click') {
+    return 'Clicked "' + (result.clicked || 'the selected control') + '"' +
+      (result.url ? ' and opened ' + result.url : '') + '.';
+  }
+  if (tool === 'browser_media') {
+    const state = result.state || {};
+    if (result.action === 'play') return result.verified ? 'Media playback started and was verified.' : 'The browser media player did not confirm playback.';
+    if (result.action === 'pause') return state.paused === false ? 'The media is still playing.' : 'Media paused.';
+    return 'Media action: ' + (result.action || 'completed') + '.';
+  }
+  if (tool === 'browser_type') return 'Entered ' + (result.typedCharacters || 0) + ' characters into the focused browser field.';
+  if (tool === 'browser_press_key') return 'Pressed ' + (result.pressed || 'the requested key') + '.';
+  if (tool === 'browser_tabs') {
+    const tabs = Array.isArray(result) ? result : [];
+    return tabs.length ? 'Browser has ' + tabs.length + ' tab(s): ' + tabs.slice(0, 4).map(tab => tab.title || tab.url || 'Untitled').join(' | ') : 'No browser tabs were returned.';
+  }
+  if (tool === 'browser_start') return 'Started the managed ' + (result.browser || 'browser') + ' session.';
+  return 'Browser action completed.';
+}
+
 function chooseRunAction(container, label, run) {
   const actions = document.createElement('div'); actions.className = 'artifact-controls'; actions.dataset.private = 'true';
   const go = document.createElement('button'), stop = document.createElement('button');
@@ -167,15 +214,31 @@ async function runAgentTask(text, history, answer, mode, officeContext = null) {
           result = content;
         } else if (step.tool === 'open_app') {
           const appName = String(step.args.name || '').trim().toLowerCase();
+          let opened;
           if (['chrome', 'google chrome', 'edge', 'microsoft edge'].includes(appName)) {
-            result = JSON.stringify(await window.fluffy.browserAction({
+            opened = await window.fluffy.browserAction({
               type: 'start', browser: appName.includes('edge') ? 'edge' : 'chrome'
-            }));
+            });
+            result = JSON.stringify(opened);
+            const outcome = document.createElement('p');
+            outcome.className = 'tool-result';
+            outcome.textContent = summarizeBrowserResult('browser_start', opened);
+            stage.append(outcome);
           } else {
-            result = JSON.stringify(await window.fluffy.openApp(step.args.name));
+            opened = await window.fluffy.openApp(step.args.name);
+            result = JSON.stringify(opened);
+            const outcome = document.createElement('p');
+            outcome.className = 'tool-result';
+            outcome.textContent = opened?.opened ? 'Opened ' + opened.opened + '.' : 'Application launch request completed.';
+            stage.append(outcome);
           }
         } else if (step.tool === 'browser_start') {
-          result = JSON.stringify(await window.fluffy.browserAction({ type: 'start', browser: step.args.browser }));
+          const started = await window.fluffy.browserAction({ type: 'start', browser: step.args.browser });
+          result = JSON.stringify(started);
+          const outcome = document.createElement('p');
+          outcome.className = 'tool-result';
+          outcome.textContent = summarizeBrowserResult('browser_start', started);
+          stage.append(outcome);
         } else if (step.tool === 'browser_search' || step.tool === 'browser_navigate' || step.tool === 'browser_read_page' ||
           step.tool === 'browser_click' || step.tool === 'browser_type' || step.tool === 'browser_press_key' ||
           step.tool === 'browser_media' || step.tool === 'browser_youtube_play' || step.tool === 'browser_tabs') {
@@ -216,13 +279,17 @@ async function runAgentTask(text, history, answer, mode, officeContext = null) {
           });
           // Page text can contain private information. Review it locally before
           // forwarding the observation to the configured model for another round.
-          if (['browser_search', 'browser_navigate', 'browser_read_page', 'browser_click'].includes(step.tool)) {
+          if (['browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_tabs'].includes(step.tool)) {
             const content = JSON.stringify(browserResult);
             if (!await reviewObservation(answer, content, response.provider, run)) {
               run.stopped = true;
               break;
             }
           }
+          const outcome = document.createElement('p');
+          outcome.className = 'tool-result';
+          outcome.textContent = summarizeBrowserResult(step.tool, browserResult);
+          stage.append(outcome);
           result = JSON.stringify(browserResult);
         }
         else result = JSON.stringify(await window.fluffy.openUrl(step.args.url));
@@ -241,5 +308,5 @@ async function runAgentTask(text, history, answer, mode, officeContext = null) {
 
 // Export the pure plan helpers for the offline Node test suite.
 if (typeof module === 'object' && module.exports) {
-  module.exports = { parseAgentPlan, describeAgentStep };
+  module.exports = { parseAgentPlan, describeAgentStep, summarizeBrowserResult };
 }
