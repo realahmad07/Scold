@@ -38,7 +38,7 @@ Run the offline unit suite with:
 npm test
 ~~~
 
-The Node test runner covers URL validation, browser keyboard normalization, YouTube result scoring, planner tool validation, and desktop key/action parsing. It does not launch Chrome or perform real clicks. Use the manual release checklist below on Windows to verify a live browser session and the native input helper.
+The Node test runner covers URL validation, browser keyboard normalization, YouTube result scoring, planner tool validation, and desktop key/action parsing including Alt+Tab and full-display coordinate bounds. It does not launch Chrome or perform real clicks. The Windows CI job compiles all native helpers and runs the same suite; use the manual release checklist below to verify live screen capture and real computer control.
 
 ## Extend the agent
 
@@ -52,7 +52,7 @@ The Node test runner covers URL validation, browser keyboard normalization, YouT
 - The frameless chat is implemented in index.html and styles.css. Window sizing, minimize/hide IPC, tray actions, and global shortcuts are owned by main.js.
 - Spaces and recent activity are local renderer state in app.js. Add new context sources deliberately; do not silently index private files or put secrets into Space instructions.
 - Companion image selection and appearance settings live in companion-config.js. The main process sizes and positions the companion window, and the companion renderer applies its appearance.
-- Update desktop-actions.js, desktop.js, and native/FluffyDesktop.cs together when adding a window action. The build-native.js script compiles the helper.
+- Update desktop-actions.js, desktop.js, and native/FluffyDesktop.cs together when adding a window or display action. The Windows helper supports a selected app-window target and a whole-display target; it must validate coordinates against the target bounds and re-check the foreground context. The build-native.js script compiles the helper.
 - Office operations live in office.js, office-ui.js, and native/FluffyOffice.cs. Update the planner tool description and renderer together when adding an edit type. Keep previews and saves explicit, and check the target again before applying an edit.
 
 Keep file selection and window sharing visible in the conversation. When a tool returns selected content, show it for approval before the next model request. Report the actual outcome of each step so a later planning round can use it. Office helper errors can follow a partial edit or save, so tell the user to inspect the open file before retrying.
@@ -63,7 +63,7 @@ On Windows, verify the frameless chat can be opened from the corner companion, s
 
 Create two Spaces with different names and instructions. Confirm each Space keeps a separate conversation after switching away and back, and that the active Space context appears in both the browser/file planner request and selected-window analysis. Confirm a legacy fluffy-conversation value migrates into Personal.
 
-Trigger idle, thinking, planning, working, listening, happy and sad companion states. Verify reduced-motion settings disable animation and custom PNG/GIF/WebP image selection still works. Check that stopping a task prevents later planning rounds and that an action already sent to another application is not represented as undone.
+Trigger idle, thinking, planning, working, listening, happy and sad companion states. Verify reduced-motion settings disable animation and custom PNG/GIF/WebP image selection still works.\n\nFor computer control, test both a single app window and each connected display. Verify DPI scaling on monitors with different scaling factors, full-display preview privacy (Scold windows hide during capture), Alt+Tab, click/type/scroll, and the fact that keyboard input goes to the foreground application. Queue a new direction while the model is analyzing and verify the stale plan is discarded. Use Take control, change the desktop manually, Return control, and verify Fluffy takes a fresh screenshot. Close the app during an action batch and confirm the next launch offers Inspect and resume without blindly replaying the last batch. Test a model-detected sensitive action and verify the task hands control back to the user.
 
 ## Release checklist
 
