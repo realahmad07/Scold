@@ -148,7 +148,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     if (!source) throw new Error('That window closed. Refresh the window list and choose it again.');
     let thumbnail = source.thumbnail;
     if (!hasWindowDetail(thumbnail)) {
-      const handle = source.id.match(/^window:(\\d+):/);
+      const handle = source.id.match(/^window:(\d+):/);
       if (!handle) throw new Error('That window could not be previewed. Restore it and choose it again.');
       thumbnail = await captureWithHelper(handle[1]);
     }
@@ -218,7 +218,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     }
     const sourceId = String(payload?.sourceId || '');
     const source = (await windows({ width: 1, height: 1 })).find(item => item.id === sourceId);
-    const handle = sourceId.match(/^window:(\\d+):/);
+    const handle = sourceId.match(/^window:(\d+):/);
     if (!source || !handle) throw new Error('The selected window closed. Choose it again before continuing.');
     await runDesktopHelper({ windowHandle: handle[1], width, height, actions });
     return { count: actions.length, scope: 'window', windowName: source.name };
