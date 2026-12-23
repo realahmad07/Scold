@@ -14,7 +14,6 @@ function addMessage(role, text) {
   const node = document.createElement('div');
   node.className = role === 'user' ? 'user-message' : 'assistant-message';
   node.dataset.role = role; node.textContent = text;
-  node.style.setProperty('--message-delay', `${Math.min($('#agent-thread > [data-role]').length, 6) * 18}ms`);
   $('#agent-thread').append(node); $('#agent-thread').scrollTop = $('#agent-thread').scrollHeight;
   return node;
 }
@@ -300,7 +299,6 @@ function initializeWindowControls() {
 function initializeChatChrome() {
   const startChat = () => startNewConversation();
   $('#new-chat').onclick = startChat;
-  $('#header-new-chat').onclick = startChat;
   const input = $('#agent-input');
   restoreComposerDraft();
   input.addEventListener('input', () => {
@@ -344,7 +342,6 @@ async function sendTask(text) {
     recordActivity(text);
     addMessage('user', text);
     answer = addMessage('assistant', 'Thinking…');
-    answer.classList.add('is-pending');
     persistAgentThread();
     setAgentMood('thinking', 'Understanding your request');
 
@@ -355,7 +352,6 @@ async function sendTask(text) {
     if (answer) answer.textContent = error.message || 'The request could not be completed.';
     try { setAgentMood('sad', 'Needs attention'); } catch {}
   } finally {
-    answer?.classList.remove('is-pending');
     isSubmittingTask = false;
     persistAgentThread();
   }
