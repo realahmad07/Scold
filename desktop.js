@@ -123,7 +123,9 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
   });
   ipcMain.handle('fluffy:desktop:capture-screen', async (_event, displayId) => {
     return withoutScoldWindows(async () => {
-      const sources = await screens({ width: 1600, height: 1000 });
+      // Keep enough detail for screen targeting while reducing image upload and
+      // model vision time on large or high-DPI displays.
+      const sources = await screens({ width: 1280, height: 800 });
       const source = sources.find(item => String(displayForSource(item)?.id || '') === String(displayId || ''));
       if (!source) throw new Error('That display is not available. Refresh the display list and choose it again.');
       const display = displayForSource(source), thumbnail = source.thumbnail;

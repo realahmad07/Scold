@@ -68,6 +68,7 @@ internal static class FluffyDesktop
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
     [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, Input[] inputs, int size);
@@ -113,7 +114,10 @@ internal static class FluffyDesktop
         if (!BelongsToTarget(GetForegroundWindow()))
         {
             SetForegroundWindow(target);
-            Thread.Sleep(300);
+            // Return as soon as Windows grants foreground focus. Keep the same
+            // upper bound for slower apps without charging every action 300 ms.
+            for (int attempt = 0; attempt < 15 && !BelongsToTarget(GetForegroundWindow()); attempt++)
+                Thread.Sleep(20);
         }
         if (!BelongsToTarget(GetForegroundWindow()))
             throw new InvalidOperationException("Click the selected app to bring it forward, then try again.");
@@ -144,7 +148,7 @@ internal static class FluffyDesktop
         };
         return p;
     }
-    private static void Move(Point point)
+    private static void ValidateMove(Point point)
     {
         if (fullDesktop)
         {
@@ -154,7 +158,36 @@ internal static class FluffyDesktop
         }
         else if (!BelongsToTarget(WindowFromPoint(point)))
             throw new InvalidOperationException("Another window covers that position. Move it aside and retry.");
+    }
+    private static void Move(Point point)
+    {
+        ValidateMove(point);
         if (!SetCursorPos(point.X, point.Y)) throw new InvalidOperationException("Windows could not move the pointer.");
+    }
+    private static void MoveAnimated(Point destination)
+    {
+        // Validate the actual action target, then glide the visible OS pointer
+        // to it in short eased steps. Intermediate travel never clicks or types.
+        ValidateMove(destination);
+        Point start;
+        if (!GetCursorPos(out start))
+        {
+            if (!SetCursorPos(destination.X, destination.Y)) throw new InvalidOperationException("Windows could not move the pointer.");
+            return;
+        }
+        double dx = destination.X - start.X, dy = destination.Y - start.Y;
+        double distance = Math.Sqrt(dx * dx + dy * dy);
+        if (distance < 1) return;
+        int steps = Math.Max(2, Math.Min(7, (int)Math.Ceiling(distance / 160.0)));
+        for (int step = 1; step <= steps; step++)
+        {
+            double progress = (double)step / steps;
+            double eased = 1 - Math.Pow(1 - progress, 3);
+            int x = start.X + (int)Math.Round(dx * eased);
+            int y = start.Y + (int)Math.Round(dy * eased);
+            if (!SetCursorPos(x, y)) throw new InvalidOperationException("Windows could not move the pointer.");
+            if (step < steps) Thread.Sleep(8);
+        }
     }
     private static Input KeyEvent(ushort vk, ushort scan, uint flags)
     {
@@ -230,26 +263,26 @@ internal static class FluffyDesktop
         Focus();
         if (action.type == "click" || action.type == "double_click" || action.type == "right_click")
         {
-            Move(Position(action.x, action.y)); Thread.Sleep(70);
+            MoveAnimated(Position(action.x, action.y));
             uint down = action.type == "right_click" ? 8u : 2u;
             uint up = action.type == "right_click" ? 16u : 4u;
             int count = action.type == "double_click" ? 2 : 1;
             for (int i = 0; i < count; i++)
             {
-                Mouse(down, 0); Thread.Sleep(45); Mouse(up, 0);
-                if (i + 1 < count) Thread.Sleep(70);
+                Mouse(down, 0); Thread.Sleep(35); Mouse(up, 0);
+                if (i + 1 < count) Thread.Sleep(45);
             }
         }
         else if (action.type == "drag")
         {
             Point start = Position(action.x, action.y), end = Position(action.toX, action.toY);
-            Move(start); Thread.Sleep(70); Mouse(2, 0);
+            MoveAnimated(start); Mouse(2, 0);
             try
             {
-                for (int i = 1; i <= 12; i++)
+                for (int i = 1; i <= 8; i++)
                 {
-                    Move(new Point { X = start.X + (end.X - start.X) * i / 12, Y = start.Y + (end.Y - start.Y) * i / 12 });
-                    Thread.Sleep(16);
+                    Move(new Point { X = start.X + (end.X - start.X) * i / 8, Y = start.Y + (end.Y - start.Y) * i / 8 });
+                    if (i < 8) Thread.Sleep(10);
                 }
             }
             finally { Mouse(4, 0); }
@@ -259,14 +292,16 @@ internal static class FluffyDesktop
         else if (action.type == "scroll")
         {
             if (action.amount < 1 || action.amount > 4) throw new InvalidOperationException("Unsupported scroll amount.");
-            Move(Position(action.x ?? width / 2, action.y ?? height / 2));
+            MoveAnimated(Position(action.x ?? width / 2, action.y ?? height / 2));
             bool horizontal = action.direction == "left" || action.direction == "right";
             if (!horizontal && action.direction != "up" && action.direction != "down") throw new InvalidOperationException("Unsupported scroll direction.");
             int delta = 120 * action.amount * ((action.direction == "down" || action.direction == "left") ? -1 : 1);
             Mouse(horizontal ? 0x1000u : 0x0800u, unchecked((uint)delta));
         }
         else throw new InvalidOperationException("Unsupported action.");
-        Thread.Sleep(180);
+        // The next screenshot or action batch naturally gives the app time to
+        // react. Keep a short settle window without adding 180 ms per action.
+        Thread.Sleep(40);
     }
     private static bool HasDetail(Bitmap image)
     {
