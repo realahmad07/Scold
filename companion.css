@@ -84,3 +84,25 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent
 #companion[data-motion=off] .cloud-button,#companion[data-motion=off] .orbit{animation:none!important;transition:none!important}
 #companion[data-motion=off] .orbit{opacity:.2}
 [hidden]{display:none!important}
+
+/* Task-state animation language: the cloud remains the focus; motion stays subtle. */
+.mood-researching .cloud-button{animation:research-scan 1.25s ease-in-out infinite}
+.mood-researching .emotion{opacity:1;transform:scale(1)}
+.mood-researching .emotion:after{content:"⌕"}
+.mood-reading .cloud-button{animation:read-lean 2.2s ease-in-out infinite}
+.mood-reading .emotion{opacity:1;transform:scale(1)}
+.mood-reading .emotion:after{content:"◌"}
+.mood-writing .cloud-button{animation:write-bob .85s ease-in-out infinite}
+.mood-writing .emotion{opacity:1;transform:scale(1)}
+.mood-writing .emotion:after{content:"✎"}
+.mood-waiting .cloud-button{animation:wait-breathe 2.4s ease-in-out infinite}
+.mood-waiting .emotion{opacity:1;transform:scale(1)}
+.mood-waiting .emotion:after{content:"…"}
+.mood-paused .cloud-button{animation:none;filter:drop-shadow(0 5px 12px rgba(85,69,139,.22))}
+.mood-paused .emotion{opacity:1;transform:scale(1);background:linear-gradient(145deg,#8b83a8,#68617e)}
+.mood-paused .emotion:after{content:"Ⅱ"}
+.mood-researching .orbit-one,.mood-reading .orbit-one,.mood-writing .orbit-one{animation:orbit-pulse 1.2s ease-in-out infinite}
+@keyframes research-scan{0%,100%{transform:translateX(-3px) rotate(-2deg) scale(1)}50%{transform:translateX(3px) rotate(2deg) scale(1.025)}}
+@keyframes read-lean{0%,100%{transform:rotate(-1deg) translateY(0)}50%{transform:rotate(2deg) translateY(-3px)}}
+@keyframes write-bob{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-4px) scale(1.025)}}
+@keyframes wait-breathe{0%,100%{transform:scale(1);filter:drop-shadow(0 5px 10px rgba(69,48,128,.16))}50%{transform:scale(1.035);filter:drop-shadow(0 8px 15px rgba(115,87,194,.32))}}
