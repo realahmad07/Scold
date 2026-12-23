@@ -74,8 +74,10 @@ internal static class FluffyDesktop
     private static readonly Dictionary<string, ushort> Keys = new Dictionary<string, ushort> {
         { "ENTER", 13 }, { "TAB", 9 }, { "ESC", 27 }, { "BACKSPACE", 8 }, { "HOME", 36 }, { "END", 35 },
         { "PAGEUP", 33 }, { "PAGEDOWN", 34 }, { "ARROWLEFT", 37 }, { "ARROWUP", 38 }, { "ARROWRIGHT", 39 }, { "ARROWDOWN", 40 },
-        { "A", 65 }, { "B", 66 }, { "C", 67 }, { "F", 70 }, { "H", 72 }, { "I", 73 }, { "S", 83 }, { "U", 85 },
-        { "V", 86 }, { "Y", 89 }, { "Z", 90 }
+        { "A", 65 }, { "B", 66 }, { "C", 67 }, { "F", 70 }, { "H", 72 }, { "I", 73 },
+        { "L", 76 }, { "N", 78 }, { "O", 79 }, { "P", 80 }, { "R", 82 }, { "S", 83 }, { "T", 84 }, { "U", 85 }, { "W", 87 },
+        { "V", 86 }, { "Y", 89 }, { "Z", 90 }, { "1", 49 }, { "2", 50 }, { "3", 51 }, { "4", 52 }, { "5", 53 },
+        { "6", 54 }, { "7", 55 }, { "8", 56 }, { "9", 57 }, { "0", 48 }, { "F5", 116 }, { "F6", 117 }
     };
 
     private static bool BelongsToTarget(IntPtr window)

@@ -193,6 +193,11 @@ async function runAgentTask(text, history, answer, mode, officeContext = null) {
             }
             browserArgs.allowSubmit = inspected.requiresApproval === true;
           }
+          if (step.tool === 'browser_click') {
+            // The browser controller checks that this exact label is still present.
+            browserArgs.expectedLabel = inspected.label;
+            browserArgs.allowSensitive = inspected.requiresApproval === true;
+          }
           const browserResult = await window.fluffy.browserAction({
             type: actionByTool[step.tool], ...browserArgs
           });

@@ -214,8 +214,8 @@ class BrowserController {
         return;
       } catch { this.connection.close(); this.connection = null; this.sessionId = null; }
     }
-    this.browserName = browser === 'edge' ? 'edge' : 'chrome';
-    const profile = path.join(this.userDataPath, 'browser-profile');
+    if (browser === 'edge' || browser === 'chrome') this.browserName = browser;
+    const profile = path.join(this.userDataPath, 'browser-profile-' + this.browserName);
     await fs.mkdir(profile, { recursive: true });
     if (await this.connectExistingProfile(profile)) return;
 
@@ -300,10 +300,10 @@ class BrowserController {
     await this.ensure();
     const page = await this.evaluate('(() => {' +
       'const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));' +
-      'const links = [...document.querySelectorAll("a[href]")].filter(visible).slice(0, 35).map(a => ({' +
+      'const links = [...document.querySelectorAll("a[href]")].filter(visible).map(a => ({' +
       'text: (a.innerText || a.getAttribute("aria-label") || a.title || "").trim().replace(/\\s+/g, " ").slice(0, 160),' +
       'url: a.href' +
-      '})).filter(x => x.text && /^https?:/.test(x.url));' +
+      '})).filter(x => x.text && /^https?:/.test(x.url)).slice(0, 35);' +
       'return {title: document.title || "", url: location.href, readyState: document.readyState,' +
       'text: (document.body?.innerText || "").slice(0, ' + MAX_PAGE_TEXT + '), links};' +
       '})()');
@@ -318,8 +318,9 @@ class BrowserController {
     const script = '(() => {' +
       'const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));' +
       'const nodes = [...document.querySelectorAll("a[href],button,[role=button]")].filter(visible);' +
+      'const links = [...document.querySelectorAll("a[href]")].filter(visible).filter(a => (a.innerText || a.getAttribute("aria-label") || a.title || "").trim());' +
       'const index = ' + index + '; const wanted = ' + JSON.stringify(text.toLowerCase()) + ';' +
-      'const el = index >= 0 ? nodes[index] : nodes.find(node => ((node.innerText || node.getAttribute("aria-label") || node.title || "").trim().toLowerCase()).includes(wanted));' +
+      'const el = index >= 0 ? links[index] : nodes.find(node => ((node.innerText || node.getAttribute("aria-label") || node.title || "").trim().toLowerCase()).includes(wanted));' +
       'if (!el) return {ok:false, message:"No matching visible link or button was found."};' +
       'const label = (el.innerText || el.getAttribute("aria-label") || el.title || "").trim().slice(0,160);' +
       'const form = el.closest("form"); const submit = el.type === "submit" || (form && /submit/i.test(el.getAttribute("type")||""));' +
@@ -332,15 +333,23 @@ class BrowserController {
 
   async click(args = {}) {
     const target = await this.inspectClick(args);
+    // Bind the user's approval to the exact visible control inspected above.
+    if (args.expectedLabel && args.expectedLabel !== target.label) {
+      throw new Error("The browser target changed after review. Inspect it again before clicking.");
+    }
+    if (target.requiresApproval && args.allowSensitive !== true) {
+      throw new Error("This browser action requires explicit user approval before it can run.");
+    }
     const text = String(args.text || '').trim().slice(0, 200);
     const index = Number.isInteger(args.index) ? args.index : -1;
     const script = '(() => {' +
       'const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));' +
       'const nodes = [...document.querySelectorAll("a[href],button,[role=button]")].filter(visible);' +
+      'const links = [...document.querySelectorAll("a[href]")].filter(visible).filter(a => (a.innerText || a.getAttribute("aria-label") || a.title || "").trim());' +
       'const index = ' + index + '; const wanted = ' + JSON.stringify(text.toLowerCase()) + ';' +
-      'const el = index >= 0 ? nodes[index] : nodes.find(node => ((node.innerText || node.getAttribute("aria-label") || node.title || "").trim().toLowerCase()).includes(wanted));' +
+      'const el = index >= 0 ? links[index] : nodes.find(node => ((node.innerText || node.getAttribute("aria-label") || node.title || "").trim().toLowerCase()).includes(wanted));' +
       'if (!el) return {ok:false,message:"The browser control disappeared before the click."};' +
-      'const href = el.href || ""; if (href) { location.href = href; return {ok:true}; } el.click(); return {ok:true};' +
+      'const href = el.href || ""; if (href && !/^https?:/i.test(href)) return {ok:false,message:"This link uses a non-web protocol and was not opened."}; if (href) { location.href = href; return {ok:true}; } el.click(); return {ok:true};' +
       '})()';
     const result = await this.evaluate(script);
     if (!result?.ok) throw new Error(result?.message || 'The browser could not click that control.');
