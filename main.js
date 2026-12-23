@@ -190,7 +190,7 @@ ipcMain.handle('fluffy:settings:save', async (_event, values) => {
   updateCompanion(next);
   return { saved: true };
 });
-registerDesktop({ readSettings, modelKey });
+registerDesktop({ readSettings, modelKey, getWindows: () => ({ agentWindow, companionWindow }) });
 registerBrowser({ getUserDataPath: () => app.getPath('userData') });
 registerDocuments(() => agentWindow);
 registerArtifacts(() => agentWindow);
