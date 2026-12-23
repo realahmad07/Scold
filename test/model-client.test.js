@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { presets, providerConfig, providerDestination, requestModel, MAX_RETRIES, REQUEST_TIMEOUT_MS } = require('../model-client');
+const { presets, providerConfig, providerDestination, requestModel, formatProviderError, MAX_RETRIES, REQUEST_TIMEOUT_MS } = require('../model-client');
 
 test('Groq is configured as an OpenAI-compatible provider', () => {
   assert.equal(presets.groq.base, 'https://api.groq.com/openai/v1');
@@ -65,4 +65,23 @@ test('Gemini chat requests keep free-form output by default', async () => {
   } finally {
     global.fetch = originalFetch;
   }
+});
+
+test('Gemini high-demand errors explain temporary capacity and safe recovery', () => {
+  const message = formatProviderError('gemini', 503, {
+    error: { message: 'This model is currently experiencing high demand. Please try again later.' }
+  });
+  assert.match(message, /temporarily at capacity/i);
+  assert.match(message, /not an invalid-API-key error/i);
+  assert.match(message, /No desktop actions were run/i);
+});
+
+test('Gemini 429 errors are distinguished from temporary 503 capacity failures', () => {
+  const message = formatProviderError('gemini', 429, { error: { message: 'Resource exhausted.' } });
+  assert.match(message, /HTTP 429/i);
+  assert.match(message, /rate or quota limit/i);
+});
+
+test('authentication errors point to key and project settings', () => {
+  assert.match(formatProviderError('gemini', 401, { error: { message: 'Invalid API key.' } }), /API key/i);
 });
