@@ -35,6 +35,7 @@ Generated packages and dependencies are excluded from source control.
 - Add a tool handler in the appropriate main-process module and expose a narrowly scoped method in preload.js.
 - Add the tool name and argument shape to planner.js, then implement its display and execution in agent-tools.js.
 - Put editable output rendering in artifact-ui.js and file serialization in artifacts.js.
+- The selected-folder and clipboard operations live in workspace.js. The renderer requests a file preview and any required approval before committing the write.
 - Add model adapters in model-client.js. Keep the common request and response contract consistent across providers.
 - Add companion moods in companion.js and companion.css, and send the state from the agent renderer.
 

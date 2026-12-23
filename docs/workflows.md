@@ -18,6 +18,21 @@ A task can choose a local file, list a selected folder, read a file from that fo
 
 For a request such as “Choose a report and summarize it,” the file picker opens first. The agent displays the extracted text and names the model destination. Select **Send content and continue** to include it in the next planning round. Stop or cancel the picker to end the task.
 
+## Work in a folder
+
+Ask the agent to choose a working folder and create a file there. Select the folder in the Windows picker, then approve its listing for the next planning round. The agent can read a supported file from that folder before preparing an output.
+
+- In **Ask first**, review the proposed content and choose **Create file**.
+- In **Act and report**, a new file can be created after the plan is displayed.
+- Replacing a TXT, Markdown, CSV, or JSON file always shows the proposed content and requires **Replace file**. Expand **Current content** to compare it.
+- A new Word, PDF, PowerPoint, or Excel file requires an unused name. Existing exported files are left unchanged.
+
+The selected folder remains available until another folder is chosen or the app closes. Use **Plan only** to see the proposal without running its steps.
+
+## Use the clipboard
+
+Ask “Summarize the text on my clipboard” or “Copy the result to my clipboard.” Before clipboard text is sent to the model, review the local preview and choose **Send content and continue**. Copying new text replaces the current clipboard contents. Ask first mode displays the text for approval.
+
 ## Create and save artifacts
 
 Ask for a document, presentation, or spreadsheet and allow the creation step. Edit the title and content directly in the conversation.

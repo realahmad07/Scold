@@ -12,6 +12,7 @@ flowchart LR
   Planner --> Model[Configured model adapter]
   Main --> Desktop[Selected window controller]
   Main --> Files[Local file and app tools]
+  Main --> Workspace[Selected folder and clipboard]
   Main --> Exports[Artifact exporters]
   Main --> Voice[Windows voice helper]
   Agent --> History[Local conversation history]
@@ -29,6 +30,7 @@ flowchart LR
 | Planner | Requests a JSON plan, supplies prior approved observations, and returns the next steps to the renderer. |
 | Desktop controller | Lists windows, captures a selected preview, asks the model for visible next actions, and performs approved Windows input actions. |
 | Document tools | Open Windows pickers, extract supported document text, list a chosen folder, launch apps, and open web links. |
+| Workspace connector | Creates files in the chosen folder, previews text replacements, and reads or writes clipboard text on request. |
 | Artifact exporters | Turn editable conversation artifacts into Word, PDF, text, Markdown, PowerPoint, or Excel files. |
 | Voice helper | Uses Windows System.Speech for local dictation and reports interim and final text to the agent. |
 | Sessions | Store the current conversation and up to ten archives in the application’s local browser storage. |
@@ -54,3 +56,9 @@ In Ask first mode, the renderer presents the proposed actions for review. In Act
 Settings and provider keys are stored in the app’s Windows user-data directory. Conversation history lives in the renderer’s local storage. File content is read only after the user selects a file or folder. Window images are temporary previews in the main process and are shared only when the user chooses the share action.
 
 The current implementation uses a foreground Windows input controller. It does not provide continuous screen streaming or background input into arbitrary applications.
+
+## Workspace writes
+
+The document picker records the selected working folder in the main process. The workspace connector prepares a proposed file in memory and returns its preview to the agent. The renderer requests approval for replacements and for new files in Ask first mode. Act and report can create a new file in the selected folder after the plan is displayed. A prepared write expires after five minutes.
+
+New exported artifacts use the same serializers as the Save file action. Text replacements support TXT, Markdown, CSV, and JSON. The connector checks whether the existing text changed since the preview before writing it. Exported binary artifacts require a new name. Clipboard reads are previewed before model sharing.

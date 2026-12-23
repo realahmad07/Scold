@@ -11,6 +11,8 @@ The interaction draws inspiration from [Freefall](https://github.com/walidboulan
 - Choose a model provider and use connected tools, or select a specific app window for on-screen control.
 - Ask the agent to choose a local file or folder, read supported documents, open an app or web page, and work through a multi-step plan.
 - Create editable documents, presentations, and spreadsheets in the conversation. Save them as Word, PDF, text, Markdown, PowerPoint, or Excel files as appropriate.
+- Choose a working folder and ask the agent to create files there. It can also propose replacements for text, Markdown, CSV, and JSON files for your approval.
+- Copy text to the Windows clipboard or use clipboard text as the starting point for a task.
 - Choose Ask first, Act and report, or Plan only for each task. File contents and each window preview are shown for approval before they are sent to the model.
 - Start a new conversation or restore an archived one from History.
 
@@ -38,6 +40,8 @@ Use **Ctrl+Shift+Space** to open the agent and **Ctrl+Shift+D** to start or stop
 - “Create a presentation about the history of renewable energy with six slides.”
 - “Choose a document and summarize its main points.”
 - “Create a spreadsheet with a monthly budget and category totals.”
+- “Choose a folder and turn the meeting notes into a Word report in that folder.”
+- “Use the text on my clipboard to draft a concise reply, then copy the reply.”
 - “Open PowerPoint.”
 - With **On-screen control**, choose an open app window and ask the agent to work in it. Review the preview before each share.
 
@@ -50,6 +54,8 @@ The included adapters support OpenAI, Anthropic, Google Gemini, OpenRouter and o
 Conversation text is sent to the configured provider when planning. Selected file or folder content is shown before it is sent. On-screen control captures the chosen window for local preview and sends that preview only after you approve it. Speech recognition runs locally, and its resulting text becomes part of the conversation when you send it. Conversation history and editable artifacts are stored locally in the app.
 
 The local connector reads text, Markdown, CSV, JSON, Word, text-based PDF, and Excel files up to 15 MB. Scanned PDFs need OCR outside the app. Web links are opened in the browser; the agent does not read browser contents through the link tool. Hosted Google Drive and Calendar connectors are not included in this release.
+
+Folder output supports new DOCX, PDF, TXT, Markdown, PPTX, and XLSX artifacts. Text, Markdown, CSV, and JSON files can be created or replaced after reviewing the proposed content. Replacing an existing file always requires approval. Clipboard text is shown for approval before it is sent to the model.
 
 ## Build for Windows
 
