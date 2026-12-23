@@ -1,0 +1,72 @@
+(function (root, factory) {
+  const actions = factory();
+  if (typeof module === 'object' && module.exports) module.exports = actions;
+  else root.DesktopActions = actions;
+})(globalThis, function () {
+  const keys = [
+    'ENTER', 'TAB', 'ESC', 'BACKSPACE', 'HOME', 'END', 'PAGEUP', 'PAGEDOWN',
+    'ARROWUP', 'ARROWDOWN', 'ARROWLEFT', 'ARROWRIGHT', 'SHIFT+TAB',
+    'SHIFT+ARROWUP', 'SHIFT+ARROWDOWN', 'SHIFT+ARROWLEFT', 'SHIFT+ARROWRIGHT',
+    'SHIFT+HOME', 'SHIFT+END', 'CTRL+A', 'CTRL+C', 'CTRL+V', 'CTRL+Z',
+    'CTRL+Y', 'CTRL+B', 'CTRL+I', 'CTRL+U', 'CTRL+F', 'CTRL+H', 'CTRL+S',
+    'CTRL+HOME', 'CTRL+END', 'CTRL+ARROWLEFT', 'CTRL+ARROWRIGHT',
+    'CTRL+SHIFT+ARROWLEFT', 'CTRL+SHIFT+ARROWRIGHT'
+  ];
+  const keySet = new Set(keys);
+  const point = (x, y, width, height) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < width && y < height;
+  function validateActions(input, width, height, maximum = 10) {
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > 16384 || height > 16384) {
+      throw new Error('The window preview has invalid dimensions.');
+    }
+    if (!Array.isArray(input) || !input.length || input.length > maximum) throw new Error('The action list is empty or too large.');
+    return input.map(item => {
+      if (['click', 'double_click', 'right_click'].includes(item?.type) && point(item.x, item.y, width, height)) {
+        return { type: item.type, x: item.x, y: item.y };
+      }
+      if (item?.type === 'drag' && point(item.x, item.y, width, height) && point(item.toX, item.toY, width, height)) {
+        return { type: 'drag', x: item.x, y: item.y, toX: item.toX, toY: item.toY };
+      }
+      if (item?.type === 'type' && typeof item.text === 'string' && item.text.length && item.text.length <= 8000 && !item.text.includes('\0')) {
+        return { type: 'type', text: item.text };
+      }
+      if (item?.type === 'key' && keySet.has(String(item.key).toUpperCase())) return { type: 'key', key: String(item.key).toUpperCase() };
+      if (item?.type === 'scroll' && ['up', 'down', 'left', 'right'].includes(item.direction) &&
+        Number.isInteger(item.amount) && item.amount >= 1 && item.amount <= 4) {
+        const hasPoint = item.x !== undefined || item.y !== undefined;
+        if (!hasPoint || point(item.x, item.y, width, height)) {
+          return { type: 'scroll', direction: item.direction, amount: item.amount, ...(hasPoint ? { x: item.x, y: item.y } : {}) };
+        }
+      }
+      throw new Error('The model proposed an unsupported or out-of-window action. Nothing was run.');
+    });
+  }
+  function parseCommand(text, previous) {
+    const command = String(text || '').trim(), lower = command.toLowerCase();
+    if (['again', 'repeat'].includes(lower) && previous) return previous;
+    const scroll = lower.match(/^scroll (up|down|left|right)(?: a little| more)?(?: at (\d+)\s*[, ]\s*(\d+))?$/);
+    if (scroll) return [{ type: 'scroll', direction: scroll[1], amount: 1, ...(scroll[2] ? { x: Number(scroll[2]), y: Number(scroll[3]) } : {}) }];
+    const key = lower.match(/^press (.+)$/);
+    if (key) {
+      const normalized = key[1].replaceAll('control', 'ctrl').replaceAll('escape', 'esc').replaceAll('return', 'enter')
+        .replace(/\b(up|down|left|right)\b/g, 'arrow$1').replace(/\s*\+\s*/g, '+').toUpperCase();
+      if (keySet.has(normalized)) return [{ type: 'key', key: normalized }];
+    }
+    const click = lower.match(/^(click|double click|right click)(?: at)? (\d+)\s*[, ]\s*(\d+)$/);
+    if (click) return [{ type: { click: 'click', 'double click': 'double_click', 'right click': 'right_click' }[click[1]], x: Number(click[2]), y: Number(click[3]) }];
+    const drag = lower.match(/^drag from (\d+)\s*[, ]\s*(\d+) to (\d+)\s*[, ]\s*(\d+)$/);
+    if (drag) return [{ type: 'drag', x: Number(drag[1]), y: Number(drag[2]), toX: Number(drag[3]), toY: Number(drag[4]) }];
+    const typing = command.match(/^type\s+([\s\S]+)$/i);
+    return typing ? [{ type: 'type', text: typing[1] }] : null;
+  }
+  function describe(action) {
+    if (action.type === 'click') return 'Click at ' + action.x + ', ' + action.y;
+    if (action.type === 'double_click') return 'Double-click at ' + action.x + ', ' + action.y;
+    if (action.type === 'right_click') return 'Right-click at ' + action.x + ', ' + action.y;
+    if (action.type === 'drag') return 'Drag from ' + action.x + ', ' + action.y + ' to ' + action.toX + ', ' + action.toY;
+    if (action.type === 'type') return 'Type ' + String(action.text || '').length + ' characters';
+    if (action.type === 'key') return 'Press ' + action.key;
+    if (action.type === 'scroll') return 'Scroll ' + action.direction;
+    return 'Unsupported action';
+  }
+  return { keys, validateActions, parseCommand, describe };
+});

@@ -3,15 +3,7 @@ let activeScreenTask = null;
 let lastLocalScreenAction = null;
 
 function parseLocalScreenCommand(text, previous) {
-  const command = text.trim().toLowerCase();
-  if (/^scroll (down|up)(?: a little| more)?$/.test(command)) return [{ type: 'scroll', direction: command.includes('up') ? 'up' : 'down', amount: 1 }];
-  if (['again', 'repeat'].includes(command) && previous) return previous;
-  const key = command.match(/^press (enter|tab|escape|backspace|up|down)$/);
-  if (key) return [{ type: 'key', key: { escape: 'ESC', up: 'ARROWUP', down: 'ARROWDOWN' }[key[1]] || key[1].toUpperCase() }];
-  const click = command.match(/^click (?:at )?(\d+)\s*[, ]\s*(\d+)$/);
-  if (click) return [{ type: 'click', x: Number(click[1]), y: Number(click[2]) }];
-  const type = text.trim().match(/^type\s+([\s\S]+)$/i);
-  return type ? [{ type: 'type', text: type[1] }] : null;
+  return DesktopActions.parseCommand(text, previous);
 }
 
 function stopScreenTaskOnNavigation() {
@@ -21,26 +13,27 @@ function stopScreenTaskOnNavigation() {
   if (!task.busy) finishScreenTask(task, 'Task stopped when you left the agent.');
 }
 
-function readScreenPlan(raw) {
+function readScreenPlan(raw, capture) {
   const cleaned = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   const plan = JSON.parse(cleaned);
   if (!['continue', 'done', 'needs_user'].includes(plan.status) || !Array.isArray(plan.actions)) {
     throw new Error('The model did not return a usable next step. Try again.');
   }
   if (plan.actions.length > 3) throw new Error('The model proposed too many steps. Try again.');
+  if (plan.actions.length && plan.status === 'continue') {
+    plan.actions = DesktopActions.validateActions(plan.actions, capture.width, capture.height, 3);
+  } else if (plan.status !== 'continue' && plan.actions.length) {
+    throw new Error('The model returned an inconsistent action plan. Try again.');
+  }
   return plan;
 }
 
 function describeScreenAction(action) {
-  if (action.type === 'click') return `Click at ${action.x}, ${action.y}`;
-  if (action.type === 'type') return `Type ${String(action.text || '').length} characters`;
-  if (action.type === 'key') return `Press ${action.key}`;
-  if (action.type === 'scroll') return `Scroll ${action.direction}`;
-  return 'Unsupported action';
+  return DesktopActions.describe(action);
 }
 
 function showScreenGuide(answer, capture, actions) {
-  const clicks = actions.map((action, index) => ({ action, index })).filter(item => item.action.type === 'click' && Number.isFinite(item.action.x) && Number.isFinite(item.action.y));
+  const clicks = actions.map((action, index) => ({ action, index })).filter(item => ['click', 'double_click', 'right_click', 'drag'].includes(item.action.type) && Number.isFinite(item.action.x) && Number.isFinite(item.action.y));
   if (!clicks.length || !capture.width || !capture.height) return;
   const guide = document.createElement('div');
   guide.className = 'screen-guide';
@@ -55,6 +48,13 @@ function showScreenGuide(answer, capture, actions) {
     marker.style.left = `${Math.max(0, Math.min(100, action.x / capture.width * 100))}%`;
     marker.style.top = `${Math.max(0, Math.min(100, action.y / capture.height * 100))}%`;
     guide.append(marker);
+    if (action.type === 'drag') {
+      const end = document.createElement('span');
+      end.className = 'screen-guide-marker'; end.textContent = String(index + 1) + '→';
+      end.style.left = Math.max(0, Math.min(100, action.toX / capture.width * 100)) + '%';
+      end.style.top = Math.max(0, Math.min(100, action.toY / capture.height * 100)) + '%';
+      guide.append(end);
+    }
   }
   answer.append(guide);
 }
@@ -125,7 +125,7 @@ async function previewScreenRound(task) {
     controls.className = 'screen-preview-controls';
     const share = document.createElement('button');
     share.className = 'primary-button';
-    share.textContent = localActions ? 'Run local command' : 'Share preview and continue';
+    share.textContent = localActions ? (task.mode === 'plan' ? 'Show local plan' : 'Run local command') : 'Share preview and continue';
     const stop = document.createElement('button');
     stop.className = 'secondary-button';
     stop.textContent = 'Stop task';
@@ -163,7 +163,7 @@ async function previewScreenRound(task) {
         task.captureId = null;
         task.busy = false;
         if (task.stopped) return finishScreenTask(task, 'Task stopped before running further steps.');
-        const plan = readScreenPlan(result.output);
+        const plan = readScreenPlan(result.output, capture);
         answer.replaceChildren();
         const summary = document.createElement('p');
         summary.textContent = String(plan.summary || 'Here is the next step.');
@@ -175,6 +175,10 @@ async function previewScreenRound(task) {
         for (const action of plan.actions) {
           const item = document.createElement('li');
           item.textContent = describeScreenAction(action);
+          if (action.type === 'type') {
+            const text = document.createElement('pre'); text.className = 'screen-typed-text';
+            text.textContent = action.text; item.append(text);
+          }
           list.append(item);
         }
         answer.append(list);
@@ -192,6 +196,10 @@ async function previewScreenRound(task) {
           if (task.stopped) return finishScreenTask(task, 'Task stopped.');
           task.busy = true;
           answer.textContent = 'Running the proposed steps…';
+          const stopRunning = document.createElement('button');
+          stopRunning.type = 'button'; stopRunning.textContent = 'Stop after this step';
+          stopRunning.onclick = () => { task.stopped = true; stopRunning.disabled = true; stopRunning.textContent = 'Stopping…'; };
+          answer.append(stopRunning);
           setAgentMood('working', 'Working in the selected app…');
           await window.fluffy.executeDesktopActions({ sourceId: result.sourceId, width: result.width, height: result.height, actions: plan.actions });
           task.progress.push(`${summary.textContent} ${plan.actions.map(describeScreenAction).join('; ')}`);
