@@ -49,7 +49,7 @@ test('screen picker exposes distinct full-screen and single-app scopes', async (
     toast: () => {}
   };
   vm.createContext(context);
-  await vm.runInContext(refreshSource + '\\nrefreshWindows();', context);
+  await vm.runInContext(refreshSource + '\nrefreshWindows();', context);
 
   assert.ok(select.options.some(option => option.value === 'screen:display-7' && /Full screen/.test(option.label)));
   assert.ok(select.options.some(option => option.value === 'window:123:0' && option.label === 'Notepad'));
