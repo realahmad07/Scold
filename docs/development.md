@@ -38,6 +38,7 @@ Generated packages and dependencies are excluded from source control.
 - The selected-folder and clipboard operations live in workspace.js. The renderer requests a file preview and any required approval before committing the write.
 - Add model adapters in model-client.js. Keep the common request and response contract consistent across providers.
 - Add companion moods in companion.js and companion.css, and send the state from the agent renderer.
+- Companion image selection and appearance settings live in companion-config.js. The main process sizes and positions the companion window, and the companion renderer applies its appearance.
 - Update desktop-actions.js, desktop.js, and native/FluffyDesktop.cs together when adding a window action. The build-native.js script compiles the helper.
 - Office operations live in office.js, office-ui.js, and native/FluffyOffice.cs. Update the planner tool description and renderer together when adding an edit type. Keep previews and saves explicit, and check the target again before applying an edit.
 

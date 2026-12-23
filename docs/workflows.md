@@ -4,6 +4,12 @@
 
 Click the cloud or press Ctrl+Shift+Space. Click the microphone or press Ctrl+Shift+D to toggle Windows dictation. Interim text appears near the input. Final text is inserted into the composer so you can edit it before sending. Settings can enable spoken replies when a matching local voice is available.
 
+## Customize the companion
+
+Open **Settings** and expand **Cloud companion appearance**. Choose a local PNG, GIF, or WebP image up to 5 MB, or select **Use default** to restore the cloud. Choose a size and whether to animate the companion or show its status label. Save settings to apply the changes.
+
+Drag the handle below the companion to move it. Its position and appearance are stored on this PC. Turning off animation freezes the image and stops the companion’s pose motion. Windows reduced-motion preferences are also respected.
+
 ## Connected tools
 
 Choose **Connected tools** and a mode in the composer.

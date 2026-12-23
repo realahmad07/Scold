@@ -7,6 +7,7 @@ The interaction draws inspiration from [Freefall](https://github.com/walidboulan
 ## What it does
 
 - Open a compact agent from the cloud, tray, or global shortcut. Expand the same conversation when you need more space.
+- Customize the floating companion with a local PNG, GIF, or WebP image, choose its size, and control motion and status labels in Settings.
 - Dictate locally with an installed Windows speech recognizer and optionally hear replies through a local voice.
 - Choose a model provider and use connected tools, or select a specific app window for on-screen control.
 - On-screen control supports clicks, double-clicks, right-click menus, dragging, typing, keyboard shortcuts, and scrolling in the selected window.
@@ -34,6 +35,8 @@ npm start
 ~~~
 
 Click the cloud, open **Settings**, and select a provider and model. Enter the provider key when required. A local OpenAI-compatible server can be used without a key when configured for it.
+
+Open **Settings** and expand **Cloud companion appearance** to choose an image or restore the built-in cloud. Drag the handle beneath the cloud to move it. The app remembers its position and appearance on this PC.
 
 Use **Ctrl+Shift+Space** to open the agent and **Ctrl+Shift+D** to start or stop dictation. Click the microphone to toggle it too. If Windows speech recognition is unavailable, use **Win+H** in the text field.
 

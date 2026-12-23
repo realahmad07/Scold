@@ -6,6 +6,8 @@ Fluffy Scold is an Electron application with two visible windows. The cloud comp
 flowchart LR
   User[User] --> Cloud[Cloud companion]
   Cloud --> Agent[Agent renderer]
+  Cloud --> Appearance[Companion settings]
+  Appearance --> Main
   Agent --> Bridge[Preload bridge]
   Bridge --> Main[Electron main process]
   Main --> Planner[Task planner]
@@ -27,6 +29,7 @@ flowchart LR
 | --- | --- |
 | Agent renderer | Displays messages, task plans, previews, editable artifacts, settings, and conversation history. |
 | Companion renderer | Displays the animated cloud and its current mood. Clicking it opens the agent. |
+| Companion settings | Stores the selected image, size, motion preference, and status label preference locally. The main process remembers the window position. |
 | Preload bridge | Exposes the specific application operations the renderers call through Electron IPC. |
 | Main process | Owns windows, tray, shortcuts, settings, and the registration of application handlers. |
 | Model adapter | Converts a common conversation request into the selected provider’s format and returns the model’s text. |
