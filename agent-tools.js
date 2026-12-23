@@ -88,9 +88,82 @@ function chooseRunAction(container, label, run) {
     run.resolveChoice = finish; go.onclick = () => finish(true); stop.onclick = () => { run.stopped = true; finish(false); };
   });
 }
+function taskCheckpointKey(spaceId = 'personal') {
+  return 'fluffy-task-checkpoint:' + String(spaceId || 'personal');
+}
+function saveAgentTaskCheckpoint(run, state, currentStep = '') {
+  if (!run?.persistable) return null;
+  const checkpoint = {
+    version: 1, taskId: run.taskId, prompt: String(run.prompt || '').slice(0, 16000),
+    history: (run.history || []).slice(-12).map(item => ({
+      role: item.role === 'assistant' ? 'assistant' : 'user',
+      content: String(item.content || '').slice(0, 8000)
+    })),
+    observations: (run.observations || []).slice(-10).map(item => String(item).slice(0, 6000)),
+    workspaceContext: String(run.workspaceContext || '').slice(0, 6000),
+    spaceId: String(run.spaceId || 'personal'), round: Number(run.round || 0),
+    state, currentStep: String(currentStep || '').slice(0, 240),
+    mode: run.mode || 'ask', updatedAt: Date.now()
+  };
+  try {
+    localStorage.setItem(taskCheckpointKey(run.spaceId), JSON.stringify(checkpoint));
+    return checkpoint;
+  } catch { return null; }
+}
+function clearAgentTaskCheckpoint(spaceId = 'personal') {
+  try { localStorage.removeItem(taskCheckpointKey(spaceId)); } catch {}
+}
+function addResumeTaskControl(container, checkpoint, label = 'Continue task') {
+  if (!container || !checkpoint) return;
+  const controls = document.createElement('div');
+  controls.className = 'artifact-controls task-resume-controls';
+  controls.dataset.private = 'true';
+  const button = document.createElement('button');
+  button.type = 'button'; button.className = 'primary'; button.textContent = label;
+  button.onclick = () => {
+    button.disabled = true;
+    const mode = document.querySelector('#task-mode')?.value || checkpoint.mode || 'ask';
+    runAgentTask(checkpoint.prompt, checkpoint.history || [], container, mode, null, checkpoint);
+  };
+  controls.append(button);
+  container.append(controls);
+}
+function restoreAgentTaskCheckpoint() {
+  let checkpoint;
+  try {
+    checkpoint = JSON.parse(localStorage.getItem(taskCheckpointKey(activeSpaceId || 'personal')) || 'null');
+  } catch { return; }
+  if (!checkpoint || checkpoint.version !== 1 || !checkpoint.prompt || Date.now() - Number(checkpoint.updatedAt || 0) > 30 * 86400000) {
+    if (checkpoint) clearAgentTaskCheckpoint(activeSpaceId || 'personal');
+    return;
+  }
+  const card = document.createElement('div');
+  card.className = 'assistant-message task-resume-card';
+  card.dataset.role = 'assistant'; card.dataset.private = 'true';
+  const uncertain = checkpoint.state === 'executing' || !!checkpoint.currentStep;
+  card.textContent = uncertain
+    ? 'A task was interrupted while a step may have been running. Check the last action before continuing: ' + (checkpoint.currentStep || 'unknown step') + '.'
+    : 'A saved task is ready to continue: ' + checkpoint.prompt.slice(0, 180);
+  $('#agent-thread').append(card);
+  addResumeTaskControl(card, checkpoint, uncertain ? 'Review and continue' : 'Continue saved task');
+  $('#welcome-panel')?.classList.add('hidden');
+}
+function setMoodForTool(tool) {
+  if (/browser_search|browser_navigate|browser_click|browser_tabs|browser_youtube_play|browser_start/.test(tool))
+    setAgentMood('researching', 'Researching');
+  else if (/read|pick_file|pick_folder|clipboard/.test(tool))
+    setAgentMood('reading', 'Reading selected content');
+  else if (/write|edit|save|create_artifact|append_slide/.test(tool))
+    setAgentMood('writing', 'Creating your work');
+  else setAgentMood('working', 'Working on a step');
+}
 function stopAgentRun() {
   if (!activeAgentRun) return;
-  activeAgentRun.stopped = true; activeAgentRun.resolveChoice?.(false);
+  const run = activeAgentRun;
+  run.stopped = true;
+  try { window.fluffy.cancelAgentTask?.(run.taskId); } catch {}
+  saveAgentTaskCheckpoint(run, 'paused', run.currentStep || '');
+  run.resolveChoice?.(false);
 }
 async function reviewObservation(answer, value, provider, run) {
   const panel = document.createElement('div'); panel.className = 'observation-preview'; panel.dataset.private = 'true';
@@ -138,10 +211,23 @@ async function runClipboardWrite(stage, text, mode, run) {
     return 'Copied ' + result.characters + ' characters to the clipboard.';
   } finally { panel.remove(); }
 }
-async function runAgentTask(text, history, answer, mode, officeContext = null) {
+async function runAgentTask(text, history, answer, mode, officeContext = null, resumeCheckpoint = null) {
   if (activeAgentRun) { answer.textContent = 'A task is already running. Stop it before starting another.'; return; }
-  const run = { stopped: false, resolveChoice: null }; activeAgentRun = run;
-  const observations = officeContext ? ['Selected Office file (' + officeContext.kind + '): ' + officeContext.name + '\n' + officeContext.text] : [];
+  delete answer.dataset.private;
+  const workspaceContext = resumeCheckpoint?.workspaceContext || (typeof getActiveSpaceContext === 'function' ? getActiveSpaceContext() : '');
+  const observations = resumeCheckpoint ? (resumeCheckpoint.observations || []).slice(-10) :
+    (officeContext ? ['Selected Office file (' + officeContext.kind + '): ' + officeContext.name + '\n' + officeContext.text] : []);
+  const run = {
+    stopped: false, resolveChoice: null,
+    taskId: resumeCheckpoint?.taskId || (window.crypto?.randomUUID?.() || ('task-' + Date.now() + '-' + Math.random().toString(36).slice(2))),
+    prompt: String(text || ''), history: Array.isArray(history) ? history : [], observations, workspaceContext,
+    spaceId: resumeCheckpoint?.spaceId || (typeof activeSpaceId === 'string' ? activeSpaceId : 'personal'),
+    round: Number(resumeCheckpoint?.round || 0), mode, persistable: !isLocalOfficeCommand(text), currentStep: ''
+  };
+  if (resumeCheckpoint?.state === 'executing' || resumeCheckpoint?.currentStep) {
+    observations.push('RECOVERY NOTE: The app closed or the task was interrupted while the previous step may have been in progress (' + String(resumeCheckpoint.currentStep || 'unknown step') + '). Inspect the current state before repeating anything. Do not repeat an irreversible action; ask the user to verify or approve it when needed.');
+  }
+  activeAgentRun = run;
   const stop = document.createElement('button'); stop.type = 'button'; stop.textContent = 'Stop task'; stop.onclick = stopAgentRun; stop.dataset.private = 'true';
   answer.replaceChildren();
   try {
@@ -153,30 +239,38 @@ async function runAgentTask(text, history, answer, mode, officeContext = null) {
       stage.textContent = result || 'Office action stopped.';
       return;
     }
-    for (let round = 0; round < 8 && !run.stopped; round++) {
+    for (let round = run.round; round < 24 && !run.stopped; round++) {
+      run.round = round;
+      run.currentStep = '';
+      saveAgentTaskCheckpoint(run, 'planning');
       setAgentMood('planning', 'Planning your task');
       const stage = document.createElement('div'); stage.textContent = 'Planning…'; answer.append(stage);
       answer.append(stop);
+      setAgentMood('waiting', 'Waiting for model');
       const response = await window.fluffy.planTask({
+        taskId: run.taskId,
         prompt: text,
-        history,
-        observations,
-        workspaceContext: typeof getActiveSpaceContext === 'function' ? getActiveSpaceContext() : ''
+        history: run.history,
+        observations: run.observations,
+        workspaceContext: run.workspaceContext
       });
       if (run.stopped) break;
       const plan = parseAgentPlan(response.output);
       stage.replaceChildren();
       const summary = document.createElement('p'); summary.textContent = String(plan.reply || 'Here is the plan.'); stage.append(summary);
-      if (!plan.steps.length) { speakAgentReply(summary.textContent); setAgentMood('happy', 'Reply ready'); return; }
+      if (!plan.steps.length) { clearAgentTaskCheckpoint(run.spaceId); speakAgentReply(summary.textContent); setAgentMood('happy', 'Reply ready'); return; }
       const list = document.createElement('ol'); list.className = 'step-list';
       plan.steps.forEach(step => { const item = document.createElement('li'); item.textContent = describeAgentStep(step); list.append(item); });
       stage.append(list);
-      if (mode === 'plan') { summary.textContent += ' · Plan only. Nothing was run.'; return; }
+      if (mode === 'plan') { clearAgentTaskCheckpoint(run.spaceId); summary.textContent += ' · Plan only. Nothing was run.'; return; }
       if (mode === 'ask' && !await chooseRunAction(stage, 'Run these steps', run)) break;
       answer.append(stop);
       for (const [index, step] of plan.steps.entries()) {
         if (run.stopped) break;
-        list.children[index].classList.add('running'); setAgentMood('working', 'Running a step');
+        list.children[index].classList.add('running');
+        run.currentStep = describeAgentStep(step);
+        saveAgentTaskCheckpoint(run, 'executing', run.currentStep);
+        setMoodForTool(step.tool);
         let result;
         if (step.tool === 'create_artifact') {
           createArtifactCard(answer, step.args); result = 'Created editable ' + step.args.kind + ' in the conversation.';
@@ -300,18 +394,45 @@ async function runAgentTask(text, history, answer, mode, officeContext = null) {
         else result = JSON.stringify(await window.fluffy.openUrl(step.args.url));
         list.children[index].classList.remove('running'); list.children[index].classList.add('done');
         observations.push(describeAgentStep(step) + ': ' + result);
+        run.currentStep = '';
+        saveAgentTaskCheckpoint(run, 'ready');
+        setAgentMood('thinking', 'Thinking about the next step');
       }
       stop.remove();
-      if (run.stopped || !plan.continue) { setAgentMood(run.stopped ? 'idle' : 'happy', run.stopped ? 'Stopped' : 'Task complete'); return; }
+      if (run.stopped || !plan.continue) {
+        if (run.stopped) {
+          const saved = saveAgentTaskCheckpoint(run, 'paused', run.currentStep || '');
+          setAgentMood('paused', 'Task paused');
+          answer.append(document.createTextNode(' Task paused. You can continue it when ready.'));
+          addResumeTaskControl(answer, saved, 'Resume task');
+        } else {
+          clearAgentTaskCheckpoint(run.spaceId);
+          setAgentMood('happy', 'Task complete');
+        }
+        return;
+      }
     }
-    answer.append(document.createTextNode(run.stopped ? ' Task stopped.' : ' Step limit reached. Continue in a new request.'));
+    if (!run.stopped) run.round = 24;
+    const saved = saveAgentTaskCheckpoint(run, run.stopped ? 'paused' : 'ready', run.currentStep || '');
+    answer.append(document.createTextNode(run.stopped ? ' Task paused.' : ' The 24-round task limit was reached. Continue when ready.'));
+    addResumeTaskControl(answer, saved, run.stopped ? 'Resume task' : 'Continue task');
+    if (run.stopped) setAgentMood('paused', 'Task paused');
   } catch (error) {
-    answer.append(document.createTextNode(' ' + (error.message || 'The task could not continue.')));
-    setAgentMood('sad', 'Needs attention');
+    if (run.stopped || /request cancelled/i.test(error.message || '')) {
+      const saved = saveAgentTaskCheckpoint(run, 'paused', run.currentStep || '');
+      answer.append(document.createTextNode(' Task paused.'));
+      addResumeTaskControl(answer, saved, 'Resume task');
+      setAgentMood('paused', 'Task paused');
+    } else {
+      answer.append(document.createTextNode(' ' + (error.message || 'The task could not continue.')));
+      const saved = saveAgentTaskCheckpoint(run, run.currentStep ? 'executing' : 'ready', run.currentStep || '');
+      addResumeTaskControl(answer, saved, run.currentStep ? 'Review / continue task' : 'Retry / continue task');
+      setAgentMood('sad', 'Needs attention');
+    }
   } finally { stop.remove(); activeAgentRun = null; persistAgentThread(); }
 }
 
 // Export the pure plan helpers for the offline Node test suite.
 if (typeof module === 'object' && module.exports) {
-  module.exports = { parseAgentPlan, describeAgentStep, summarizeBrowserResult };
+  module.exports = { parseAgentPlan, describeAgentStep, summarizeBrowserResult, MAX_TASK_ROUNDS: 24 };
 }
