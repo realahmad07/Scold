@@ -243,7 +243,7 @@ async function previewScreenRound(task) {
         task.busy = false;
         if (task.stopped) return finishScreenTask(task, 'Task stopped before running further steps.');
         if (task.pendingDirections.length) {
-          task.progress.push('User redirected the task: ' + task.pendingDirections.splice(0, 8).join(' | '));
+          task.progress.push('The previous plan was discarded because the user redirected the task.');
           task.busy = false;
           return previewScreenRound(task);
         }
