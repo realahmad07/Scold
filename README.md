@@ -9,6 +9,7 @@ The interaction draws inspiration from [Freefall](https://github.com/walidboulan
 - Open a compact agent from the cloud, tray, or global shortcut. Expand the same conversation when you need more space.
 - Dictate locally with an installed Windows speech recognizer and optionally hear replies through a local voice.
 - Choose a model provider and use connected tools, or select a specific app window for on-screen control.
+- On-screen control supports clicks, double-clicks, right-click menus, dragging, typing, keyboard shortcuts, and scrolling in the selected window.
 - Ask the agent to choose a local file or folder, read supported documents, open an app or web page, and work through a multi-step plan.
 - Create editable documents, presentations, and spreadsheets in the conversation. Save them as Word, PDF, text, Markdown, PowerPoint, or Excel files as appropriate.
 - Choose a working folder and ask the agent to create files there. It can also propose replacements for text, Markdown, CSV, and JSON files for your approval.
@@ -44,6 +45,8 @@ Use **Ctrl+Shift+Space** to open the agent and **Ctrl+Shift+D** to start or stop
 - “Use the text on my clipboard to draft a concise reply, then copy the reply.”
 - “Open PowerPoint.”
 - With **On-screen control**, choose an open app window and ask the agent to work in it. Review the preview before each share.
+
+Local commands such as “double click at 240, 160,” “press ctrl+f,” and “drag from 100, 120 to 400, 120” use the selected window without sending its preview to a model. Coordinates refer to the displayed preview.
 
 The agent creates editable artifacts in the conversation. Use **Save file** to choose the destination and format. Spreadsheet cells can be edited as tab-separated rows. Presentation cards include slide titles, bullets, and speaker notes.
 

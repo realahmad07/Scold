@@ -2,7 +2,7 @@
 
 ## Project layout
 
-The root JavaScript files are intentionally small modules. See [Architecture](architecture.md) for the process map. The HTML and CSS files implement the two windows. The native folder contains the C# source for the Windows voice helper.
+The root JavaScript files are intentionally small modules. See [Architecture](architecture.md) for the process map. The HTML and CSS files implement the two windows. The native folder contains the C# source for the Windows voice and input helpers.
 
 ## Run locally
 
@@ -13,7 +13,7 @@ npm install
 npm start
 ~~~
 
-The prestart script compiles the voice helper into the native folder. The compiled executable is generated locally and is excluded from Git. If the compiler or speech assembly is unavailable, install the corresponding Windows .NET Framework components before starting from source.
+The prestart script compiles both helpers into the native folder. The generated executables are excluded from Git. If the compiler or speech assembly is unavailable, install the corresponding Windows .NET Framework components before starting from source.
 
 ## Build
 
@@ -21,7 +21,7 @@ The prestart script compiles the voice helper into the native folder. The compil
 npm run dist:win
 ~~~
 
-The prebuild script compiles the voice helper, then Electron Builder creates the Windows NSIS installer in dist. For an unpacked application, run
+The prebuild script compiles both helpers, then Electron Builder creates the Windows NSIS installer in dist. For an unpacked application, run
 
 ~~~powershell
 npm run prestart
@@ -38,6 +38,7 @@ Generated packages and dependencies are excluded from source control.
 - The selected-folder and clipboard operations live in workspace.js. The renderer requests a file preview and any required approval before committing the write.
 - Add model adapters in model-client.js. Keep the common request and response contract consistent across providers.
 - Add companion moods in companion.js and companion.css, and send the state from the agent renderer.
+- Update desktop-actions.js, desktop.js, and native/FluffyDesktop.cs together when adding a window action. The build-native.js script compiles the helper.
 
 Keep file selection and window sharing visible in the conversation. When a tool returns selected content, show it for approval before the next model request. Report the actual outcome of each step so a later planning round can use it.
 

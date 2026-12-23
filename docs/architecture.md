@@ -11,6 +11,7 @@ flowchart LR
   Main --> Planner[Task planner]
   Planner --> Model[Configured model adapter]
   Main --> Desktop[Selected window controller]
+  Desktop --> Input[Windows input helper]
   Main --> Files[Local file and app tools]
   Main --> Workspace[Selected folder and clipboard]
   Main --> Exports[Artifact exporters]
@@ -28,7 +29,8 @@ flowchart LR
 | Main process | Owns windows, tray, shortcuts, settings, and the registration of application handlers. |
 | Model adapter | Converts a common conversation request into the selected provider’s format and returns the model’s text. |
 | Planner | Requests a JSON plan, supplies prior approved observations, and returns the next steps to the renderer. |
-| Desktop controller | Lists windows, captures a selected preview, asks the model for visible next actions, and performs approved Windows input actions. |
+| Desktop controller | Lists windows, captures a selected preview, asks the model for visible next actions, and sends validated actions to the Windows input helper. |
+| Windows input helper | Maps preview coordinates to the selected window and performs pointer, keyboard, typing, and scrolling actions. |
 | Document tools | Open Windows pickers, extract supported document text, list a chosen folder, launch apps, and open web links. |
 | Workspace connector | Creates files in the chosen folder, previews text replacements, and reads or writes clipboard text on request. |
 | Artifact exporters | Turn editable conversation artifacts into Word, PDF, text, Markdown, PowerPoint, or Excel files. |
@@ -47,9 +49,13 @@ flowchart LR
 
 ## Window control path
 
-The desktop controller receives the selected window identifier. It returns a local preview and a reference for that capture. The renderer displays the image and the destination provider. After approval, the controller requests the next plan from the model. The plan contains clicks, typing, key presses, or scrolling.
+The desktop controller receives the selected window identifier. It returns a local preview and a reference for that capture. The renderer displays the image and the destination provider. After approval, the controller requests the next plan from the model. The plan can contain clicks, double-clicks, right-clicks, drags, typing, key presses, or scrolling.
 
 In Ask first mode, the renderer presents the proposed actions for review. In Act and report mode, supported actions run after the preview has been shared. A fresh preview is requested for each subsequent round. The loop ends on completion, a stop request, a request for user assistance, or the round limit.
+
+The main process validates action shapes using desktop-actions.js. A compiled Windows helper receives the selected window handle and actions over its input stream. It checks that the target is visible and in the foreground, and reports when another window covers a pointer position. The helper completes the current action batch before the renderer stops the task.
+
+If Electron returns an empty or uniformly colored thumbnail, the helper can request a snapshot of the selected window using Windows [PrintWindow](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-printwindow). The snapshot stays local until the user approves sharing. The capture helper has a ten-second timeout, and some apps may still decline to render a usable image.
 
 ## Data locations
 

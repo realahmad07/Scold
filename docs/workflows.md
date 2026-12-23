@@ -54,7 +54,13 @@ Open the target app, choose **On-screen control**, refresh the window list, and 
 
 Local commands such as “scroll down,” “press tab,” “type hello,” and “click at 200, 120” can run in the chosen window without a model request. Their previews remain on the PC.
 
+You can also use “double click at 200, 120,” “right click at 200, 120,” “drag from 100, 120 to 400, 120,” “press ctrl+f,” or “scroll down at 200, 120.” Coordinates use the preview image. For AI-proposed typing, Ask first displays the text to be entered.
+
 Some app interactions require the user to complete a step. The controller operates on the selected foreground window and may move the pointer. Minimized windows and some application surfaces may not produce a usable preview.
+
+If another window covers the proposed pointer position, move it aside and retry. Use **Stop after this step** while an action batch is running to prevent further rounds.
+
+If a preview is blank, Fluffy can try a second local capture of the selected window. Restore the app if it is minimized. Some applications may still return no usable preview.
 
 ## Conversations
 
