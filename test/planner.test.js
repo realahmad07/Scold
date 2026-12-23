@@ -66,3 +66,39 @@ test('browser result summaries do not claim an unmatched song was played', () =>
   assert.match(summary, /No confident YouTube match/i);
   assert.match(summary, /Possible video/i);
 });
+
+
+test('model decision selects a natural chat response without tool steps', () => {
+  const plan = parseAgentPlan(JSON.stringify({
+    route: 'chat', reply: 'Hello! What would you like to work on?', steps: [], continue: false
+  }));
+  assert.equal(plan.route, 'chat');
+  assert.equal(plan.steps.length, 0);
+});
+
+test('model decision can select Windows desktop control for native app interaction', () => {
+  const plan = parseAgentPlan(JSON.stringify({
+    route: 'desktop', reply: 'I will inspect the current Windows display.', steps: [], continue: false
+  }));
+  assert.equal(plan.route, 'desktop');
+});
+
+test('model decision can use tools regardless of preferred work method', () => {
+  const plan = parseAgentPlan(JSON.stringify({
+    route: 'tools', reply: 'I will use the browser tool.', steps: [
+      {tool:'browser_youtube_play',args:{query:'Karan Aujla Straight Up'}}
+    ], continue: false
+  }));
+  assert.equal(plan.route, 'tools');
+  assert.equal(plan.steps[0].tool, 'browser_youtube_play');
+});
+
+test('legacy plans infer a route without hardcoded user-intent keywords', () => {
+  assert.equal(parseAgentPlan(JSON.stringify({reply:'Hello',steps:[],continue:false})).route, 'chat');
+  assert.equal(parseAgentPlan(JSON.stringify({reply:'Searching',steps:[{tool:'browser_search',args:{query:'AI agents'}}],continue:false})).route, 'tools');
+});
+
+test('rejects inconsistent or unknown model-selected routes', () => {
+  assert.throws(() => parseAgentPlan(JSON.stringify({route:'desktop',steps:[{tool:'browser_start',args:{browser:'chrome'}}]})), /inconsistent task decision/i);
+  assert.throws(() => parseAgentPlan(JSON.stringify({route:'magic',steps:[]})), /inconsistent task decision/i);
+});
