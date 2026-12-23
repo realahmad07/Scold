@@ -7,6 +7,7 @@
   <title>Scold</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="agent.css">
+  <link rel="stylesheet" href="workspace-refresh.css">
 </head>
 <body class="app-body">
   <main class="agent sidebar-collapsed" aria-label="Fluffy Scold chat">
@@ -121,41 +122,89 @@
     </div>
   </main>
 
-  <dialog id="settings-dialog" class="app-dialog">
+  <dialog id="settings-dialog" class="app-dialog settings-dialog">
     <form id="settings-form">
-      <div class="dialog-heading"><div><p class="eyebrow">PREFERENCES</p><h2>Agent settings</h2></div><button type="button" id="settings-close" class="dialog-close" aria-label="Close settings">×</button></div>
-      <label>Model provider<select id="provider"></select></label>
-      <label>Model name<input id="model" required></label>
-      <label>API base URL<input id="api-base" required></label>
-      <label>API key<input id="api-key" type="password" autocomplete="off" placeholder="Leave blank to keep the saved key"></label>
-      <p id="key-status" class="muted"></p>
-      <label>Personality<select id="personality"><option value="adaptive">Adaptive</option><option value="encouraging">Encouraging</option><option value="playful">Playful</option><option value="focused">Focused</option></select></label>
-      <label class="check"><input type="checkbox" id="speak-replies"> Read replies aloud</label>
-      <details class="companion-settings">
+      <div class="settings-heading">
+        <div>
+          <p class="eyebrow">WORKSPACE PREFERENCES</p>
+          <h2>Settings</h2>
+          <p>Choose your AI provider, manage credentials, and personalize Scold.</p>
+        </div>
+        <button type="button" id="settings-close" class="dialog-close" aria-label="Close settings">×</button>
+      </div>
+
+      <section class="settings-section" aria-labelledby="provider-settings-title">
+        <div class="settings-section-heading">
+          <span class="settings-section-icon" aria-hidden="true">AI</span>
+          <span><strong id="provider-settings-title">AI provider</strong><small>Model endpoint and access credentials</small></span>
+        </div>
+        <div class="settings-fields">
+          <label class="settings-label">Provider<select id="provider" aria-describedby="provider-help"></select></label>
+          <label class="settings-label">Model name<input id="model" required spellcheck="false"></label>
+          <label class="settings-label">API base URL<input id="api-base" required spellcheck="false"></label>
+          <label class="settings-label settings-key-label">API key
+            <span class="settings-input-with-action">
+              <input id="api-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="Paste your provider API key">
+              <button type="button" id="api-key-toggle" aria-label="Show API key" aria-pressed="false">Show</button>
+            </span>
+          </label>
+        </div>
+        <div class="key-status-row">
+          <p id="key-status" class="muted" aria-live="polite">No key saved for this provider.</p>
+          <span class="secure-key-note">Encrypted on this PC</span>
+        </div>
+        <p id="provider-help" class="provider-help">Your selected provider handles model requests. API keys are stored locally using Windows secure storage.</p>
+      </section>
+
+      <section class="settings-section" aria-labelledby="personalization-title">
+        <div class="settings-section-heading">
+          <span class="settings-section-icon" aria-hidden="true">UI</span>
+          <span><strong id="personalization-title">Personalization</strong><small>Adjust the way Scold responds</small></span>
+        </div>
+        <label class="settings-label">Personality
+          <select id="personality">
+            <option value="adaptive">Adaptive</option>
+            <option value="encouraging">Encouraging</option>
+            <option value="playful">Playful</option>
+            <option value="focused">Focused</option>
+          </select>
+        </label>
+        <label class="settings-check"><input type="checkbox" id="speak-replies"> Read replies aloud</label>
+      </section>
+
+      <details class="companion-settings settings-section">
         <summary>Corner companion appearance</summary>
         <div class="companion-preview-row">
           <img id="companion-preview" src="assets/fluffy-cloud.gif" alt="Animated companion preview">
           <div><button type="button" id="companion-image-pick">Choose image</button><button type="button" id="companion-image-default">Use Fluffy default</button></div>
         </div>
         <p class="muted">PNG, GIF, or WebP up to 5 MB. Custom images stay on this PC.</p>
-        <label>Companion size<select id="companion-size"><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select></label>
-        <label class="check"><input type="checkbox" id="companion-motion"> Animate companion</label>
-        <label class="check"><input type="checkbox" id="companion-label"> Show live status label</label>
+        <label class="settings-label">Companion size<select id="companion-size"><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select></label>
+        <label class="settings-check"><input type="checkbox" id="companion-motion"> Animate companion</label>
+        <label class="settings-check"><input type="checkbox" id="companion-label"> Show live status label</label>
       </details>
-      <p id="settings-error" class="error" role="status"></p>
-      <button class="primary" type="submit">Save settings</button>
+
+      <section class="settings-section settings-local-data">
+        <div><strong>Local conversation data</strong><p>Review or permanently clear chats, drafts, activity, and task checkpoints on this PC.</p></div>
+        <button type="button" id="settings-history-open">Manage history</button>
+      </section>
+
+      <div class="settings-footer">
+        <p id="settings-error" class="error" role="status"></p>
+        <button class="primary" type="submit">Save settings</button>
+      </div>
     </form>
   </dialog>
 
   <dialog id="history-dialog" class="app-dialog">
     <div class="dialog-heading"><div><p class="eyebrow">ON THIS DEVICE</p><h2>Conversation history</h2></div><button type="button" id="history-close" class="dialog-close" aria-label="Close history">×</button></div>
-    <p class="muted">Archived conversations are stored locally on this device.</p>
+    <p class="muted">Chats, drafts, recent activity, and saved task checkpoints are stored locally on this PC.</p>
     <div class="history-actions" id="history-actions">
       <button type="button" class="primary" id="new-conversation">＋ New chat</button>
-      <button type="button" class="danger-button" id="clear-all-chats">Clear all chats</button>
+      <button type="button" class="danger-button" id="clear-all-chats">Clear local history</button>
     </div>
     <div class="clear-history-confirmation" id="clear-history-confirmation" hidden>
-      <strong>Clear every chat?</strong>
+      <strong>Clear all local chat history?</strong>
       <p class="muted">This permanently removes conversations, drafts, recent activity, and saved task-resume checkpoints on this device. Spaces, model settings, API keys, and files are not deleted.</p>
       <div class="history-actions">
         <button type="button" class="secondary-button" id="clear-chats-cancel">Keep chats</button>
