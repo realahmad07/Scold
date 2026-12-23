@@ -34,6 +34,7 @@ function harness(seed = {}) {
     'clear-all-chats','history-actions','clear-history-confirmation','clear-chats-cancel',
     'clear-chats-confirm','agent-thread','welcome-panel','agent-input','activity-list'];
   const els = new Map(ids.map(id => [id,element()]));
+  els.get('clear-history-confirmation').hidden = true;
   const ctx = {
     localStorage:storage, document:{createElement:element},
     $:sel=>els.get(sel.replace(/^#/,'') )||null,
@@ -98,7 +99,12 @@ test('clearing chats removes legacy/per-space chats, drafts, archives, activity 
   assert.equal(h.els.get('agent-thread').children.length,0);
   assert.equal(h.els.get('welcome-panel').classList.contains('hidden'),false);
   assert.equal(h.els.get('agent-input').value,'');
+  assert.equal(h.els.get('history-list').hidden,false);
+  assert.equal(h.els.get('clear-history-confirmation').hidden,true);
   assert.equal(h.ctx.activityRendered,true);
+  h.els.get('history-open').onclick();
+  assert.equal(h.els.get('history-list').hidden,false);
+  assert.equal(h.els.get('clear-history-confirmation').hidden,true);
 });
 
 test('clear operation is blocked while work is active',()=>{
