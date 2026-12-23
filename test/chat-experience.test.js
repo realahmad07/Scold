@@ -38,7 +38,7 @@ test('Clear all chats has an explicit in-app confirmation and preserves Spaces',
 
 test('Chat messages and pending assistant responses have lightweight motion', () => {
   assert.match(app, /answer\.classList\.add\('is-pending'\)/);
-  assert.match(app, /answer\.classList\.remove\('is-pending'\)/);
+  assert.match(app, /answer\?\.classList\.remove\('is-pending'\)/);
   assert.match(css, /@keyframes scold-message-enter/);
   assert.match(css, /@keyframes scold-thinking/);
   assert.match(css, /prefers-reduced-motion: reduce/);
