@@ -15,7 +15,7 @@ function archiveCurrentConversation() {
     spaceName: typeof activeSpace === 'function' ? activeSpace().name : 'Personal',
     messages
   });
-  try { localStorage.setItem('fluffy-archives', JSON.stringify(archives.slice(0, 40))); return true; }
+  try { localStorage.setItem('fluffy-archives', JSON.stringify(archives.slice(0, 10))); return true; }
   catch { toast('Conversation history is full. Save important files before starting another conversation.'); return false; }
 }
 function loadConversation(messages) {
