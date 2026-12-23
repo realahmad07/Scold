@@ -6,6 +6,12 @@ function parseAgentPlan(raw) {
   if (!Array.isArray(plan.steps) || plan.steps.length > 5 || plan.steps.some(step => !allowed.includes(step.tool) || !step.args || typeof step.args !== 'object')) {
     throw new Error('The model returned an unusable plan. Try again.');
   }
+  const route = plan.route || (plan.steps.length ? 'tools' : 'chat');
+  if (!['chat', 'tools', 'desktop'].includes(route) ||
+      ((route === 'chat' || route === 'desktop') && plan.steps.length)) {
+    throw new Error('The model returned an inconsistent task decision. Try again.');
+  }
+  plan.route = route;
   return plan;
 }
 function describeAgentStep(step) {
@@ -254,13 +260,33 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         prompt: text,
         history: run.history,
         observations: run.observations,
-        workspaceContext: run.workspaceContext
+        workspaceContext: run.workspaceContext,
+        workMethod: $('#task-method')?.value || 'tools',
+        taskMode: mode,
+        selectedDesktopTarget: $('#screen-window-select')?.value || ''
       });
       if (run.stopped) break;
       const plan = parseAgentPlan(response.output);
       stage.replaceChildren();
-      const summary = document.createElement('p'); summary.textContent = String(plan.reply || 'Here is the plan.'); stage.append(summary);
-      if (!plan.steps.length) { clearAgentTaskCheckpoint(run.spaceId); speakAgentReply(summary.textContent); setAgentMood('happy', 'Reply ready'); return; }
+      const summary = document.createElement('p');
+      summary.textContent = String(plan.reply || (plan.route === 'desktop'
+        ? 'I’ll use the Windows desktop to complete this.'
+        : 'Here is the plan.'));
+      stage.append(summary);
+
+      if (plan.route === 'desktop') {
+        clearAgentTaskCheckpoint(run.spaceId);
+        activeAgentRun = null;
+        stop.remove();
+        await startDesktopRoute(text, answer, mode, summary.textContent);
+        return;
+      }
+      if (!plan.steps.length) {
+        clearAgentTaskCheckpoint(run.spaceId);
+        speakAgentReply(summary.textContent);
+        setAgentMood('happy', 'Reply ready');
+        return;
+      }
       const list = document.createElement('ol'); list.className = 'step-list';
       plan.steps.forEach(step => { const item = document.createElement('li'); item.textContent = describeAgentStep(step); list.append(item); });
       stage.append(list);
@@ -431,7 +457,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       addResumeTaskControl(answer, saved, run.currentStep ? 'Review / continue task' : 'Retry / continue task');
       setAgentMood('sad', 'Needs attention');
     }
-  } finally { stop.remove(); activeAgentRun = null; persistAgentThread(); }
+  } finally { stop.remove(); if (activeAgentRun === run) activeAgentRun = null; persistAgentThread(); }
 }
 
 // Export the pure plan helpers for the offline Node test suite.
