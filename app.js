@@ -436,13 +436,44 @@ $('#read-reply').onclick = readLastAgentReply;
 // The frameless chat controls are wired in initializeChatChrome().
 const dialog = $('#settings-dialog');
 let settings, pendingCompanionImage;
+const providerLabels = {
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  gemini: 'Google Gemini',
+  groq: 'Groq',
+  compatible: 'OpenAI-compatible',
+  local: 'Local model'
+};
+const providerHelp = {
+  openai: 'Connect to the OpenAI API. Add your project API key to enable model requests.',
+  anthropic: 'Connect to Anthropic Claude. Your key is saved separately from other providers.',
+  gemini: 'Connect to Google Gemini. Your key is saved separately from other providers.',
+  groq: 'Groq uses its OpenAI-compatible Chat Completions API. Default model: qwen/qwen3.8-27b. Paste your Groq key beginning with gsk_.',
+  compatible: 'Use an OpenAI-compatible provider such as OpenRouter. Set the endpoint and model supported by that service.',
+  local: 'Connect to a local OpenAI-compatible server. No API key is required.'
+};
 function populateProvider(changed = false) {
   const id = $('#provider').value, preset = settings.providers[id];
   if (!preset) return;
-  if (changed) { $('#model').value = preset.model; $('#api-base').value = preset.base; $('#api-key').value = ''; }
-  $('#api-key').disabled = id === 'local';
+  const keyInput = $('#api-key');
+  if (changed) {
+    $('#model').value = preset.model;
+    $('#api-base').value = preset.base;
+    keyInput.value = '';
+    keyInput.type = 'password';
+    $('#api-key-toggle').textContent = 'Show';
+    $('#api-key-toggle').setAttribute('aria-pressed', 'false');
+  }
+  keyInput.disabled = id === 'local';
+  $('#api-key-toggle').disabled = id === 'local';
+  keyInput.placeholder = id === 'groq' ? 'gsk_…' : id === 'local' ? 'Not required for a local model' : 'Paste your provider API key';
   $('#api-base').readOnly = ['anthropic', 'gemini'].includes(id);
-  $('#key-status').textContent = id === 'local' ? 'Local provider · no API key required' : settings.configuredProviders.includes(id) ? 'A key is saved for this provider.' : 'No key saved for this provider.';
+  $('#key-status').textContent = id === 'local'
+    ? 'Local provider · no API key required'
+    : settings.configuredProviders.includes(id)
+      ? 'A key is saved for ' + (providerLabels[id] || id) + '. Leave blank to keep it.'
+      : 'No key saved for ' + (providerLabels[id] || id) + '.';
+  $('#provider-help').textContent = providerHelp[id] || 'Configure the model endpoint and API credentials for this provider.';
 }
 $('#settings-open').onclick = async () => {
   try {
@@ -455,9 +486,9 @@ $('#settings-open').onclick = async () => {
     $('#companion-size').value = appearance.size;
     $('#companion-motion').checked = appearance.motion;
     $('#companion-label').checked = appearance.label;
-    $('#provider').replaceChildren(...Object.keys(settings.providers).map(id => new Option(id, id)));
+    $('#provider').replaceChildren(...Object.keys(settings.providers).map(id => new Option(providerLabels[id] || id, id)));
     $('#provider').value = settings.provider; $('#model').value = settings.model; $('#api-base').value = settings.apiBase;
-    $('#api-key').value = ''; $('#personality').value = settings.personality; $('#speak-replies').checked = speakReplies;
+    $('#api-key').value = ''; $('#api-key').type = 'password'; $('#api-key-toggle').textContent = 'Show'; $('#api-key-toggle').setAttribute('aria-pressed', 'false'); $('#personality').value = settings.personality; $('#speak-replies').checked = speakReplies;
     $('#settings-error').textContent = ''; populateProvider(); dialog.showModal();
   } catch (error) { toast(error.message); }
 };
@@ -479,18 +510,42 @@ $('#companion-image-default').onclick = () => {
   $('#settings-error').textContent = '';
 };
 $('#provider').onchange = () => populateProvider(true);
+$('#api-key-toggle').onclick = () => {
+  const input = $('#api-key'), reveal = input.type === 'password';
+  input.type = reveal ? 'text' : 'password';
+  $('#api-key-toggle').textContent = reveal ? 'Hide' : 'Show';
+  $('#api-key-toggle').setAttribute('aria-pressed', String(reveal));
+  $('#api-key-toggle').setAttribute('aria-label', reveal ? 'Hide API key' : 'Show API key');
+  input.focus();
+};
+$('#settings-history-open').onclick = () => {
+  dialog.close();
+  $('#history-open').click();
+};
 $('#settings-close').onclick = () => dialog.close();
 $('#settings-form').onsubmit = async event => {
-  event.preventDefault(); const id = $('#provider').value;
+  event.preventDefault();
+  const id = $('#provider').value;
+  const saveButton = event.currentTarget.querySelector('button[type="submit"]');
+  saveButton.disabled = true;
+  saveButton.textContent = 'Saving…';
+  $('#settings-error').textContent = '';
   try {
     await window.fluffy.saveSettings({
-      provider: id, model: $('#model').value, apiBase: $('#api-base').value, apiMode: settings.providers[id].mode,
+      provider: id, model: $('#model').value.trim(), apiBase: $('#api-base').value, apiMode: settings.providers[id].mode,
       apiKey: $('#api-key').value, personality: $('#personality').value, speakReplies: $('#speak-replies').checked,
       companionAppearance: { size: $('#companion-size').value, motion: $('#companion-motion').checked, label: $('#companion-label').checked },
       companionImage: pendingCompanionImage
     });
-    speakReplies = $('#speak-replies').checked; dialog.close(); toast('Settings saved.');
-  } catch (error) { $('#settings-error').textContent = error.message; }
+    speakReplies = $('#speak-replies').checked;
+    dialog.close();
+    toast('Settings saved.');
+  } catch (error) {
+    $('#settings-error').textContent = error.message;
+  } finally {
+    saveButton.disabled = false;
+    saveButton.textContent = 'Save settings';
+  }
 };
 window.fluffy.onAssistantFocus(() => $('#agent-input').focus());
 window.fluffy.onVoiceShortcut(() => { $('#agent-input').focus(); toggleLocalDictation($('#mic'), $('#agent-input')); });
