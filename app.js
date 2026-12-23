@@ -436,6 +436,23 @@ $('#read-reply').onclick = readLastAgentReply;
 // The frameless chat controls are wired in initializeChatChrome().
 const dialog = $('#settings-dialog');
 let settings, pendingCompanionImage;
+const REQUIRED_PROVIDER_PRESETS = {
+  groq: {
+    base: 'https://api.groq.com/openai/v1',
+    mode: 'chat-completions',
+    model: 'qwen/qwen3.8-27b'
+  }
+};
+function ensureProviderRegistry(savedSettings) {
+  const registry = savedSettings?.providers && typeof savedSettings.providers === 'object'
+    ? { ...savedSettings.providers }
+    : {};
+  for (const [id, preset] of Object.entries(REQUIRED_PROVIDER_PRESETS)) {
+    if (!registry[id]) registry[id] = { ...preset };
+  }
+  savedSettings.providers = registry;
+  return registry;
+}
 const providerLabels = {
   openai: 'OpenAI',
   anthropic: 'Anthropic',
@@ -480,7 +497,10 @@ $('#settings-open').onclick = async () => {
     const [savedSettings, appearance] = await Promise.all([
       window.fluffy.getSettings(), window.fluffy.getCompanionAppearance()
     ]);
-    settings = savedSettings; speakReplies = settings.speakReplies === true;
+    settings = savedSettings || {};
+    ensureProviderRegistry(settings);
+    settings.configuredProviders = Array.isArray(settings.configuredProviders) ? settings.configuredProviders : [];
+    speakReplies = settings.speakReplies === true;
     pendingCompanionImage = undefined;
     $('#companion-preview').src = appearance.image || 'assets/fluffy-cloud.gif';
     $('#companion-size').value = appearance.size;
