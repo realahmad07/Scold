@@ -28,6 +28,10 @@
     "productName": "Fluffy Scold",
     "extraResources": [
       {
+        "from": "cloud/apps-script",
+        "to": "cloud/apps-script"
+      },
+      {
         "from": "native/FluffyVoice.exe",
         "to": "FluffyVoice.exe"
       },
