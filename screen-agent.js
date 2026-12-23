@@ -66,6 +66,51 @@ function restoreScreenTaskCheckpoint() {
   $('#welcome-panel')?.classList.add('hidden');
 }
 
+function isTransientProviderError(error) {
+  return /temporarily at capacity|currently experiencing high demand|temporarily unavailable|overloaded|\b503\b|\b429\b|resource exhausted|rate or quota limit/i
+    .test(String(error?.message || error || ''));
+}
+
+function pauseForProviderRetry(task, error) {
+  if (!task || activeScreenTask !== task) return;
+  task.paused = true;
+  task.busy = false;
+  task.captureId = null;
+  saveScreenTaskCheckpoint(task, 'provider-retry');
+  const answer = task.answer;
+  answer.replaceChildren();
+  const note = document.createElement('p');
+  note.textContent = String(error?.message || 'The AI provider is temporarily unavailable.') +
+    ' Your desktop task is saved. Analysis failed before any new desktop actions were executed. Retry will capture a fresh preview and ask for screen-sharing approval again.';
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'primary-button';
+  retry.textContent = 'Retry with a fresh preview';
+  retry.onclick = async () => {
+    retry.disabled = true;
+    task.paused = false;
+    task.sessionSteps = 0;
+    saveScreenTaskCheckpoint(task, 'ready');
+    await previewScreenRound(task);
+  };
+  const takeover = document.createElement('button');
+  takeover.type = 'button';
+  takeover.className = 'secondary-button';
+  takeover.textContent = 'Take control instead';
+  takeover.onclick = () => pauseForManualControl(task, 'You chose to take control.', false);
+  const stop = document.createElement('button');
+  stop.type = 'button';
+  stop.className = 'secondary-button';
+  stop.textContent = 'Stop task';
+  stop.onclick = () => {
+    task.stopped = true;
+    finishScreenTask(task, 'Task stopped. Your previous desktop progress was kept in the conversation.');
+  };
+  answer.append(note, retry, takeover, stop);
+  setAgentMood('paused', 'Waiting to retry');
+  persistAgentThread();
+}
+
 function parseLocalScreenCommand(text, previous) {
   return DesktopActions.parseCommand(text, previous);
 }
@@ -318,11 +363,13 @@ async function previewScreenRound(task) {
       stop.onclick = () => { task.stopped = true; stop.disabled = true; stop.textContent = 'Stopping…'; };
       setAgentMood('analyzing', 'Looking at the selected app…');
       try {
+        const directions = task.pendingDirections.slice(0, 8);
         const result = await window.fluffy.analyzeDesktopWindow({
           captureId: capture.captureId, prompt: task.text, progress: task.progress,
-          directions: task.pendingDirections.splice(0, 8),
+          directions,
           workspaceContext: typeof getActiveSpaceContext === 'function' ? getActiveSpaceContext() : ''
         });
+        task.pendingDirections.splice(0, directions.length);
         task.captureId = null;
         task.busy = false;
         if (task.stopped) return finishScreenTask(task, 'Task stopped before running further steps.');
@@ -417,8 +464,13 @@ async function previewScreenRound(task) {
         }
       } catch (error) {
         task.busy = false;
-        pauseForManualControl(task, 'Desktop analysis or execution paused: ' + (error.message || 'unknown error') + ' Check the current display and provider settings before resuming.', false);
-        setAgentMood('sad', 'Needs attention');
+        task.captureId = null;
+        if (!task.currentAction && isTransientProviderError(error)) {
+          pauseForProviderRetry(task, error);
+        } else {
+          pauseForManualControl(task, 'Desktop analysis or execution paused: ' + (error.message || 'unknown error') + ' Check the current display and provider settings before resuming.', false);
+          setAgentMood('sad', 'Needs attention');
+        }
       }
     };
     task.body.scrollTop = task.body.scrollHeight;
