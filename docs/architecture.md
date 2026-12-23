@@ -54,7 +54,7 @@ flowchart LR
 3. The model adapter submits the prompt and recent conversation. The planner asks for a reply and up to five tool steps.
 4. The renderer displays the plan. The selected mode determines whether to wait for approval, run the steps, or display the plan only.
 5. A chosen file or folder is previewed locally. The user can approve the content for the next model request.
-6. Results can trigger another planning round. The renderer stops after five rounds or when the user stops the task. The active Space's user-authored instructions are included as bounded context.
+6. Results can trigger another planning round. Tool-based tasks are bounded to 24 planning rounds per segment and can resume from a saved local checkpoint. The active Space's user-authored instructions are included as bounded context.
 7. Artifacts remain editable in the conversation until the user chooses a save destination.
 
 ## Window control path
@@ -69,7 +69,7 @@ If Electron returns an empty or uniformly colored thumbnail, the helper can requ
 
 ## Data locations
 
-Settings and provider keys are stored in the app’s Windows user-data directory. Conversation history, Space definitions and recent activity live in renderer local storage. File content is read only after the user selects a file or folder. Window images are temporary previews in the main process and are shared only when the user chooses the share action.
+Settings and provider keys are stored in the app’s Windows user-data directory. Conversation history, Space definitions, recent activity, and bounded tool/screen-task checkpoints live in renderer local storage. File content is read only after the user selects a file or folder. Window/display images are temporary previews in the main process and are shared only when the user chooses the share action. Checkpoints store the goal, target identity, completed progress, and uncertain current action; they do not include API keys.
 
 The current implementation uses an approved screenshot/action loop and foreground Windows input. It does not provide continuous live video streaming, real-time voice streaming while actions execute, desktop annotation overlays, or background input into arbitrary applications. A desktop task is checkpointed after action batches and can be offered for recovery after an app restart; if an action batch was interrupted, the next model call must inspect the current state before any repeat. The companion is a separate transparent always-on-top window; the frameless chat remains a local Electron window. Browser automation uses a separate persistent Chrome/Edge profile with a localhost-only DevTools endpoint; it does not attach to the user's everyday browser profile.
 
