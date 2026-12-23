@@ -257,9 +257,21 @@ async function sendTask(text) {
 async function refreshWindows() {
   const select = $('#screen-window-select'), previous = select.value;
   try {
-    const windows = await window.fluffy.listDesktopWindows();
-    select.replaceChildren(new Option('Choose a window…', ''), ...windows.map(item => new Option(item.name, item.id)));
-    if (windows.some(item => item.id === previous)) select.value = previous;
+    const targets = await window.fluffy.listDesktopTargets();
+    const options = [new Option('Choose a display or app…', '')];
+    if (targets.displays?.length) {
+      const group = document.createElement('optgroup'); group.label = 'Displays';
+      targets.displays.forEach(item => group.append(new Option(item.name, 'screen:' + item.displayId)));
+      options.push(group);
+    }
+    if (targets.windows?.length) {
+      const group = document.createElement('optgroup'); group.label = 'App windows';
+      targets.windows.forEach(item => group.append(new Option(item.name, item.id)));
+      options.push(group);
+    }
+    select.replaceChildren(...options);
+    if ([...select.options].some(item => item.value === previous)) select.value = previous;
+    if (!targets.displays?.length && !targets.windows?.length) toast('No displays or app windows were found.');
   } catch (error) { toast(error.message); }
 }
 $('#task-method').onchange = () => {
