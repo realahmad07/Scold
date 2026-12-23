@@ -12,7 +12,7 @@ vm.runInContext(source, context);
 const routing = context.window.ScoldTaskRouting;
 
 test('greetings and acknowledgements never request desktop capture, even in screen mode', () => {
-  for (const prompt of ['hi', 'Hello!', 'hey there', 'good morning', 'how are you?', 'thanks', 'okay']) {
+  for (const prompt of ['hi', 'Hello!', 'hey there', 'hello there', 'good morning', 'how are you?', 'thanks', 'okay']) {
     assert.equal(routing.routeTask(prompt, 'screen'), 'conversation', prompt);
   }
   assert.match(routing.conversationReply('hi'), /what would you like to work on/i);
