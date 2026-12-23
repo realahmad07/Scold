@@ -2,7 +2,7 @@ const presets = {
   openai: { base: 'https://api.openai.com/v1', mode: 'responses', model: 'gpt-4.1-mini' },
   anthropic: { base: 'https://api.anthropic.com/v1', mode: 'messages', model: 'claude-sonnet-4-5' },
   gemini: { base: 'https://generativelanguage.googleapis.com/v1beta', mode: 'generate-content', model: 'gemini-3.8-flash' },
-  groq: { base: 'https://api.groq.com/openai/v1', mode: 'chat-completions', model: 'openai/gpt-oss-120b' },
+  groq: { base: 'https://api.groq.com/openai/v1', mode: 'chat-completions', model: 'qwen/qwen3.8-27b' },
   compatible: { base: 'https://openrouter.ai/api/v1', mode: 'chat-completions', model: '' },
   local: { base: 'http://127.0.0.1:11434/v1', mode: 'chat-completions', model: '' }
 };
