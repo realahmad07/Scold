@@ -5,6 +5,9 @@ const listen = (channel, callback) => { ipcRenderer.on('fluffy:' + channel, (_ev
 contextBridge.exposeInMainWorld('fluffy', {
   getSettings: () => invoke('settings:get'),
   saveSettings: values => invoke('settings:save', values),
+  getCompanionAppearance: () => invoke('companion:appearance'),
+  pickCompanionImage: () => invoke('companion:pick-image'),
+  onCompanionAppearance: callback => listen('companion:appearance', callback),
   planTask: payload => invoke('agent:plan', payload),
   pickFile: () => invoke('files:pick'),
   pickFolder: () => invoke('files:folder'),

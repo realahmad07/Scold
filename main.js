@@ -9,6 +9,7 @@ const { registerArtifacts } = require('./artifacts');
 const { registerPlanner } = require('./planner');
 const { registerWorkspace } = require('./workspace');
 const { registerOffice } = require('./office');
+const { sizes, appearanceSettings, readAppearance, updateImage, registerCompanionConfig } = require('./companion-config');
 
 let agentWindow = null;
 let companionWindow = null;
@@ -67,9 +68,9 @@ function showAgent(voice = false) {
 }
 function createCompanion() {
   if (companionWindow && !companionWindow.isDestroyed()) { companionWindow.showInactive(); return; }
-  const area = screen.getPrimaryDisplay().workArea;
+  const settings = readSettings(), bounds = companionBounds(settings.companionPosition, appearanceSettings(settings.companionAppearance).size);
   companionWindow = new BrowserWindow({
-    width: 154, height: 184, x: area.x + area.width - 174, y: area.y + area.height - 204,
+    ...bounds,
     frame: false, transparent: true, backgroundColor: '#00000000', alwaysOnTop: true,
     skipTaskbar: true, resizable: false, movable: true, hasShadow: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
@@ -77,7 +78,29 @@ function createCompanion() {
   companionWindow.setAlwaysOnTop(true, 'floating');
   companionWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   companionWindow.loadFile(path.join(__dirname, 'companion.html'));
+  companionWindow.on('moved', () => {
+    if (!companionWindow || companionWindow.isDestroyed()) return;
+    const { x, y } = companionWindow.getBounds();
+    try { writeSettings({ ...readSettings(), companionPosition: { x, y } }); } catch {}
+  });
   companionWindow.on('closed', () => { companionWindow = null; });
+}
+function companionBounds(position, size) {
+  const dimensions = sizes[size] || sizes.normal, primary = screen.getPrimaryDisplay().workArea;
+  const hasPosition = Number.isInteger(position?.x) && Number.isInteger(position?.y);
+  const point = hasPosition ? position : { x: primary.x + primary.width - dimensions.width - 20, y: primary.y + primary.height - dimensions.height - 20 };
+  const area = screen.getDisplayNearestPoint(point).workArea;
+  return {
+    ...dimensions,
+    x: Math.max(area.x, Math.min(point.x, area.x + area.width - dimensions.width)),
+    y: Math.max(area.y, Math.min(point.y, area.y + area.height - dimensions.height))
+  };
+}
+function updateCompanion(settings) {
+  if (!companionWindow || companionWindow.isDestroyed()) return;
+  const appearance = readAppearance(settings), { x, y } = companionWindow.getBounds();
+  companionWindow.setBounds(companionBounds({ x, y }, appearance.size));
+  companionWindow.webContents.send('fluffy:companion:appearance', appearance);
 }
 function createTray() {
   const image = app.isPackaged ? path.join(process.resourcesPath, 'fluffy-tray.png') : path.join(__dirname, 'assets', 'fluffy-tray.png');
@@ -113,12 +136,21 @@ ipcMain.handle('fluffy:settings:save', async (_event, values) => {
   const provider = Object.hasOwn(presets, values.provider) ? values.provider : 'openai';
   const preset = presets[provider];
   const next = { ...current, provider, apiBase: String(values.apiBase || preset.base).trim().replace(/\/+$/, ''), apiMode: values.apiMode === 'chat-completions' ? 'chat-completions' : preset.mode, model: String(values.model || preset.model).trim(), personality: ['adaptive', 'encouraging', 'playful', 'focused'].includes(values.personality) ? values.personality : 'adaptive', speakReplies: values.speakReplies === true };
+  const previousAppearance = appearanceSettings(current.companionAppearance);
+  next.companionAppearance = appearanceSettings({
+    ...previousAppearance, ...values.companionAppearance, customImage: previousAppearance.customImage
+  });
+  if (values.companionImage !== undefined) {
+    updateImage(values.companionImage);
+    next.companionAppearance.customImage = values.companionImage !== null;
+  }
   if (values.apiKey && provider !== 'local') {
     const encrypted = await safeStorage.encryptStringAsync(String(values.apiKey).trim());
     fs.mkdirSync(app.getPath('userData'), { recursive: true });
     fs.writeFileSync(secretPath(provider), encrypted);
   }
   writeSettings(next);
+  updateCompanion(next);
   return { saved: true };
 });
 registerDesktop({ readSettings, modelKey });
@@ -126,6 +158,7 @@ registerDocuments(() => agentWindow);
 registerArtifacts(() => agentWindow);
 registerWorkspace({ getChosenFolder });
 registerOffice({ getWindow: () => agentWindow, getSettings: readSettings });
+registerCompanionConfig({ getWindow: () => agentWindow, readSettings });
 registerPlanner({ readSettings, modelKey });
 
 if (!instance) app.quit();
