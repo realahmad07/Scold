@@ -61,6 +61,34 @@ test('screen picker exposes explicit entire-display and single-app scopes', asyn
   assert.equal(select.children.find(item => item.kind === 'optgroup' && item.label.startsWith('App window')).children.length, 1);
 });
 
+
+test('screen picker reports unmapped displays without hiding available app windows', async () => {
+  const app = read('app.js');
+  const refreshSource = app.match(/async function refreshWindows\\(\\) \\{[\\s\\S]*?\\n\\}/)?.[0];
+  assert.ok(refreshSource, 'screen target refresh function exists');
+  const select = {
+    value: '', options: [],
+    replaceChildren(...items) {
+      this.children = items;
+      this.options = items.flatMap(item => item.kind === 'optgroup' ? item.children : [item]);
+    }
+  };
+  const status = { textContent: '' };
+  const context = {
+    $: selector => selector === '#screen-window-select' ? select : selector === '#screen-target-status' ? status : null,
+    window: { fluffy: { listDesktopTargets: async () => ({
+      displays: [], windows: [{ id: 'window:456:0', name: 'Calculator' }], unmappedDisplays: 2
+    }) } },
+    document: { createElement: kind => ({ kind, label: '', children: [], append(...items) { this.children.push(...items); } }) },
+    Option: function Option(label, value) { this.label = label; this.text = label; this.value = value; },
+    toast: () => {}
+  };
+  vm.createContext(context);
+  await vm.runInContext(refreshSource + '\\nrefreshWindows();', context);
+  assert.match(status.textContent, /could not safely match them to a monitor/);
+  assert.ok(select.options.some(option => option.value === 'window:456:0'));
+});
+
 test('monitor resolution prefers display_id and never mistakes a screen ordinal for a monitor ID', () => {
   const displays = [
     { id: 'display-11', label: 'Second monitor' },
