@@ -1,0 +1,165 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const Module = require('node:module');
+const { EventEmitter } = require('node:events');
+
+const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
+
+test('screen picker exposes distinct full-screen and single-app scopes', async () => {
+  const html = read('index.html');
+  const app = read('app.js');
+  assert.match(html, /Choose full screen or app window/);
+  assert.match(html, /Full screen<\/strong> controls the whole selected display/);
+  assert.match(html, /App window<\/strong> limits control to one selected app/);
+
+  const refreshSource = app.match(/async function refreshWindows\(\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(refreshSource, 'screen target refresh function exists');
+
+  const select = {
+    value: '',
+    options: [],
+    replaceChildren(...items) {
+      this.children = items;
+      this.options = items.flatMap(item => item.kind === 'optgroup' ? item.children : [item]);
+    }
+  };
+  const document = {
+    createElement(kind) {
+      return {
+        kind,
+        label: '',
+        children: [],
+        append(...items) { this.children.push(...items); }
+      };
+    }
+  };
+  function Option(label, value) { this.label = label; this.text = label; this.value = value; }
+  const context = {
+    $: selector => selector === '#screen-window-select' ? select : null,
+    window: { fluffy: { listDesktopTargets: async () => ({
+      displays: [{ displayId: 'display-7', name: 'Full screen · 1920 × 1080' }],
+      windows: [{ id: 'window:123:0', name: 'Notepad' }]
+    }) } },
+    document,
+    Option,
+    toast: () => {}
+  };
+  vm.createContext(context);
+  await vm.runInContext(refreshSource + '\\nrefreshWindows();', context);
+
+  assert.ok(select.options.some(option => option.value === 'screen:display-7' && /Full screen/.test(option.label)));
+  assert.ok(select.options.some(option => option.value === 'window:123:0' && option.label === 'Notepad'));
+  assert.equal(select.children.find(item => item.kind === 'optgroup' && item.label.startsWith('Full screen')).children.length, 1);
+  assert.equal(select.children.find(item => item.kind === 'optgroup' && item.label.startsWith('App window')).children.length, 1);
+});
+
+test('screen task carries full-screen scope through capture and desktop actions', () => {
+  const agent = read('screen-agent.js');
+  assert.match(agent, /const fullDesktop = selection\.startsWith\('screen:'\)/);
+  assert.match(agent, /task\.fullDesktop\s*\?\s*await window\.fluffy\.captureDesktopScreen\(task\.displayId\)/);
+  assert.match(agent, /fullDesktop: task\.fullDesktop, displayId: task\.displayId/);
+  assert.match(agent, /task\.fullDesktop \? 'Working across the full screen/);
+});
+
+test('full-screen target discovery, capture and action dispatch use the selected display', async () => {
+  const handlers = new Map();
+  const display = {
+    id: 'display-7',
+    bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+    scaleFactor: 1.25
+  };
+  const pixels = Buffer.alloc(1600 * 900 * 4);
+  pixels[51 * 4] = 255;
+  const thumbnail = {
+    isEmpty: () => false,
+    getSize: () => ({ width: 1600, height: 900 }),
+    toBitmap: () => pixels,
+    toDataURL: () => 'data:image/png;base64,preview'
+  };
+  const screenSources = [{
+    id: 'screen:display-7:0',
+    display_id: '',
+    name: 'Display 1',
+    thumbnail
+  }];
+  const windowSources = [{ id: 'window:123:0', name: 'Notepad', thumbnail }];
+  let actionPayload = null;
+
+  const childSpawn = () => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stdout.setEncoding = () => {};
+    child.stderr = new EventEmitter();
+    child.stderr.setEncoding = () => {};
+    child.stdin = new EventEmitter();
+    child.stdin.end = input => {
+      actionPayload = JSON.parse(input);
+      process.nextTick(() => {
+        child.stdout.emit('data', 'ok');
+        child.emit('close', 0);
+      });
+    };
+    child.kill = () => {};
+    return child;
+  };
+
+  const electron = {
+    app: { isPackaged: false },
+    ipcMain: {
+      handle: (name, callback) => handlers.set(name, callback),
+      on: (name, callback) => handlers.set(name, callback)
+    },
+    desktopCapturer: {
+      getSources: async ({ types }) => types.includes('screen') ? screenSources : windowSources
+    },
+    nativeImage: { createFromBuffer: () => thumbnail },
+    screen: { getAllDisplays: () => [display] }
+  };
+
+  const originalLoad = Module._load;
+  let registerDesktop;
+  try {
+    Module._load = function (request, parent, isMain) {
+      if (request === 'electron') return electron;
+      if (request === 'node:child_process' || request === 'child_process') return { spawn: childSpawn };
+      return originalLoad.call(this, request, parent, isMain);
+    };
+    delete require.cache[require.resolve('../desktop')];
+    registerDesktop = require('../desktop');
+  } finally {
+    Module._load = originalLoad;
+  }
+
+  registerDesktop({ readSettings: () => ({ provider: 'openai' }), modelKey: async () => '', getWindows: () => ({}) });
+
+  const targets = await handlers.get('fluffy:desktop:targets')();
+  assert.equal(targets.displays.length, 1, 'screen source id fallback should resolve the display');
+  assert.equal(targets.displays[0].displayId, 'display-7');
+  assert.match(targets.displays[0].name, /^Full screen/);
+  assert.equal(targets.windows[0].id, 'window:123:0');
+
+  const capture = await handlers.get('fluffy:desktop:capture-screen')(null, 'display-7');
+  assert.equal(capture.scope, 'screen');
+  assert.equal(capture.name, 'Full screen');
+  assert.equal(capture.width, 1600);
+  assert.equal(capture.height, 900);
+
+  const result = await handlers.get('fluffy:desktop:execute-actions')(null, {
+    fullDesktop: true,
+    displayId: 'display-7',
+    width: capture.width,
+    height: capture.height,
+    actions: [{ type: 'click', x: 800, y: 450 }]
+  });
+  assert.deepEqual(result, { count: 1, scope: 'screen', name: 'Full screen' });
+  assert.equal(actionPayload.fullDesktop, true);
+  assert.equal(actionPayload.screenLeft, 0);
+  assert.equal(actionPayload.screenTop, 0);
+  assert.equal(actionPayload.screenWidth, 2400);
+  assert.equal(actionPayload.screenHeight, 1350);
+  assert.equal(actionPayload.actions[0].x, 800);
+});
