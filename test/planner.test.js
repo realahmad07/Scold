@@ -22,6 +22,16 @@ test('accepts a browser search planning step', () => {
   assert.equal(plan.steps[0].tool, 'browser_search');
 });
 
+test('accepts a managed browser start step', () => {
+  const plan = parseAgentPlan(JSON.stringify({
+    reply: 'Opening the managed browser.',
+    steps: [{tool:'browser_start',args:{browser:'edge'}}],
+    continue: false
+  }));
+  assert.equal(plan.steps[0].tool, 'browser_start');
+  assert.match(describeAgentStep(plan.steps[0]), /edge/i);
+});
+
 test('rejects unknown tools and oversized plans', () => {
   assert.throws(() => parseAgentPlan(JSON.stringify({steps:[{tool:'run_shell',args:{command:'whoami'}}]})), /unusable plan/);
   const steps = Array.from({length:6}, () => ({tool:'browser_read_page',args:{}}));

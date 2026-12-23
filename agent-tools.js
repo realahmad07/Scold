@@ -1,7 +1,7 @@
 let activeAgentRun = null;
 function parseAgentPlan(raw) {
   const plan = JSON.parse(String(raw || '').trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
-  const allowed = ['create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document', 'edit_office_document', 'save_office_document', 'open_app', 'open_url', 'browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_type', 'browser_press_key', 'browser_media', 'browser_youtube_play', 'browser_tabs'];
+  const allowed = ['create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document', 'edit_office_document', 'save_office_document', 'open_app', 'open_url', 'browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_type', 'browser_press_key', 'browser_media', 'browser_youtube_play', 'browser_tabs', 'browser_start'];
   if (!Array.isArray(plan.steps) || plan.steps.length > 5 || plan.steps.some(step => !allowed.includes(step.tool) || !step.args || typeof step.args !== 'object')) {
     throw new Error('The model returned an unusable plan. Try again.');
   }
@@ -27,7 +27,8 @@ function describeAgentStep(step) {
     browser_press_key: 'Press browser key ' + (a.key || ''),
     browser_media: 'Media: ' + (a.action || 'control'),
     browser_youtube_play: 'Find and play ' + (a.query || 'YouTube media'),
-    browser_tabs: 'Browser tabs: ' + (a.action || 'list')
+    browser_tabs: 'Browser tabs: ' + (a.action || 'list'),
+    browser_start: 'Start managed ' + (a.browser || 'Chrome') + ' browser'
   })[step.tool];
 }
 function chooseRunAction(container, label, run) {
@@ -164,8 +165,18 @@ async function runAgentTask(text, history, answer, mode, officeContext = null) {
           const content = 'File: ' + file.name + '\n' + file.text;
           if (!await reviewObservation(answer, content, response.provider, run)) { run.stopped = true; break; }
           result = content;
-        } else if (step.tool === 'open_app') result = JSON.stringify(await window.fluffy.openApp(step.args.name));
-        else if (step.tool === 'browser_search' || step.tool === 'browser_navigate' || step.tool === 'browser_read_page' ||
+        } else if (step.tool === 'open_app') {
+          const appName = String(step.args.name || '').trim().toLowerCase();
+          if (['chrome', 'google chrome', 'edge', 'microsoft edge'].includes(appName)) {
+            result = JSON.stringify(await window.fluffy.browserAction({
+              type: 'start', browser: appName.includes('edge') ? 'edge' : 'chrome'
+            }));
+          } else {
+            result = JSON.stringify(await window.fluffy.openApp(step.args.name));
+          }
+        } else if (step.tool === 'browser_start') {
+          result = JSON.stringify(await window.fluffy.browserAction({ type: 'start', browser: step.args.browser }));
+        } else if (step.tool === 'browser_search' || step.tool === 'browser_navigate' || step.tool === 'browser_read_page' ||
           step.tool === 'browser_click' || step.tool === 'browser_type' || step.tool === 'browser_press_key' ||
           step.tool === 'browser_media' || step.tool === 'browser_youtube_play' || step.tool === 'browser_tabs') {
           const actionByTool = {
@@ -196,6 +207,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null) {
           if (step.tool === 'browser_click') {
             // The browser controller checks that this exact label is still present.
             browserArgs.expectedLabel = inspected.label;
+            browserArgs.expectedHref = inspected.href || '';
             browserArgs.allowSensitive = inspected.requiresApproval === true;
           }
           const browserResult = await window.fluffy.browserAction({

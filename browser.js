@@ -207,14 +207,21 @@ class BrowserController {
     return false;
   }
 
-  async ensure(browser = 'chrome') {
+  async ensure(browser = null) {
+    // Switch only between Scold-managed profiles; never attach to a personal profile.
+    if ((browser === 'chrome' || browser === 'edge') && browser !== this.browserName) {
+      this.connection?.close();
+      this.connection = null;
+      this.sessionId = null;
+      this.targetId = null;
+      this.browserName = browser;
+    }
     if (this.connection && this.sessionId) {
       try {
         await this.connection.send('Runtime.evaluate', { expression: '1', returnByValue: true }, this.sessionId);
         return;
       } catch { this.connection.close(); this.connection = null; this.sessionId = null; }
     }
-    if (browser === 'edge' || browser === 'chrome') this.browserName = browser;
     const profile = path.join(this.userDataPath, 'browser-profile-' + this.browserName);
     await fs.mkdir(profile, { recursive: true });
     if (await this.connectExistingProfile(profile)) return;
@@ -275,7 +282,7 @@ class BrowserController {
     }
   }
 
-  async navigate(value, browser = 'chrome') {
+  async navigate(value, browser = this.browserName) {
     await this.ensure(browser);
     const url = validateWebUrl(value);
     await this.connection.send('Page.navigate', { url }, this.sessionId);
@@ -283,7 +290,7 @@ class BrowserController {
     return this.readPage();
   }
 
-  async search(query, site = 'web', browser = 'chrome') {
+  async search(query, site = 'web', browser = this.browserName) {
     const term = String(query || '').trim().slice(0, 500);
     if (!term) throw new Error('Enter something to search for.');
     const encoded = encodeURIComponent(term);
@@ -318,7 +325,7 @@ class BrowserController {
     const script = '(() => {' +
       'const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));' +
       'const nodes = [...document.querySelectorAll("a[href],button,[role=button]")].filter(visible);' +
-      'const links = [...document.querySelectorAll("a[href]")].filter(visible).filter(a => (a.innerText || a.getAttribute("aria-label") || a.title || "").trim());' +
+      'const links = [...document.querySelectorAll("a[href]")].filter(visible).filter(a => /^https?:/i.test(a.href) && (a.innerText || a.getAttribute("aria-label") || a.title || "").trim());' +
       'const index = ' + index + '; const wanted = ' + JSON.stringify(text.toLowerCase()) + ';' +
       'const el = index >= 0 ? links[index] : nodes.find(node => ((node.innerText || node.getAttribute("aria-label") || node.title || "").trim().toLowerCase()).includes(wanted));' +
       'if (!el) return {ok:false, message:"No matching visible link or button was found."};' +
@@ -337,6 +344,9 @@ class BrowserController {
     if (args.expectedLabel && args.expectedLabel !== target.label) {
       throw new Error("The browser target changed after review. Inspect it again before clicking.");
     }
+    if (args.expectedHref && args.expectedHref !== target.href) {
+      throw new Error("The browser link changed after review. Inspect it again before clicking.");
+    }
     if (target.requiresApproval && args.allowSensitive !== true) {
       throw new Error("This browser action requires explicit user approval before it can run.");
     }
@@ -345,7 +355,7 @@ class BrowserController {
     const script = '(() => {' +
       'const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));' +
       'const nodes = [...document.querySelectorAll("a[href],button,[role=button]")].filter(visible);' +
-      'const links = [...document.querySelectorAll("a[href]")].filter(visible).filter(a => (a.innerText || a.getAttribute("aria-label") || a.title || "").trim());' +
+      'const links = [...document.querySelectorAll("a[href]")].filter(visible).filter(a => /^https?:/i.test(a.href) && (a.innerText || a.getAttribute("aria-label") || a.title || "").trim());' +
       'const index = ' + index + '; const wanted = ' + JSON.stringify(text.toLowerCase()) + ';' +
       'const el = index >= 0 ? links[index] : nodes.find(node => ((node.innerText || node.getAttribute("aria-label") || node.title || "").trim().toLowerCase()).includes(wanted));' +
       'if (!el) return {ok:false,message:"The browser control disappeared before the click."};' +
@@ -428,10 +438,10 @@ class BrowserController {
     return { action, state, verified: action === 'play' ? !!state && !state.paused && state.currentTime > 0 : true };
   }
 
-  async youtubePlay(query) {
+  async youtubePlay(query, browser = this.browserName) {
     const term = String(query || '').trim().slice(0, 300);
     if (!term) throw new Error('Tell Scold which song or video to play.');
-    await this.search(term, 'youtube');
+    await this.search(term, 'youtube', browser);
     // YouTube hydrates search cards after document.readyState becomes interactive.
     for (let attempt = 0; attempt < 40; attempt++) {
       const count = await this.evaluate('document.querySelectorAll("ytd-video-renderer").length');
@@ -476,6 +486,10 @@ class BrowserController {
 
   async action(payload = {}) {
     const type = String(payload.type || '');
+    if (type === 'start') {
+      await this.ensure(payload.browser);
+      return { started: true, browser: this.browserName, tabs: await this.tabs('list') };
+    }
     if (type === 'search') return this.search(payload.query, payload.site, payload.browser);
     if (type === 'navigate') return this.navigate(payload.url, payload.browser);
     if (type === 'read') return this.readPage();
@@ -485,7 +499,7 @@ class BrowserController {
     if (type === 'type') return this.type(payload);
     if (type === 'key') return this.pressKey(payload.key, payload.allowSubmit === true);
     if (type === 'media') return this.media(payload.action);
-    if (type === 'youtube_play') return this.youtubePlay(payload.query);
+    if (type === 'youtube_play') return this.youtubePlay(payload.query, payload.browser);
     if (type === 'tabs') return this.tabs(payload.action, payload.targetId);
     throw new Error('Unsupported browser operation: ' + type);
   }
