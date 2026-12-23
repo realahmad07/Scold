@@ -64,7 +64,7 @@ test('screen picker exposes explicit entire-display and single-app scopes', asyn
 
 test('screen picker reports unmapped displays without hiding available app windows', async () => {
   const app = read('app.js');
-  const refreshSource = app.match(/async function refreshWindows\\(\\) \\{[\\s\\S]*?\\n\\}/)?.[0];
+  const refreshSource = app.match(/async function refreshWindows\(\) \{[\s\S]*?\n\}/)?.[0];
   assert.ok(refreshSource, 'screen target refresh function exists');
   const select = {
     value: '', options: [],
@@ -84,7 +84,7 @@ test('screen picker reports unmapped displays without hiding available app windo
     toast: () => {}
   };
   vm.createContext(context);
-  await vm.runInContext(refreshSource + '\\nrefreshWindows();', context);
+  await vm.runInContext(refreshSource + '\nrefreshWindows();', context);
   assert.match(status.textContent, /could not safely match them to a monitor/);
   assert.ok(select.options.some(option => option.value === 'window:456:0'));
 });
