@@ -1,6 +1,6 @@
 {
   "name": "fluffy-scold",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A floating Windows desktop agent with voice and connected tools.",
   "main": "main.js",
   "author": "Fluffy Scold contributors",
@@ -13,8 +13,10 @@
   },
   "dependencies": {
     "docx": "^9.19.0",
+    "exceljs": "^4.4.0",
     "mammoth": "1.13.1",
-    "pdfjs-dist": "6.5.438"
+    "pdfjs-dist": "6.5.438",
+    "pptxgenjs": "^4.0.1"
   },
   "devDependencies": {
     "electron": "45.8.2",

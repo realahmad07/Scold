@@ -1,9 +1,12 @@
 const { app, BrowserWindow, globalShortcut, ipcMain, safeStorage, shell, Tray, nativeImage, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { presets, providerConfig, requestModel } = require('./model-client');
+const { presets, providerConfig } = require('./model-client');
 const { stopWindowsVoice } = require('./voice');
 const registerDesktop = require('./desktop');
+const { registerDocuments } = require('./documents');
+const { registerArtifacts } = require('./artifacts');
+const { registerPlanner } = require('./planner');
 
 let agentWindow = null;
 let companionWindow = null;
@@ -116,16 +119,10 @@ ipcMain.handle('fluffy:settings:save', async (_event, values) => {
   writeSettings(next);
   return { saved: true };
 });
-ipcMain.handle('fluffy:chat:ask', async (_event, payload) => {
-  const settings = readSettings();
-  const prompt = String(payload?.prompt || '').trim().slice(0, 16000);
-  if (!prompt) throw new Error('Enter a request first.');
-  const tone = settings.personality || 'adaptive';
-  const instructions = 'You are Fluffy Scold, a general-purpose desktop assistant. Help with the user request. Be concise, accurate, and clear about what you have actually done. Personality: ' + tone + '.';
-  const history = (Array.isArray(payload?.history) ? payload.history : []).slice(-12).map(item => ({ role: item.role === 'assistant' ? 'assistant' : 'user', content: String(item.content || '').slice(0, 4000) }));
-  return requestModel(settings, await modelKey(settings), instructions, [...history, { role: 'user', content: prompt }]);
-});
 registerDesktop({ readSettings, modelKey });
+registerDocuments(() => agentWindow);
+registerArtifacts(() => agentWindow);
+registerPlanner({ readSettings, modelKey });
 
 if (!instance) app.quit();
 else {

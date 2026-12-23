@@ -13,24 +13,59 @@ function addMessage(role, text) {
   $('#agent-thread').append(node); $('#agent-thread').scrollTop = $('#agent-thread').scrollHeight;
   return node;
 }
+function messageText(node) {
+  const copy = node.cloneNode(true);
+  copy.querySelectorAll('[data-private], button, select, textarea').forEach(element => element.remove());
+  return copy.textContent.trim();
+}
+function snapshotThread() {
+  return $$('#agent-thread > [data-role]').slice(-40).map(node => ({
+    role: node.dataset.role, content: messageText(node).slice(0, 20000), artifacts: node.fluffyArtifacts || []
+  }));
+}
 function persistAgentThread() {
-  const messages = $$('#agent-thread > [data-role]').slice(-40).map(node => ({ role: node.dataset.role, content: node.textContent.slice(0, 20000) }));
+  const messages = snapshotThread();
   try { localStorage.setItem('fluffy-conversation', JSON.stringify(messages)); } catch {}
 }
 function restoreThread() {
   let messages = [];
   try { messages = JSON.parse(localStorage.getItem('fluffy-conversation') || '[]'); } catch {}
   if (!Array.isArray(messages) || !messages.length) addMessage('assistant', 'Hi, I am Fluffy Scold. Tell me what you want done.');
-  else messages.forEach(item => addMessage(item.role, String(item.content || '')));
+  else messages.forEach(item => {
+    const node = addMessage(item.role, String(item.content || ''));
+    (item.artifacts || []).forEach(artifact => createArtifactCard(node, artifact));
+  });
 }
 async function sendTask(text) {
-  const history = $$('#agent-thread > [data-role]').slice(-12).map(node => ({ role: node.dataset.role, content: node.textContent }));
+  if (activeAgentRun || activeScreenTask) { toast('Finish or stop the current task first.'); return; }
+  const history = $$('#agent-thread > [data-role]').slice(-12).map(node => ({
+    role: node.dataset.role,
+    content: messageText(node) + (node.fluffyArtifacts?.length ? '\nArtifacts: ' + JSON.stringify(node.fluffyArtifacts) : '')
+  }));
   addMessage('user', text); const answer = addMessage('assistant', 'Thinking…');
   setAgentMood('thinking', 'Thinking…');
-  try { answer.textContent = await window.fluffy.ask({ prompt: text, history }); speakAgentReply(answer.textContent); setAgentMood('happy', 'Reply ready'); }
+  try {
+    const mode = $('#task-mode').value;
+    if ($('#task-method').value === 'screen') await analyzeScreenTask(text, $('#agent-thread'), answer, mode);
+    else await runAgentTask(text, history, answer, mode);
+  }
   catch (error) { answer.textContent = error.message || 'The request could not be completed.'; setAgentMood('sad', 'Needs attention'); }
   persistAgentThread();
 }
+async function refreshWindows() {
+  const select = $('#screen-window-select'), previous = select.value;
+  try {
+    const windows = await window.fluffy.listDesktopWindows();
+    select.replaceChildren(new Option('Choose a window…', ''), ...windows.map(item => new Option(item.name, item.id)));
+    if (windows.some(item => item.id === previous)) select.value = previous;
+  } catch (error) { toast(error.message); }
+}
+$('#task-method').onchange = () => {
+  const screen = $('#task-method').value === 'screen';
+  $('#screen-panel').hidden = !screen;
+  if (screen) refreshWindows(); else stopScreenTaskOnNavigation();
+};
+$('#refresh-screen').onclick = refreshWindows;
 $('#agent-form').addEventListener('submit', event => {
   event.preventDefault(); const input = $('#agent-input'), text = input.value.trim();
   if (!text) return; stopActiveDictation(); input.value = ''; sendTask(text);
@@ -73,3 +108,4 @@ window.fluffy.onAssistantFocus(() => $('#agent-input').focus());
 window.fluffy.onVoiceShortcut(() => { $('#agent-input').focus(); toggleLocalDictation($('#mic'), $('#agent-input')); });
 restoreThread();
 loadVoicePreferences();
+initializeSessions();
