@@ -1,137 +1,164 @@
-# Competitive review: Scold, Claude Cowork, OpenAI Skydive, and Meta Muse
+# Competitive review: Scold, Skydive, Dots, Meta Muse, and Claude Cowork
 
-**Research checked:** December 23, 2026. Features, regional rollout and plan eligibility can change.
+**Research checked:** December 23, 2026. Product capabilities, access and platform availability change frequently; use the official sources at the end of this document for current eligibility.
 
 ## Executive summary
 
-These products are built around different agent experiences:
+These products are not interchangeable:
 
-- **Claude Cowork** is a task-oriented desktop workspace with local file access, connectors, reusable context, skills and scheduled work. Computer use fills gaps where a dedicated tool or connector is unavailable.
-- **OpenAI Skydive** emphasizes live interaction with the user's desktop: voice or text, real-time screen awareness, visible actions, annotations and the ability to interrupt or redirect the agent.
-- **Meta Muse** emphasizes an always-available personal agent: persistent work in a hosted secure VM, connected services, WhatsApp, long-running goals, memory and proactive suggestions.
-- **Scold** is a local-first Windows desktop companion. It works with local files and Office, a dedicated Chrome/Edge profile, and an explicitly selected app window. It now has an animated corner companion, a frameless chat workspace, local project Spaces, recent activity and a global stop shortcut.
+- **OpenAI Skydive** is a live computer-control interface. It can see the desktop in real time, click, type, navigate, show annotations, and let the user steer or take over while it works.
+- **OpenAI Dots** is an always-on cloud agent with its own computer/browser. It can also connect to one or more local computers for local files, apps and skills while those computers are online and the ChatGPT app is open. It supports background task threads, follow-up instructions, activity/progress, memory, connectors and task scheduling.
+- **Meta Muse** combines an always-available agent, a persistent secure VM/browser, connected services, Spaces and memory. Its current computer-use help describes direct computer interaction on **Mac** with macOS permissions. Its cloud VM is a separate capability.
+- **Claude Cowork** combines local app/file interaction, connectors and scheduled recurring tasks. It can use the computer directly when a connector or dedicated tool is unavailable.
+- **Scold** is a Windows-first local desktop agent. It can now inspect a user-selected full display or one app window, operate across visible apps, switch apps, receive new directions at checkpoints, pause for manual takeover, and resume saved computer tasks after an app restart.
 
-The current Scold update improves the everyday experience and project context. It does **not** make Scold equivalent to the cloud execution, service integrations or live desktop overlays offered by the other products.
+Scold's differentiator should be **transparent, Windows-native control with user ownership of the computer**, paired with reliable tools for browser, files, Office and project work. Its next leap is to approach the fluidity of Skydive while adding Dots/Muse-style task continuity, connectors and memory controls.
 
 ## Feature comparison
 
-| Capability | Scold | Claude Cowork | OpenAI Skydive | Meta Muse |
-| --- | --- | --- | --- | --- |
-| Desktop interface | Frameless Windows chat + animated corner companion | Claude Desktop workspace | ChatGPT desktop interface/overlay | Muse app and WhatsApp chat |
-| Local desktop interaction | Selected-window preview, approval loop and Windows input helper | Computer use can operate approved local apps | Live visual desktop control | Work happens in a dedicated cloud VM, not directly on the user's Windows desktop |
-| Browser interaction | Dedicated Chrome/Edge profile; DOM actions | Computer use when no connector/tool exists; connectors preferred | Visual control of desktop/browser | Browser in Muse Secure VM |
-| Files and Office | Local files, document exports and Word/Excel/PowerPoint COM workflows | Local files, connectors and generated artifacts | Desktop app interaction; workflow varies by app | Connected services and hosted VM workspace |
-| Project context | Local Spaces, separate conversations and user-written instructions | Projects/context, skills and connectors | ChatGPT project/context features are separate from Skydive | Spaces and persistent memory |
-| Scheduled/long-running work | Not yet; local task loop while Scold runs | Scheduled tasks can run in the cloud | Skydive is an interactive desktop session, not a general scheduler | Persistent work can continue in Muse Secure VM |
-| Mobile/WhatsApp handoff | Not implemented | Cowork tasks can be followed up on mobile | Skydive itself is desktop-focused | Muse app and WhatsApp in announced rollout markets |
-| Connected services | No general OAuth connector hub yet | Connector and plugin ecosystem | ChatGPT apps/connectors | Gmail, Google Calendar, Instagram and regional partners announced |
-| Safety | Ask/Act/Plan modes, local content review, protected browser fields and approval gates | App permissions and task controls; computer use can access files beyond connected folders | User permission, visible execution and Stop control | Connector-level permission, action approval, credential separation and activity history |
+| Capability | Scold | Skydive | Dots | Meta Muse | Claude Cowork |
+| --- | --- | --- | --- | --- | --- |
+| Computer target | Selected Windows display or app window | Mac or Windows desktop | Own cloud computer plus optional connected local computer(s) | Persistent Secure VM; direct computer use currently documented for Mac | Mac and Windows computer use |
+| Visual control | Approved screenshots followed by validated action batches | Real-time screen/video interaction | Cloud computer and local computer interaction | Browser VM and Mac app control | Computer use when connectors/tools are unavailable |
+| Cross-app work | Yes, on the selected display; Alt+Tab and keyboard/pointer actions | Across desktop apps | Cloud apps plus permitted local apps | Connected apps, VM and Mac apps | Installed apps and local files |
+| User steering | Queue directions at checkpoints; take control; return and re-inspect | Steer live while it is acting; take over immediately | Keep chatting, update tasks, Take over/Return control | Intervene in persistent VM/browser; use connector/app approvals | Continue or redirect Cowork tasks |
+| Task recovery | Local checkpoints and inspect-before-resume after app restart | Interactive session; not a separate persistent cloud VM | Cloud tasks continue when own PC is off; local tasks need connected PC | Persistent Secure VM | Scheduled tasks can run in cloud |
+| Task scheduling | Not yet | Not a scheduler | Recurring/scheduled tasks and event-based workflows | Long-term goals and proactive tasks | Scheduled recurring tasks |
+| Connected services | Browser DOM, local tools, Office; no general OAuth hub yet | ChatGPT apps/connectors available separately | Plugins/apps such as Gmail, Drive, GitHub | Connectors, including Gmail, Calendar and partners | Connectors and skills |
+| Memory/context | Local Spaces and separate local conversations | ChatGPT context features separately | Memory, past conversations, preferences, connected services | Memory and Spaces | Projects, context and skills |
+| Mobile/messaging | Not yet | Desktop-focused interface | ChatGPT app and messaging channels supported by account | Muse app, web and WhatsApp rollout | Cowork web/mobile follow-up, depending on plan |
+| Data/runtime | Local Windows machine; API provider receives approved text/screenshots | Desktop app; permissions and plan/region gates | Separate cloud computer plus optional local computer connection | Secure VM; optional Confidential VM; direct Mac access uses macOS permissions | Cloud tasks plus local desktop interaction |
 
-## Product strengths and documented tradeoffs
+## What Scold can now do
 
-### Claude Cowork
+### Full desktop and multi-app workflows
 
-**Strengths**
+Scold's existing screen-control mode now has two target scopes: a selected app window or an entire selected display. The user reviews every full-display preview before it is sent to the model. The model can reason about multiple visible applications, use Alt+Tab, click/type/scroll, and take a fresh screenshot after each action batch.
 
-- Computer use can interact with approved apps, browser pages and files on Windows and macOS.
-- Cowork prefers connectors and dedicated tools when available, and can use screen interaction for apps without a connector.
-- Projects/context, reusable skills and scheduled recurring work support longer-running workflows.
-- Scheduled tasks can run in the cloud without the user's computer being awake.
+The user can queue a new direction while Scold is waiting for its next decision. A direction arriving while a model request is underway causes the stale plan to be discarded and a fresh decision to be requested. The user can select **Take control**, work directly in Windows, then select **Return control to Fluffy** so it re-captures and inspects the current display.
 
-**Documented tradeoffs and constraints**
+Computer tasks are checkpointed locally. If the app closes during an action batch, Scold offers **Inspect and resume** and tells the model not to repeat an uncertain action without checking the current screen. This is a checkpointed screenshot/action workflow, not a live video stream.
 
-- Claude's own guidance says screen interaction is slower and more error-prone than using an available connector.
-- On Windows, the desktop app and an available computer session are part of the computer-use setup; do not assume that macOS background-window behavior is identical on Windows.
-- Computer use is not limited to connected folders. An approved app can expose or modify files outside those folders, and Claude notes that Cowork's deletion protection does not cover computer use.
-- Permissions differ by app category. Claude documents restrictions for browsers, terminals, code editors and finance apps.
+### Existing structured tools remain important
 
-**What Scold should learn**
+Scold should not use vision for everything. Its managed Chrome/Edge profile, semantic browser DOM operations, file picker, selected-folder workflow, Office connector, artifact exporters and clipboard integration are more deterministic than clicking by coordinates when a structured tool exists.
 
-Use structured tools and browser DOM methods first, with selected-window vision as a fallback. Keep screen previews explicit, label external actions and add per-app permission profiles before broadening desktop access.
+Use structured tools first; use full-display vision when the task crosses apps, requires understanding visual context, or no specific connector/tool exists.
+
+## Competitor strengths and tradeoffs
 
 ### OpenAI Skydive
 
 **Strengths**
+- Live computer interaction by voice or text, with real-time screen awareness.
+- User can steer, interrupt, take over and return control while the task is active.
+- It can point to controls, display text, add annotations and draw directly on screen.
+- Official OpenAI material announced Windows desktop availability on December 18, 2026.
 
-- Real-time visual desktop control by voice or text.
-- The user can watch actions, interrupt the task and redirect the agent while it works.
-- Skydive can point to controls, display text, add annotations and draw on the screen.
-- OpenAI announced Windows desktop availability on December 18, 2026. Access is subject to plan and region eligibility.
+**Tradeoffs**
+- Availability is subject to plan, seat, OS and region requirements; the current Help Center contains time-limited promotion details.
+- It is an interactive desktop interface, not the same thing as a persistent cloud VM or general-purpose scheduler.
+- It still requires the user to monitor sensitive account actions and use Stop when needed.
 
-**Documented tradeoffs and constraints**
+**What Scold should build next**
+1. Continuous low-latency screen capture with adaptive frame sampling rather than one full screenshot per batch.
+2. A transparent overlay for target boxes, cursor location, proposed clicks, typed text and step state.
+3. True mid-action pause/cancel where the native input helper releases held keys/buttons safely and stops between individual actions.
+4. A “follow my cursor / watch what I’m doing” mode with clear recording indicators and explicit consent.
 
-- Access depends on eligible ChatGPT plans/seat types and supported regions; the current Help Center describes plan-specific usage and a temporary promotional allowance.
-- Skydive is an interactive desktop experience, not a general-purpose always-on scheduler or persistent cloud VM.
-- App-specific latency, custom controls and permission requirements can affect live computer control. Users are encouraged to watch sensitive steps and use Stop when needed.
+### OpenAI Dots
 
-**What Scold should learn**
+**Strengths**
+- Own cloud computer/browser keeps working when the user's local computer is off.
+- Optional local computer connections give access to that computer's files, apps, browser and local skills while it is online with ChatGPT open.
+- Multiple task threads, background work, activity/progress, follow-up instructions and task continuation.
+- Uses memory and relevant past conversations/preferences; can use permitted plugins and connected services.
+- Task actions that affect accounts or share information can be routed through approval or human handoff.
 
-The current numbered click markers appear in a preview inside chat; they are not a live overlay on the desktop. A future overlay should show the current target, proposed click/typing regions, step status and Stop/Pause controls over the desktop, with explicit screen-capture permission.
+**Tradeoffs**
+- Cloud computer and local computer are separate execution environments. Connecting a messaging channel does not automatically authorize inbox, other apps or local computer access.
+- Local work depends on the connected computer being online and the ChatGPT app being open.
+- Access to plugins, local skills and computer connections depends on account settings, permissions, plan and region.
+
+**What Scold should build next**
+1. A durable task inbox with separate threads, owner, target, status, last checkpoint, outputs and follow-up instructions.
+2. A task activity timeline that shows what Scold observed, planned, changed, verified and needs from the user.
+3. An optional cloud runner so a task can continue when the Windows PC is unavailable.
+4. A connector/plugin bridge with per-service OAuth grants, scoped permissions and revocation.
+5. Memory with provenance, edit/delete/export, retention and Space-specific rules.
 
 ### Meta Muse
 
 **Strengths**
+- Persistent Secure VM and browser for long-running tasks and user intervention.
+- Connected services and partner integrations, plus Spaces, memory and proactive goal/task support.
+- Optional Confidential VM mode is documented for more private cloud execution.
+- Muse's Mac app can use Accessibility and screen/system recording permissions to read, click, type and operate installed apps. Users can revoke those permissions by app or capability.
 
-- Muse Secure VM provides a persistent, dedicated cloud computer for agent work.
-- Announced connected services include Gmail, Google Calendar and Instagram, along with regional partner connectors.
-- WhatsApp access and task continuity are core parts of the product direction.
-- Muse supports memory, long-running goals and proactive suggestions, and offers Spaces as personalized experiences.
-- Meta describes credential separation, connector-level access controls, action approvals and an activity trail.
+**Tradeoffs**
+- Meta's current computer-use help describes direct app control on Mac; do not assume it means native Windows computer control.
+- Cloud VM work and local Mac app control are different execution paths and trust boundaries.
+- Working through the screen is documented as slower and less reliable than using a Connector.
+- Access to the app, VM and connectors is staged by market, platform and service partner.
 
-**Documented rollout and architectural tradeoffs**
+**What Scold should build next**
+1. An optional isolated browser/desktop VM, separate from the Windows local executor.
+2. Encrypted OAuth credentials and short-lived connector tokens; never expose passwords or payment details to model prompts.
+3. A connector permission centre with individual service/app scopes and a visible audit trail.
+4. Long-term goals, project memory and proactive reminders, each editable and revocable.
 
-- Availability is staged by market and platform. Meta's December 15, 2026 announcement describes availability in India on iOS and WhatsApp, with Android coming soon; it does not establish availability in every country.
-- Connector breadth depends on the market and service partners.
-- A hosted VM can keep work running while the user's PC is off, but it is a different trust model from controlling the user's own Windows desktop.
+### Claude Cowork
 
-**What Scold should learn**
+**Strengths**
+- Computer use on Windows and macOS can click, type and open apps when no connector or dedicated tool is available.
+- Connectors are preferred when available; reusable context and skills support repeatable work.
+- Scheduled recurring tasks can run independently of the desktop session.
 
-Keep local Windows control as Scold's differentiator, then add an optional isolated remote execution service only after building a separate credential vault, outbound network policy, audit trail, per-connector OAuth grants and explicit approval broker. Never put account passwords into prompts or ordinary browser automation.
+**Tradeoffs**
+- Screen interaction is slower and more error-prone than an available connector or purpose-built tool.
+- Computer use can reach beyond connected folders and needs careful app permissions.
+- Some app categories have restrictions and computer use still requires a supported desktop environment.
 
-## Prioritized Scold roadmap
+**What Scold should build next**
+- More native connectors and accessibility/UI Automation before falling back to screenshots.
+- Reusable task skills/workflows with testable preconditions and postconditions.
+- Scheduler with run history, missed-run policy, retries and approval-required states.
 
-### Delivered in this branch
+## Scold roadmap: compete on capability, not imitation
 
-1. **Corner companion:** smaller always-on-top Fluffy icon, orbital glow, idle float and distinct thinking/planning/working/listening/success states.
-2. **Frameless chat workspace:** rounded custom chat UI, responsive layout, sidebar, quick-start prompts and cleaner composer. Chat can be hidden or minimized while the companion stays visible.
-3. **Local Spaces:** up to 20 named Spaces with user-written instructions, separate conversations and local history. Instructions are included in browser/file planning and selected-window analysis.
-4. **Recent activity:** last twelve prompts and their Space/time appear in the sidebar.
-5. **Stop control:** in-chat task controls remain; a global Ctrl+Shift+Backspace shortcut and tray action request a stop.
-6. **Documentation:** current boundaries and future milestones are recorded in this review.
-
-### Next engineering milestones
-
-| Priority | Capability | Why it matters | What must be built |
+| Priority | Feature | Why it matters | Engineering direction |
 | --- | --- | --- | --- |
-| P0 | Persistent task scheduler | Match scheduled Cowork/Muse follow-through | Windows Task Scheduler integration first; explicit schedules, task store, run history, pause/resume, missed-run policy |
-| P0 | Live desktop overlay | Close the Skydive interaction gap | Transparent overlay window, explicit screen-capture permission, annotations, cursor/target markers, visible plan, pause/stop and user takeover |
-| P1 | Secure connector hub | Match email/calendar and service workflows | OAuth per-service connectors, scoped grants, encrypted tokens, revoke UI, audit events and action approval |
-| P1 | Task continuation | Resume interrupted multi-step work | Durable task state, checkpoints, recovery and idempotency keys; do not replay uncertain writes |
-| P1 | Better memory controls | Keep long-term context safe and useful | Space-level memory approval, edit/delete/export, source attribution and retention controls |
-| P2 | Optional remote runner | Match hosted VM/background execution | Isolated per-user VM/container, short-lived credentials, outbound network policy, browser profile isolation, audit log and approval broker |
-| P2 | Mobile/WhatsApp handoff | Follow up away from the PC | Authenticated mobile client or messaging integration, device pairing, notifications and remote stop |
+| P0 | Live desktop stream and overlay | Match Skydive's fluidity | Adaptive capture, annotations, target highlighting, current action HUD, low-latency steering and safe mid-action stop |
+| P0 | Native Windows UI Automation | Make computer use more reliable | UI Automation tree, accessible names/roles, window hierarchy, focus/foreground checks; use vision only when needed |
+| P0 | Durable task centre | Match Dots continuity | SQLite task store, event log, resumable threads, task inbox, outputs, user updates, idempotency and inspect-before-retry |
+| P1 | Scheduler | Recurring work like Dots/Cowork | Windows Task Scheduler for local tasks, then cloud scheduler; explicit timezone, recurrence, missed-run and approval policy |
+| P1 | OAuth connector hub | Match service breadth | Connector SDK, least-privilege scopes, encrypted tokens, refresh/revoke, audit trail, action confirmation |
+| P1 | Memory centre | Match Dots/Muse context | Source attribution, approval, edit/delete/export, retention, per-Space/project boundaries |
+| P1 | Parallel agents | Faster research/build tasks | Separate bounded workers, shared task artifacts, dependency graph and one approval broker |
+| P2 | Optional secure remote runner | Continue when Windows is off | Isolated per-user VM/container, short-lived credentials, outbound network policy, secrets broker, audit and cleanup |
+| P2 | Mobile handoff | Follow tasks away from PC | Authenticated mobile/web client, pairing, notification, remote steer/approve/stop |
+| P2 | Skills marketplace | Repeatable specialist workflows | Versioned workflows, permission manifest, sandbox, test fixtures, signed install/update and user review |
 
 ## Current boundaries
 
-This release does **not** yet provide:
+This branch adds local full-display capture and input, task direction updates, manual takeover, and local desktop task checkpoints. It does **not** add:
+- continuous live video/audio or an overlay comparable to Skydive;
+- native mid-action interruption between each low-level input event;
+- a task scheduler or cloud task execution when the PC is off;
+- an OAuth connector hub for Gmail, Calendar, GitHub, Instagram or other services;
+- a persistent remote VM, mobile/WhatsApp client, parallel background agents or cross-device memory sync.
 
-- cloud tasks that continue after the Windows app and PC are off;
-- a recurring schedule manager;
-- OAuth connectors for Gmail, Google Calendar, Instagram or other third-party services;
-- a WhatsApp/mobile companion;
-- a hosted secure VM;
-- real-time desktop streaming or annotation overlays comparable to Skydive;
-- cloud memory synced between multiple devices.
-
-The new Spaces are local and user-authored. They do not automatically scan project folders, infer project state or sync to a cloud service. Recent activity and Space histories are stored on this PC. Browser and screen tasks still execute on the local Windows machine.
+Full-display previews are sent to the model provider only after user approval. Scold temporarily hides its own chat and companion during full-display capture/actions. The Windows input helper operates on the current foreground app and selected display; applications requiring elevation, protected surfaces, or inaccessible controls may not respond. Desktop tasks require the Windows machine, Scold and configured model provider to be running.
 
 ## Sources
 
-- [Claude computer use in Cowork](https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork)
-- [Claude Cowork across web, desktop and mobile](https://support.claude.com/en/articles/15520349-use-claude-cowork-on-web-desktop-and-mobile)
-- [Claude scheduled recurring tasks](https://support.claude.com/en/articles/13854387-schedule-recurring-tasks-in-claude-cowork)
-- [Claude Cowork safety guidance](https://support.claude.com/en/articles/13364135-use-claude-cowork-safely)
 - [OpenAI: Meet Skydive](https://openai.com/index/meet-skydive/)
 - [OpenAI Help: Using Skydive on Mac and Windows](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows)
-- [Meta: Introducing Muse](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/)
-- [Meta: Muse is now available in India](https://about.fb.com/news/2026/12/muse-is-now-available-in-india-the-worlds-first-personal-ai-agent-built-for-everyone/)
+- [OpenAI Learn: Skydive](https://learn.chatgpt.com/docs/features/skydive)
+- [OpenAI Learn: Meet dots](https://learn.chatgpt.com/docs/dots)
+- [OpenAI Help: Getting started with your dot](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
+- [Meta Help: How Muse works with your Mac](https://www.meta.com/help/superintelligence/1126304576638594/)
+- [Meta AI: Muse overview](https://ai.meta.com/muse)
+- [Meta Help: Confidential VM for Muse](https://www.meta.com/help/superintelligence/947796291517569/)
+- [Claude Help: Let Claude use your computer in Cowork](https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork)
+- [Claude Help: Schedule recurring tasks in Cowork](https://support.claude.com/en/articles/13854387-schedule-recurring-tasks-in-claude-cowork)
