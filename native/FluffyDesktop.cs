@@ -13,6 +13,11 @@ public sealed class DesktopJob
     public string windowHandle { get; set; }
     public int width { get; set; }
     public int height { get; set; }
+    public bool fullDesktop { get; set; }
+    public int screenLeft { get; set; }
+    public int screenTop { get; set; }
+    public int screenWidth { get; set; }
+    public int screenHeight { get; set; }
     public DesktopAction[] actions { get; set; }
 }
 
@@ -71,6 +76,8 @@ internal static class FluffyDesktop
 
     private static IntPtr target;
     private static int width, height;
+    private static bool fullDesktop;
+    private static Rect desktopBounds;
     private static readonly Dictionary<string, ushort> Keys = new Dictionary<string, ushort> {
         { "ENTER", 13 }, { "TAB", 9 }, { "ESC", 27 }, { "BACKSPACE", 8 }, { "HOME", 36 }, { "END", 35 },
         { "PAGEUP", 33 }, { "PAGEDOWN", 34 }, { "ARROWLEFT", 37 }, { "ARROWUP", 38 }, { "ARROWRIGHT", 39 }, { "ARROWDOWN", 40 },
@@ -94,6 +101,13 @@ internal static class FluffyDesktop
     }
     private static void Focus()
     {
+        if (fullDesktop)
+        {
+            IntPtr foreground = GetForegroundWindow();
+            if (foreground == IntPtr.Zero || !IsWindowVisible(foreground))
+                throw new InvalidOperationException("Windows has no active desktop window. Return to the desktop and retry.");
+            return;
+        }
         if (!IsWindow(target) || !IsWindowVisible(target) || IsIconic(target))
             throw new InvalidOperationException("Restore and select the target window before trying again.");
         if (!BelongsToTarget(GetForegroundWindow()))
@@ -106,6 +120,7 @@ internal static class FluffyDesktop
     }
     private static Rect Bounds()
     {
+        if (fullDesktop) return desktopBounds;
         Rect rect;
         try
         {
@@ -131,7 +146,13 @@ internal static class FluffyDesktop
     }
     private static void Move(Point point)
     {
-        if (!BelongsToTarget(WindowFromPoint(point)))
+        if (fullDesktop)
+        {
+            Rect rect = Bounds();
+            if (point.X < rect.Left || point.X >= rect.Right || point.Y < rect.Top || point.Y >= rect.Bottom)
+                throw new InvalidOperationException("The pointer position is outside the selected display.");
+        }
+        else if (!BelongsToTarget(WindowFromPoint(point)))
             throw new InvalidOperationException("Another window covers that position. Move it aside and retry.");
         if (!SetCursorPos(point.X, point.Y)) throw new InvalidOperationException("Windows could not move the pointer.");
     }
@@ -169,6 +190,7 @@ internal static class FluffyDesktop
         {
             if (parts[i] == "CTRL") modifiers.Add(17);
             else if (parts[i] == "SHIFT") modifiers.Add(16);
+            else if (parts[i] == "ALT") modifiers.Add(18);
             else throw new InvalidOperationException("Unsupported key modifier.");
         }
         List<Input> inputs = new List<Input>();
@@ -318,11 +340,29 @@ internal static class FluffyDesktop
             JavaScriptSerializer serializer = new JavaScriptSerializer();
             serializer.MaxJsonLength = 2000000;
             DesktopJob job = serializer.Deserialize<DesktopJob>(Console.In.ReadToEnd());
-            long handle;
-            if (job == null || !Int64.TryParse(job.windowHandle, out handle) || handle <= 0 ||
-                job.width < 1 || job.height < 1 || job.actions == null || job.actions.Length < 1 || job.actions.Length > 10)
-                throw new InvalidOperationException("Invalid window action request.");
-            target = new IntPtr(handle); width = job.width; height = job.height;
+            long handle = 0;
+            if (job == null || job.width < 1 || job.height < 1 || job.width > 16384 || job.height > 16384 ||
+                job.actions == null || job.actions.Length < 1 || job.actions.Length > 10)
+                throw new InvalidOperationException("Invalid desktop action request.");
+            fullDesktop = job.fullDesktop;
+            width = job.width; height = job.height;
+            if (fullDesktop)
+            {
+                if (job.screenWidth < 1 || job.screenHeight < 1 || job.screenWidth > 16384 || job.screenHeight > 16384)
+                    throw new InvalidOperationException("Invalid selected display bounds.");
+                desktopBounds = new Rect {
+                    Left = job.screenLeft, Top = job.screenTop,
+                    Right = checked(job.screenLeft + job.screenWidth),
+                    Bottom = checked(job.screenTop + job.screenHeight)
+                };
+                target = IntPtr.Zero;
+            }
+            else
+            {
+                if (!Int64.TryParse(job.windowHandle, out handle) || handle <= 0)
+                    throw new InvalidOperationException("Invalid window action request.");
+                target = new IntPtr(handle);
+            }
             foreach (DesktopAction action in job.actions) Run(action);
             Console.WriteLine("ok");
             return 0;
