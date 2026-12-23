@@ -109,7 +109,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       return {
         id: source.id,
         displayId: String(display.id),
-        name: 'Entire display (full screen) · ' + b.width + ' × ' + b.height,
+        name: 'Entire display (full screen)',
         bounds: b
       };
     }).filter(Boolean);
