@@ -37,7 +37,6 @@ function restoreScreenTaskCheckpoint() {
   if ($('#agent-thread')?.querySelector('[data-screen-task-checkpoint]')) return;
   const card = document.createElement('div');
   card.className = 'assistant-message screen-task-resume-card';
-  card.dataset.role = 'assistant';
   card.dataset.screenTaskCheckpoint = 'true';
   const uncertain = checkpoint.state === 'executing' || !!checkpoint.currentAction;
   card.textContent = uncertain
@@ -126,7 +125,7 @@ function addScreenSteeringControls(answer, task) {
   answer.append(form);
 }
 
-function pauseForManualControl(task, reason = '') {
+function pauseForManualControl(task, reason = '', hideAgent = true) {
   if (!task || activeScreenTask !== task) return;
   task.paused = true;
   task.busy = false;
@@ -145,14 +144,19 @@ function pauseForManualControl(task, reason = '') {
     resume.disabled = true;
     task.paused = false;
     task.sessionSteps = 0;
-    task.progress.push('The user took manual control. Reinspect the current display before continuing.');
+    if (task.currentAction) {
+      task.progress.push('The previous action batch may have partially completed. Inspect the current display before deciding whether to repeat anything.');
+      task.currentAction = '';
+    } else {
+      task.progress.push('The user took manual control. Reinspect the current display before continuing.');
+    }
     saveScreenTaskCheckpoint(task, 'ready');
     await previewScreenRound(task);
   };
   answer.append(note, resume);
   setAgentMood('paused', 'You have control');
   persistAgentThread();
-  window.fluffy.hideAgent();
+  if (hideAgent) window.fluffy.hideAgent();
 }
 
 function showScreenGuide(answer, capture, actions) {
@@ -406,12 +410,14 @@ async function previewScreenRound(task) {
         }
       } catch (error) {
         task.busy = false;
-        finishScreenTask(task, error.message || 'The selected-window task could not continue.', 'sad');
+        pauseForManualControl(task, 'Desktop analysis or execution paused: ' + (error.message || 'unknown error') + ' Check the current display and provider settings before resuming.', false);
+        setAgentMood('sad', 'Needs attention');
       }
     };
     task.body.scrollTop = task.body.scrollHeight;
     persistAgentThread();
   } catch (error) {
-    finishScreenTask(task, error.message || 'Could not preview the selected window.', 'sad');
+    pauseForManualControl(task, 'The desktop preview could not be captured: ' + (error.message || 'unknown error') + ' Refresh the display list or check Windows screen permissions, then resume.', false);
+    setAgentMood('sad', 'Needs attention');
   }
 }
