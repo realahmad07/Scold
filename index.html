@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f7f7f8">
-  <title>Fluffy Scold</title>
+  <title>Scold</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="agent.css">
 </head>
@@ -34,55 +34,44 @@
           <button id="settings-open" type="button"><span>⚙</span> Settings</button>
           <div class="sidebar-identity">
             <img src="assets/fluffy-icon.png" alt="">
-            <div><strong>Fluffy Scold</strong><small>Local desktop companion</small></div>
+            <div><strong>Scold</strong><small>Desktop assistant</small></div>
             <span class="identity-status" title="Ready"></span>
           </div>
         </div>
       </aside>
 
       <section class="chat-shell">
-        <header class="chat-header">
+        <header class="chat-header" id="chat-header">
           <div class="chat-header-left">
             <button class="icon-button sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Open workspace menu" title="Open workspace menu" aria-controls="sidebar" aria-expanded="false">
               <svg class="control-icon menu-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14"/></svg>
             </button>
             <div class="chat-brand">
               <img src="assets/fluffy-icon.png" alt="">
-              <div><strong>Fluffy</strong><small id="header-space-label">Personal space</small></div>
+              <div><strong>Scold</strong><small id="header-space-label">Personal space</small></div>
             </div>
             <span class="connection-pill"><span></span> Ready</span>
-          </div>
-          <div class="window-actions" aria-label="Window controls">
-            <button class="icon-button" id="window-minimize" type="button" title="Minimize window" aria-label="Minimize window">
-              <svg class="control-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 14.5h12"/></svg>
-            </button>
-            <button class="icon-button" id="expand" type="button" title="Maximize window" aria-label="Maximize window" aria-pressed="false" data-maximized="false">
-              <svg class="control-icon maximize-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="4.5" width="11" height="11" rx="1"/></svg>
-            </button>
-            <button class="icon-button close-button" id="window-hide" type="button" title="Close window to system tray" aria-label="Close window; Scold will keep running in the system tray">
-              <svg class="control-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
-            </button>
           </div>
         </header>
 
         <div class="thread-stage">
           <div class="welcome-panel" id="welcome-panel">
-            <div class="welcome-orb"><img src="assets/fluffy-cloud.gif" alt=""></div>
-            <p class="eyebrow">YOUR DESKTOP COMPANION</p>
-            <h1>What can we get done?</h1>
-            <p class="welcome-copy">Ask a question, work across your apps, or hand off a task. You stay in control while Fluffy handles the steps.</p>
+            <div class="welcome-orb"><img src="assets/fluffy-icon.png" alt=""></div>
+            <p class="eyebrow">SCOLD DESKTOP WORKSPACE</p>
+            <h1>What would you like to work on?</h1>
+            <p class="welcome-copy">Ask a question or hand off work across your apps. You stay in control of important actions.</p>
             <div class="suggestion-grid">
               <button type="button" class="suggestion-card" data-prompt="Research the latest developments in AI agents and create a concise briefing.">
-                <span class="suggestion-icon">⌕</span><span><strong>Research something</strong><small>Find information and make a briefing</small></span>
+                <span class="suggestion-icon"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.2"/><path d="m12.5 12.5 4 4"/></svg></span><span><strong>Research something</strong><small>Find information and make a briefing</small></span>
               </button>
               <button type="button" class="suggestion-card" data-prompt="Help me organize and summarize a document I choose.">
-                <span class="suggestion-icon">▤</span><span><strong>Work with files</strong><small>Read, organize and create documents</small></span>
+                <span class="suggestion-icon"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 2.5h7l4 4v11h-11z"/><path d="M11.5 2.5v4h4M7 10h6M7 13h6"/></svg></span><span><strong>Work with files</strong><small>Read, organize and create documents</small></span>
               </button>
               <button type="button" class="suggestion-card" data-prompt="Open Chrome and search for the official documentation for my current task.">
-                <span class="suggestion-icon">◉</span><span><strong>Use my browser</strong><small>Search, navigate and control media</small></span>
+                <span class="suggestion-icon"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3a11 11 0 0 1 0 14M10 3a11 11 0 0 0 0 14"/></svg></span><span><strong>Use my browser</strong><small>Search, navigate and control media</small></span>
               </button>
               <button type="button" class="suggestion-card" data-prompt="Look at the app window I select and guide me through the task.">
-                <span class="suggestion-icon">▧</span><span><strong>Help on my screen</strong><small>See an app and guide the next steps</small></span>
+                <span class="suggestion-icon"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="10.5" rx="1.4"/><path d="M7 17h6m-3-3v3"/></svg></span><span><strong>Help on my screen</strong><small>See an app and guide the next steps</small></span>
               </button>
             </div>
           </div>

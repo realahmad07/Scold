@@ -73,18 +73,21 @@ Trigger idle, thinking, planning, working, listening, happy and sad companion st
 4. Review the README and workflow documentation for changes in behavior.
 5. Build the installer and publish the intended commits to the main branch.
 
-## Window controls and frameless header
+## Native title bar and workspace menu
 
-The chat header is a custom frameless title bar. Keep the brand area draggable and
-all buttons explicitly marked `-webkit-app-region: no-drag`. The menu button
-controls only the workspace sidebar. Minimize sends the window to the taskbar,
-maximize uses Electron's native maximize/restore state, and close hides the chat
-to the system tray so the background companion can continue running.
+On Windows and Linux, the chat uses Electron's native window-controls overlay
+with `titleBarStyle: 'hidden'` and a white `titleBarOverlay`. Do not place HTML
+minimize, maximize, or close buttons over that reserved native region. The OS
+controls minimize and maximize; the native close action is intercepted by the
+main process and hides Scold to the system tray. The three-line menu remains a
+renderer control and must use `-webkit-app-region: no-drag`.
+
+Reference: [Electron custom title bar and native window controls](https://www.electronjs.org/docs/latest/tutorial/custom-title-bar).
 
 For a Windows smoke test:
 
 1. Open the app and click the three-line menu twice; the sidebar should open and close.
-2. Click maximize, then restore; the chat should fill the work area and return to its previous bounds.
-3. Click minimize and restore Scold from the taskbar or tray.
-4. Click close; the chat should hide while the tray icon remains available.
-5. Repeat with the window expanded and at a narrow window size. Confirm every control remains clickable and keyboard focus is visible.
+2. Use the native maximize and restore controls; the window should fill and leave the available work area.
+3. Minimize the app and restore Scold from the taskbar.
+4. Click the native close control; the chat should hide while the tray icon remains available.
+5. Drag the title-bar area and confirm the hamburger remains clickable at normal and narrow window sizes.

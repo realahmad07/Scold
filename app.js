@@ -213,61 +213,25 @@ function setSidebarOpen(open) {
   toggle.setAttribute('aria-label', isOpen ? 'Close workspace menu' : 'Open workspace menu');
   toggle.title = isOpen ? 'Close workspace menu' : 'Open workspace menu';
 }
-function updateMaximizeControl(state) {
-  const maximized = state?.maximized === true;
-  const button = $('#expand');
-  const icon = button.querySelector('svg');
-  if (icon) {
-    icon.innerHTML = maximized
-      ? '<rect x="6.5" y="3.5" width="10" height="10" rx="1"/><path d="M13.5 6.5v-2a1 1 0 0 0-1-1h-9a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h2"/>'
-      : '<rect x="4.5" y="4.5" width="11" height="11" rx="1"/>';
-  }
-  button.dataset.maximized = String(maximized);
-  button.title = maximized ? 'Restore window' : 'Maximize window';
-  button.setAttribute('aria-label', maximized ? 'Restore window' : 'Maximize window');
-  button.setAttribute('aria-pressed', String(maximized));
-  $('.agent').classList.toggle('is-maximized', maximized);
-}
-
 function initializeWindowControls() {
-  setSidebarOpen(!$('.agent').classList.contains('sidebar-collapsed'));
+  const agent = $('.agent');
+  const sidebar = $('#sidebar');
+  const toggle = $('#sidebar-toggle');
+  setSidebarOpen(!agent.classList.contains('sidebar-collapsed'));
 
-  $('#sidebar-toggle').addEventListener('click', event => {
+  toggle.addEventListener('click', event => {
     event.preventDefault();
     event.stopPropagation();
-    setSidebarOpen($('.agent').classList.contains('sidebar-collapsed'));
+    setSidebarOpen(agent.classList.contains('sidebar-collapsed'));
   });
 
-  $('#expand').addEventListener('click', async event => {
-    event.preventDefault();
-    event.stopPropagation();
-    try {
-      updateMaximizeControl(await window.fluffy.toggleMaximize());
-    } catch (error) {
-      toast(error.message || 'The window could not be maximized.');
-    }
-  });
-
-  const bindWindowAction = (selector, action, fallbackMessage) => {
-    $(selector).addEventListener('click', async event => {
-      event.preventDefault();
-      event.stopPropagation();
-      try { await action(); }
-      catch (error) { toast(error.message || fallbackMessage); }
-    });
-  };
-  bindWindowAction('#window-minimize', () => window.fluffy.minimizeAgent(), 'The window could not be minimized.');
-  bindWindowAction('#window-hide', () => window.fluffy.hideAgent(), 'The window could not be closed.');
-
-  window.fluffy.onWindowState(updateMaximizeControl);
-  window.fluffy.getWindowState().then(updateMaximizeControl).catch(() => {});
   window.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !$('.agent').classList.contains('sidebar-collapsed')) {
+    if (event.key === 'Escape' && !agent.classList.contains('sidebar-collapsed')) {
       setSidebarOpen(false);
+      toggle.focus();
     }
   });
 }
-
 function initializeChatChrome() {
   $('#new-chat').onclick = () => {
     if (activeAgentRun || activeScreenTask) { toast('Finish or stop the current task first.'); return; }

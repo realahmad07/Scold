@@ -53,34 +53,26 @@ function compactBounds() {
   };
 }
 function createAgentWindow() {
+  const titleBarOptions = process.platform === 'win32' || process.platform === 'linux'
+    ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#ffffff', symbolColor: '#5f5f67', height: 56 } }
+    : {};
   agentWindow = new BrowserWindow({
     ...compactBounds(),
     minWidth: 420, minHeight: 500,
-    frame: false, transparent: true, backgroundColor: '#00000000',
+    ...titleBarOptions,
+    backgroundColor: '#ffffff',
     hasShadow: true, roundedCorners: true, resizable: true, movable: true,
-    alwaysOnTop: true, skipTaskbar: false, title: 'Fluffy Scold',
+    alwaysOnTop: true, skipTaskbar: false, title: 'Scold',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true
     }
   });
-  const publishWindowState = () => {
-    if (!agentWindow || agentWindow.isDestroyed()) return;
-    agentWindow.webContents.send('fluffy:window:state', {
-      maximized: agentWindow.isMaximized()
-    });
-  };
-  agentWindow.on('maximize', publishWindowState);
-  agentWindow.on('unmaximize', publishWindowState);
-  agentWindow.on('restore', publishWindowState);
   agentWindow.setAlwaysOnTop(true, 'floating');
   agentWindow.loadFile(path.join(__dirname, 'index.html'));
-  agentWindow.once('ready-to-show', () => {
-    publishWindowState();
-    agentWindow?.show();
-  });
+  agentWindow.once('ready-to-show', () => agentWindow?.show());
   agentWindow.on('close', event => {
-    stopWindowsVoice();
+    try { stopWindowsVoice(); } catch {}
     if (!quitting) { event.preventDefault(); agentWindow.hide(); }
   });
   agentWindow.on('closed', () => { agentWindow = null; });
@@ -146,22 +138,6 @@ function createTray() {
   ]));
   tray.on('click', () => showAgent());
 }
-ipcMain.handle('fluffy:window:toggle-maximize', () => {
-  if (!agentWindow || agentWindow.isDestroyed()) return { maximized: false };
-  if (agentWindow.isMaximized()) agentWindow.unmaximize();
-  else agentWindow.maximize();
-  return { maximized: agentWindow.isMaximized() };
-});
-ipcMain.handle('fluffy:window:state:get', () => ({
-  maximized: !!agentWindow && !agentWindow.isDestroyed() && agentWindow.isMaximized()
-}));
-ipcMain.handle('fluffy:window:minimize', () => {
-  if (agentWindow && !agentWindow.isDestroyed()) agentWindow.minimize();
-});
-ipcMain.handle('fluffy:window:hide', () => {
-  stopWindowsVoice();
-  if (agentWindow && !agentWindow.isDestroyed()) agentWindow.hide();
-});
 ipcMain.on('fluffy:agent:show', () => showAgent());
 ipcMain.on('fluffy:mascot:open', () => showAgent());
 ipcMain.on('fluffy:mascot:hide', () => companionWindow?.hide());
