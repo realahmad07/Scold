@@ -348,3 +348,4 @@ initializeSpaces();
 restoreThread();
 renderActivity();
 initializeChatChrome();
+restoreAgentTaskCheckpoint();
