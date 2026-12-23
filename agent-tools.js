@@ -185,10 +185,11 @@ async function runAgentTask(text, history, answer, mode, officeContext = null) {
             browser_media: 'media', browser_youtube_play: 'youtube_play', browser_tabs: 'tabs'
           };
           const browserArgs = { ...step.args };
+          let inspected = null;
           if (step.tool === 'browser_click') {
             // Inspect the target before clicking so send/submit/purchase/delete controls
             // always get a separate confirmation, even in Act and report mode.
-            const inspected = await window.fluffy.browserAction({ type: 'inspect_click', ...browserArgs });
+            inspected = await window.fluffy.browserAction({ type: 'inspect_click', ...browserArgs });
             if (inspected.requiresApproval &&
               !await chooseRunAction(stage, 'Approve browser action: ' + inspected.label, run)) {
               run.stopped = true;
