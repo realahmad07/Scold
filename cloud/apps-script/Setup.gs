@@ -14,8 +14,16 @@ function setupScoldCloud() {
   scoldEnsureSheet(book, 'Runs', ['Task ID', 'Run', 'Outcome', 'Result', 'Finished UTC']);
   var state = scoldEnsureSheet(book, '_State', ['Task ID', 'State JSON']);
   state.hideSheet();
-  var handlers = ScriptApp.getProjectTriggers().map(function(t) { return t.getHandlerFunction(); });
-  if (handlers.indexOf('scoldTick') < 0) ScriptApp.newTrigger('scoldTick').timeBased().everyMinutes(5).create();
+  var triggers = ScriptApp.getProjectTriggers();
+  var hasTick = triggers.some(function(t) { return t.getHandlerFunction() === 'scoldTick'; });
+  if (!hasTick || props.getProperty('SCOLD_TICK_INTERVAL') !== '1') {
+    triggers.forEach(function(t) {
+      if (t.getHandlerFunction() === 'scoldTick') ScriptApp.deleteTrigger(t);
+    });
+    ScriptApp.newTrigger('scoldTick').timeBased().everyMinutes(1).create();
+    props.setProperty('SCOLD_TICK_INTERVAL', '1');
+  }
+  var handlers = triggers.map(function(t) { return t.getHandlerFunction(); });
   if (handlers.indexOf('scoldOnEdit') < 0) ScriptApp.newTrigger('scoldOnEdit').forSpreadsheet(book).onEdit().create();
   console.log('Scold cloud spreadsheet: ' + book.getUrl());
   return book.getUrl();

@@ -139,7 +139,7 @@ Cloud tasks run in a separately authorized Google Apps Script project, so schedu
 
 After setup, open the generated private spreadsheet in Google Sheets on your phone and add a row to **Requests**. Enter the goal in **Message**, optionally set a repeat interval and read policy, then enter **start** in **Action** last. The **Tasks** and **Runs** tabs show task state and outcomes. Use new request rows to steer, pause, resume, cancel, or approve connector actions.
 
-Available repeats include once, daily, weekly, and intervals such as every 15m or 2h. Google runs a five-minute trigger, so recurring and queued work can start late. A write to Gmail or Calendar needs an approval on each run. Choose `review` to decide whether connector results are shared with the model; choose `task` to authorize that sharing across that recurring task. Both policies still require approval for writes.
+Available repeats include once, daily, weekly, and intervals such as every 15m or 2h. A one-minute Google trigger checks scheduled work, though Google may delay execution. A write to Gmail or Calendar needs an approval on each run. Choose `review` to decide whether connector results are shared with the model; choose `task` to authorize that sharing across that recurring task. Both policies still require approval for writes.
 
 The coordinator can use two to four parallel workers for independent research. Workers can read approved Google sources, but only the coordinator can request a write. The runner, spreadsheet, model key, and task history remain separate from the Windows app. Anyone who can edit the spreadsheet can issue commands as the Google account that authorized the script.
 

@@ -10,7 +10,7 @@ Google Sheets supplies the mobile control surface. The script creates a spreadsh
 2. Add the four script files from [cloud/apps-script](../cloud/apps-script) with the same names and contents. Use the included appsscript.json manifest if you manage the project manifest. The files are also bundled under cloud/apps-script in the Windows application's resources folder.
 3. In the project's script properties, set MODEL_API_KEY. Optionally set MODEL_BASE to an OpenAI-compatible API base such as https://api.openai.com/v1 and MODEL_NAME to a model available to that provider. The default model is gpt-4.1-mini.
 4. Run setupScoldCloud in the script editor. Follow Google's authorization prompts for the services used by the script. The execution log contains the new spreadsheet link.
-5. Open that spreadsheet on your phone. The setup function creates an edit trigger for incoming commands and a five-minute clock trigger for scheduled work. Run setupScoldCloud again if a trigger needs to be restored.
+5. Open that spreadsheet on your phone. The setup function creates an edit trigger for incoming commands and a one-minute clock trigger for scheduled work. Run setupScoldCloud again if a trigger needs to be restored or updated.
 
 This cloud project is deployed separately from the Windows app. The desktop provider settings and API key are not copied to Google. Google Workspace policies and service quotas can affect availability. The script is not active until you complete setup.
 
@@ -34,7 +34,7 @@ When Tasks shows an Action ID, copy it into Message in a new Requests row. Use s
 
 Pause and resume preserve the current task. Cancel stops future repetitions. An action already submitted to Google cannot be undone by canceling. If an action was interrupted, the task enters needs_review. Inspect the real Gmail, Calendar or Docs result before choosing retry or skip with that Action ID. Retry may repeat the action.
 
-Commands are picked up after an edit or on the next clock tick. Google may delay triggers. A model call already in progress can delay steering or cancellation until the next checkpoint. There is no push notification service.
+Commands are picked up after an edit or on the next one-minute clock tick. Google may delay triggers, so this is not a real-time guarantee. A model call already in progress can delay steering or cancellation until the next checkpoint. There is no push notification service.
 
 ## Connectors
 

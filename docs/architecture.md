@@ -68,7 +68,7 @@ The optional cloud runner is a separate Apps Script project and execution enviro
 ## Optional cloud task path
 
 1. The user installs the files in `cloud/apps-script` into a separate Google Apps Script project, stores the model credentials in that project, and runs its setup function.
-2. Setup creates a spreadsheet and installs a five-minute clock trigger plus an edit trigger. The spreadsheet is the durable queue; commands can be entered from the Google Sheets phone app.
+2. Setup creates a spreadsheet and installs a one-minute clock trigger plus an edit trigger. The spreadsheet is the durable queue; commands can be entered from the Google Sheets phone app. Google can delay trigger execution.
 3. The runner validates the request and persists task state before making a model request. The model can request bounded reads from Gmail, Calendar, Drive or Docs. With the default review policy, connector content remains pending until the user shares it with the model.
 4. Every connector write is recorded as a pending action and waits for a separate approval command. Approved writes execute as the Google account that owns and authorized the script.
 5. The coordinator may launch two to four independent workers. Their model calls run together, workers can request read-only connectors subject to the task sharing policy, and only the coordinator can propose a write.
