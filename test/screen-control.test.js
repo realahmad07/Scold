@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const Module = require('node:module');
 const { EventEmitter } = require('node:events');
+const { resolveDisplayForSource } = require('../desktop-targets');
 
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
@@ -38,11 +39,13 @@ test('screen picker exposes distinct full-screen and single-app scopes', async (
     }
   };
   function Option(label, value) { this.label = label; this.text = label; this.value = value; }
+  const status = { textContent: '' };
   const context = {
-    $: selector => selector === '#screen-window-select' ? select : null,
+    $: selector => selector === '#screen-window-select' ? select : selector === '#screen-target-status' ? status : null,
     window: { fluffy: { listDesktopTargets: async () => ({
-      displays: [{ displayId: 'display-7', name: 'Full screen · 1920 × 1080' }],
-      windows: [{ id: 'window:123:0', name: 'Notepad' }]
+      displays: [{ displayId: 'display-7', name: 'Entire display (full screen) · 1920 × 1080' }],
+      windows: [{ id: 'window:123:0', name: 'Notepad' }],
+      unmappedDisplays: 0
     }) } },
     document,
     Option,
@@ -51,10 +54,38 @@ test('screen picker exposes distinct full-screen and single-app scopes', async (
   vm.createContext(context);
   await vm.runInContext(refreshSource + '\nrefreshWindows();', context);
 
-  assert.ok(select.options.some(option => option.value === 'screen:display-7' && /Full screen/.test(option.label)));
+  assert.ok(select.options.some(option => option.value === 'screen:display-7' && /Entire display \\(full screen\\)/.test(option.label)));
   assert.ok(select.options.some(option => option.value === 'window:123:0' && option.label === 'Notepad'));
   assert.equal(select.children.find(item => item.kind === 'optgroup' && item.label.startsWith('Full screen')).children.length, 1);
+  assert.match(status.textContent, /Full-screen control is available for 1 display/);
   assert.equal(select.children.find(item => item.kind === 'optgroup' && item.label.startsWith('App window')).children.length, 1);
+});
+
+test('monitor resolution prefers display_id and never mistakes a screen ordinal for a monitor ID', () => {
+  const displays = [
+    { id: 'display-11', label: 'Second monitor' },
+    { id: 'display-22', label: 'Primary monitor' }
+  ];
+  assert.equal(
+    resolveDisplayForSource({ id: 'screen:0:0', display_id: 'display-22' }, displays),
+    displays[1],
+    'display_id must identify the matching monitor even when source numbering differs'
+  );
+  assert.equal(
+    resolveDisplayForSource({ id: 'screen:0:0', display_id: '' }, displays),
+    null,
+    'multiple monitors with no display_id must not be mapped by source ordinal'
+  );
+  assert.equal(
+    resolveDisplayForSource({ id: 'screen:0:0', display_id: '' }, [displays[0]]),
+    displays[0],
+    'a single connected monitor is an unambiguous fallback'
+  );
+  assert.equal(
+    resolveDisplayForSource({ id: 'screen:0:0', display_id: 'stale-id' }, [displays[0]]),
+    null,
+    'a supplied but unmatched display_id must not be overridden'
+  );
 });
 
 test('screen task carries full-screen scope through capture and desktop actions', () => {
@@ -81,7 +112,7 @@ test('full-screen target discovery, capture and action dispatch use the selected
     toDataURL: () => 'data:image/png;base64,preview'
   };
   const screenSources = [{
-    id: 'screen:display-7:0',
+    id: 'screen:0:0',
     display_id: '',
     name: 'Display 1',
     thumbnail
@@ -139,12 +170,13 @@ test('full-screen target discovery, capture and action dispatch use the selected
   const targets = await handlers.get('fluffy:desktop:targets')();
   assert.equal(targets.displays.length, 1, 'screen source id fallback should resolve the display');
   assert.equal(targets.displays[0].displayId, 'display-7');
-  assert.match(targets.displays[0].name, /^Full screen/);
+  assert.match(targets.displays[0].name, /^Entire display \\(full screen\\)/);
+  assert.equal(targets.unmappedDisplays, 0);
   assert.equal(targets.windows[0].id, 'window:123:0');
 
   const capture = await handlers.get('fluffy:desktop:capture-screen')(null, 'display-7');
   assert.equal(capture.scope, 'screen');
-  assert.equal(capture.name, 'Full screen');
+  assert.equal(capture.name, 'Entire display (full screen)');
   assert.equal(capture.width, 1600);
   assert.equal(capture.height, 900);
 
