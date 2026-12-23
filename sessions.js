@@ -69,7 +69,8 @@ function clearAllChatHistory() {
       'fluffy-conversation:',
       'fluffy-draft:',
       'fluffy-task-checkpoint:',
-      'fluffy-screen-task:'
+      'fluffy-screen-task:',
+      'fluffy-activity:'
     ];
     const keysToRemove = [];
     for (let index = 0; index < localStorage.length; index += 1) {
