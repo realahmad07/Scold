@@ -287,7 +287,7 @@ async function previewScreenRound(task) {
   if (task.sessionSteps >= 32) return pauseForManualControl(task, 'This task reached a 32-step execution checkpoint. Your progress is saved; continue from a fresh display preview when ready.');
   saveScreenTaskCheckpoint(task, 'capturing');
   try {
-    setAgentMood('analyzing', 'Capturing the selected window…');
+    setAgentMood('analyzing', task.fullDesktop ? 'Capturing the full screen…' : 'Capturing the selected app window…');
     const capture = task.fullDesktop
       ? await window.fluffy.captureDesktopScreen(task.displayId)
       : await window.fluffy.captureDesktopWindow(task.sourceId);
@@ -308,7 +308,7 @@ async function previewScreenRound(task) {
     }
     const notice = document.createElement('p');
     const localActions = parseLocalScreenCommand(task.text, lastLocalScreenAction?.sourceId === task.sourceId ? lastLocalScreenAction.actions : null);
-    const targetLabel = task.fullDesktop ? 'the entire selected display' : 'the selected app window';
+    const targetLabel = task.fullDesktop ? 'the full screen on the selected display' : 'the selected app window';
     notice.textContent = localActions
       ? `Local command for “${capture.name}”. This preview stays on your PC.`
       : `Review ${targetLabel} “${capture.name}”. Sharing sends this image to ${capture.provider} for the next step.`;
@@ -434,7 +434,7 @@ async function previewScreenRound(task) {
           stopRunning.type = 'button'; stopRunning.textContent = 'Stop after this step';
           stopRunning.onclick = () => { task.stopped = true; stopRunning.disabled = true; stopRunning.textContent = 'Stopping…'; };
           answer.append(stopRunning);
-          setAgentMood('working', 'Working in the selected app…');
+          setAgentMood('working', task.fullDesktop ? 'Working across the full screen…' : 'Working in the selected app…');
           await window.fluffy.executeDesktopActions({
             fullDesktop: task.fullDesktop, displayId: task.displayId,
             sourceId: result.sourceId, width: result.width, height: result.height, actions: plan.actions

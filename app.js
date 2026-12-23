@@ -394,14 +394,14 @@ async function startDesktopRoute(text, answer, mode, decisionSummary = '') {
   const select = $('#screen-window-select'), previous = select.value;
   try {
     const targets = await window.fluffy.listDesktopTargets();
-    const options = [new Option('Choose a display or app…', '')];
+    const options = [new Option('Choose full screen or app window…', '')];
     if (targets.displays?.length) {
-      const group = document.createElement('optgroup'); group.label = 'Displays';
+      const group = document.createElement('optgroup'); group.label = 'Full screen · entire display';
       targets.displays.forEach(item => group.append(new Option(item.name, 'screen:' + item.displayId)));
       options.push(group);
     }
     if (targets.windows?.length) {
-      const group = document.createElement('optgroup'); group.label = 'App windows';
+      const group = document.createElement('optgroup'); group.label = 'App window · one app';
       targets.windows.forEach(item => group.append(new Option(item.name, item.id)));
       options.push(group);
     }
