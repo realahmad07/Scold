@@ -11,7 +11,9 @@ The interaction draws inspiration from [Freefall](https://github.com/walidboulan
 - Revisit a recent-activity rail and local conversation archives. Stop active work with the in-chat control, tray menu, or Ctrl+Shift+Backspace.
 - Customize the floating companion with a local PNG, GIF, or WebP image, choose its size, and control motion and status labels in Settings.
 - Dictate locally with an installed Windows speech recognizer and optionally hear replies through a local voice.
-- Choose a model provider and use connected tools, or select a specific app window for on-screen control.
+- Choose OpenAI, Anthropic, Gemini, Groq, an OpenAI-compatible endpoint, or a local model. Gemini and Groq API keys are encrypted by the Windows app. Transient provider errors are retried, long requests time out, and Stop cancels an in-flight planning request.
+- Run longer workflows in resumable 24-round sessions. Scold saves bounded local checkpoints after completed steps and offers a resume/review action after interruption or manual stop. If the app closes during an action, the last step is marked for review rather than being replayed automatically.
+- Animate Fluffy's companion differently while researching, reading, writing, waiting for a model, working, or paused; reduced-motion settings are respected.
 - Automate Chrome or Edge through a dedicated browser profile: search the web or YouTube, inspect pages, click visible controls, type into safe fields, manage tabs, and control media.
 - Ask Scold to find and play a named YouTube song; it ranks visible results and reports whether playback was verified.
 - Open installed desktop applications by name using known Windows paths or Start Menu shortcuts.
