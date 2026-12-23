@@ -3,6 +3,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { parseAgentPlan, describeAgentStep, summarizeBrowserResult } = require('../agent-tools');
 
+test('long-running task rounds are capped per resume session', () => {
+  const { MAX_TASK_ROUNDS } = require('../agent-tools');
+  assert.equal(MAX_TASK_ROUNDS, 24);
+});
+
 test('accepts a browser automation plan', () => {
   const plan = parseAgentPlan(JSON.stringify({
     reply: 'I will find the requested video.',
