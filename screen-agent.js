@@ -286,7 +286,7 @@ async function previewScreenRound(task) {
         const run = async () => {
           if (task.paused) return;
           if (task.pendingDirections.length) {
-            task.progress.push('User redirected the task: ' + task.pendingDirections.splice(0, 8).join(' | '));
+            task.progress.push('The previous plan was discarded because the user redirected the task.');
             return previewScreenRound(task);
           }
           if (task.stopped) return finishScreenTask(task, 'Task stopped.');
