@@ -232,9 +232,32 @@ function initializeChatChrome() {
   });
   $('.suggestion-card').forEach(button => button.addEventListener('click', () => {
     $('#agent-input').value = button.dataset.prompt || '';
+    if (button.dataset.method && $('#task-method').value !== button.dataset.method) {
+      $('#task-method').value = button.dataset.method;
+      $('#task-method').dispatchEvent(new Event('change'));
+    }
     autoSizeComposer();
     $('#agent-input').focus();
   }));
+}
+
+async function refreshTaskProviderStatus() {
+  const status = $('#task-provider-status');
+  if (!status || !window.fluffy?.getSettings) return;
+  try {
+    const saved = await window.fluffy.getSettings();
+    const provider = String(saved.provider || 'unknown');
+    const model = String(saved.model || 'model not selected');
+    const configured = provider === 'local' || (saved.configuredProviders || []).includes(provider);
+    status.dataset.ready = String(configured);
+    status.textContent = provider + ' · ' + model + (configured ? ' · Ready' : ' · API key needed');
+    status.title = configured
+      ? 'Configured provider. API keys are never shown here.'
+      : 'Open Settings to add the key for this provider.';
+  } catch {
+    status.dataset.ready = 'false';
+    status.textContent = 'Provider status unavailable';
+  }
 }
 
 async function sendTask(text) {
@@ -330,7 +353,7 @@ $('#settings-form').onsubmit = async event => {
       companionAppearance: { size: $('#companion-size').value, motion: $('#companion-motion').checked, label: $('#companion-label').checked },
       companionImage: pendingCompanionImage
     });
-    speakReplies = $('#speak-replies').checked; dialog.close(); toast('Settings saved.');
+    speakReplies = $('#speak-replies').checked; dialog.close(); toast('Settings saved.'); refreshTaskProviderStatus();
   } catch (error) { $('#settings-error').textContent = error.message; }
 };
 window.fluffy.onAssistantFocus(() => $('#agent-input').focus());
@@ -349,3 +372,4 @@ restoreThread();
 renderActivity();
 initializeChatChrome();
 restoreAgentTaskCheckpoint();
+refreshTaskProviderStatus();
