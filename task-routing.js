@@ -1,7 +1,7 @@
 'use strict';
 (function attachTaskRouting(root) {
-  const GREETINGS = /^(?:(?:hi|hello|hey|hiya|howdy|good morning|good afternoon|good evening|what's up|whats up|how are you|how's it going|hows it going|thanks|thank you|thx|ok|okay|got it|great|cool|bye|goodbye)[\s,!.?]*)+$/i;
-  const GREETING_PREFIX = /^(?:hi|hello|hey|hiya|howdy)[\s,!.:-]+/i;
+  const GREETINGS = /^(?:(?:(?:hi|hello|hey|hiya|howdy)(?:\s+there)?|good morning|good afternoon|good evening|what's up|whats up|how are you|how's it going|hows it going|thanks|thank you|thx|ok|okay|got it|great|cool|bye|goodbye)[\s,!.?]*)+$/i;
+  const GREETING_PREFIX = /^(?:hi|hello|hey|hiya|howdy)(?:\s+there)?[\s,!.:-]+/i;
   const DESKTOP_INTENT = /\b(?:on my screen|look at (?:my )?screen|inspect (?:my )?screen|current window|selected window|full desktop|full[- ]control|desktop control|computer control|use my computer|use my pc|control my (?:computer|pc)|take control of my (?:computer|pc)|click (?:at|on|the)|double[- ]click|right[- ]click|drag (?:from|the)|move (?:the )?mouse|move (?:the )?cursor|scroll (?:up|down|left|right)|type into (?:the )?(?:app|window|field)|press (?:the )?(?:ctrl|control|alt|shift|windows|win|enter|escape|tab|f[0-9])|switch (?:between )?(?:apps|windows)|interact with (?:the )?(?:open )?(?:app|window)|on the desktop)\b/i;
   const BROWSER_INTENT = /\b(?:youtube|video|song|music|spotify|browser|chrome|google search|search the web|search online|browse|website|webpage|web page|url|internet|bing|google it|play (?:the )?(?:song|music|video))\b/i;
 
