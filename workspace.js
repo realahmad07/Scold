@@ -7,14 +7,14 @@ const { normalizeArtifact, renderArtifact, artifactFormats } = require('./artifa
 function registerWorkspace({ getChosenFolder }) {
   const prepared = new Map();
   const textExtensions = new Set(['txt', 'md', 'csv', 'json']);
-  ipcMain.handle('fluffy:clipboard:read', () => {
-    const text = clipboard.readText();
+  ipcMain.handle('fluffy:clipboard:read', async () => {
+    const text = await clipboard.readText();
     if (!text) throw new Error('The clipboard has no text.');
     return text.slice(0, 160000);
   });
-  ipcMain.handle('fluffy:clipboard:write', (_event, text) => {
+  ipcMain.handle('fluffy:clipboard:write', async (_event, text) => {
     if (typeof text !== 'string' || !text || text.length > 160000) throw new Error('Provide up to 160,000 characters of text.');
-    clipboard.writeText(text);
+    await clipboard.writeText(text);
     return { characters: text.length };
   });
   function fileName(value) {
