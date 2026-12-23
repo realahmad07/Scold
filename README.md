@@ -11,7 +11,7 @@ The interaction draws inspiration from [Freefall](https://github.com/walidboulan
 - Revisit a recent-activity rail and local conversation archives. Stop active work with the in-chat control, tray menu, or Ctrl+Shift+Backspace.
 - Customize the floating companion with a local PNG, GIF, or WebP image, choose its size, and control motion and status labels in Settings.
 - Dictate locally with an installed Windows speech recognizer and optionally hear replies through a local voice.
-- Choose OpenAI, Anthropic, Gemini, Groq, an OpenAI-compatible endpoint, or a local model. Gemini and Groq API keys are encrypted by the Windows app. Transient provider errors are retried, long requests time out, and Stop cancels an in-flight planning request.
+- Choose OpenAI, Anthropic, Gemini, Groq, an OpenAI-compatible endpoint, or a local model. Gemini and Groq API keys are encrypted by the Windows app. Transient provider errors use bounded backoff; Gemini high-demand responses offer a fresh-preview retry without repeating desktop actions.
 - Run longer workflows in resumable 24-round tool-planning sessions. Screen tasks save the goal, target display/window, progress, and pending directions locally. They can resume after an app restart; an interrupted action batch is inspected before the model decides whether to continue.
 - Animate Fluffy's companion differently while researching, reading, writing, waiting for a model, working, or paused; reduced-motion settings are respected.
 - Automate Chrome or Edge through a dedicated browser profile: search the web or YouTube, inspect pages, click visible controls, type into safe fields, manage tabs, and control media.
@@ -23,7 +23,7 @@ The interaction draws inspiration from [Freefall](https://github.com/walidboulan
 - Choose a working folder and ask the agent to create files there. It can also propose replacements for text, Markdown, CSV, and JSON files for your approval.
 - Connect to an open Word, Excel, or PowerPoint file. Preview text, approve edits in the conversation, and save the file when ready.
 - Copy text to the Windows clipboard or use clipboard text as the starting point for a task.
-- Choose Ask first, Act and report, or Plan only. Each display/window screenshot is shown for approval before it is sent to the model. Fluffy can be steered at checkpoints, paused for manual takeover, and resumed. Potentially sensitive actions are handed back for human handling.
+- Choose Ask first, Act and report, or Plan only. Scold classifies each message before acting: greetings and ordinary questions stay in chat/planning, browser and YouTube requests use browser tools, and only explicit visible-screen requests enter desktop control. Each display/window screenshot is shown for approval before it is sent to the model. Scold can be steered at checkpoints, paused for manual takeover, and resumed. Potentially sensitive actions are handed back for human handling.
 - Start a new conversation or restore an archived one from History.
 - Run scheduled cloud tasks, use Gmail and Calendar connectors, and delegate parallel read-only workers. Control cloud tasks from Google Sheets on a phone.
 
@@ -129,3 +129,8 @@ The cloud runner is a separately configured Google Apps Script project. It suppo
 ## License
 
 The source code is available under the [MIT License](LICENSE). The cloud artwork was supplied with the project and remains subject to its original usage terms. Replace it if you do not have permission to redistribute it. Third-party packages retain their respective licenses.
+
+
+### Gemini temporary capacity errors
+
+Gemini may return HTTP 503 when a model is temporarily overloaded. Scold applies bounded retries with backoff. If the request still fails during desktop analysis, the task is saved and offers **Retry with a fresh preview**. The retry requires a new screen preview and renewed sharing approval; failed analysis does not repeat desktop input actions. HTTP 429 rate/quota failures and 401/403 key/permission failures are reported separately. See [Gemini retry guidance](https://ai.google.dev/gemini-api/docs/troubleshooting).
