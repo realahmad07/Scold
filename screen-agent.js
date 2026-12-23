@@ -96,6 +96,13 @@ function describeScreenAction(action) {
   return DesktopActions.describe(action);
 }
 
+function requiresHumanReview(plan) {
+  const summary = String(plan?.summary || '').toLowerCase();
+  const highImpact = /\b(send|submit|purchase|buy|pay|payment|transfer|delete|remove|publish|post|book|booking|checkout|confirm|install|uninstall|share|grant access|change password|security setting|permission change)\b/i;
+  const credentialHandling = /\b(password|passcode|one.?time code|otp|recovery code|private key|secret key|cvv|card number|bank login)\b/i;
+  return highImpact.test(summary) || credentialHandling.test(summary);
+}
+
 function addScreenSteeringControls(answer, task) {
   const form = document.createElement('form');
   form.className = 'screen-steering-controls';
@@ -330,9 +337,9 @@ async function previewScreenRound(task) {
         summary.textContent = String(plan.summary || 'Here is the next step.');
         answer.append(summary);
         if (plan.status === 'done') return finishScreenTask(task, summary.textContent, 'happy');
-        if (plan.status === 'needs_user') {
+        if (plan.status === 'needs_user' || requiresHumanReview(plan)) {
           task.progress.push('Human action required: ' + summary.textContent);
-          return pauseForManualControl(task, summary.textContent);
+          return pauseForManualControl(task, 'Fluffy stopped before a potentially sensitive action. Review and complete the action yourself if appropriate. ' + summary.textContent);
         }
         if (!plan.actions.length) return finishScreenTask(task, summary.textContent, 'sad');
         const list = document.createElement('ol');
