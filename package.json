@@ -35,6 +35,10 @@
         "to": "FluffyDesktop.exe"
       },
       {
+        "from": "native/FluffyOffice.exe",
+        "to": "FluffyOffice.exe"
+      },
+      {
         "from": "assets/fluffy-tray.png",
         "to": "fluffy-tray.png"
       }

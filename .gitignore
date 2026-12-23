@@ -7,5 +7,6 @@ out/
 !.env.example
 native/FluffyVoice.exe
 native/FluffyDesktop.exe
+native/FluffyOffice.exe
 .DS_Store
 Thumbs.db

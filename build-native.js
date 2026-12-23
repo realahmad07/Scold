@@ -16,7 +16,8 @@ const native = path.join(__dirname, 'native');
 fs.mkdirSync(native, { recursive: true });
 for (const [name, references] of [
   ['FluffyVoice', [speech]],
-  ['FluffyDesktop', ['System.Web.Extensions.dll', 'System.Drawing.dll']]
+  ['FluffyDesktop', ['System.Web.Extensions.dll', 'System.Drawing.dll']],
+  ['FluffyOffice', ['System.Web.Extensions.dll', 'Microsoft.CSharp.dll']]
 ]) {
   execFileSync(compiler, [
     '/nologo', '/target:exe', '/optimize+',

@@ -8,6 +8,7 @@ const { registerDocuments, getChosenFolder } = require('./documents');
 const { registerArtifacts } = require('./artifacts');
 const { registerPlanner } = require('./planner');
 const { registerWorkspace } = require('./workspace');
+const { registerOffice } = require('./office');
 
 let agentWindow = null;
 let companionWindow = null;
@@ -124,6 +125,7 @@ registerDesktop({ readSettings, modelKey });
 registerDocuments(() => agentWindow);
 registerArtifacts(() => agentWindow);
 registerWorkspace({ getChosenFolder });
+registerOffice({ getWindow: () => agentWindow, getSettings: readSettings });
 registerPlanner({ readSettings, modelKey });
 
 if (!instance) app.quit();
