@@ -25,3 +25,21 @@
 .office-context span{overflow-wrap:anywhere}
 .office-picker select{width:100%;margin:5px 0}
 .office-picker button{margin:3px}
+
+.screen-steering-controls{
+  display:flex;align-items:center;gap:7px;margin:9px 0;padding:7px;
+  border:1px solid #e7e0f1;border-radius:10px;background:#fcfbff
+}
+.screen-steering-controls input{
+  flex:1;min-width:0;padding:7px 8px;border:0;outline:0;background:transparent;
+  color:#49435a;font-size:10px
+}
+.screen-steering-controls input::placeholder{color:#aaa3b4}
+.screen-steering-controls button{
+  flex:0 0 auto;padding:7px 9px;border:1px solid #ded4f4;border-radius:8px;
+  background:#f1edff;color:#6c55b6;font-size:9px;font-weight:700
+}
+.screen-direction-note{
+  margin:5px 0;padding:6px 8px;border-left:2px solid #a48fe0;
+  background:#faf8ff;color:#81749f;font-size:9px
+}
