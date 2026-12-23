@@ -104,6 +104,8 @@ function initializeSpaces() {
     saveSpaces();
     $('#agent-thread').replaceChildren();
     restoreThread();
+    restoreAgentTaskCheckpoint();
+    restoreScreenTaskCheckpoint();
     toast('Switched to ' + activeSpace().name + '.');
   };
   const dialog = $('#space-dialog');
@@ -361,3 +363,4 @@ restoreThread();
 renderActivity();
 initializeChatChrome();
 restoreAgentTaskCheckpoint();
+restoreScreenTaskCheckpoint();
