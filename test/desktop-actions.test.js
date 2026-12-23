@@ -17,7 +17,7 @@ test('full-display pointer positions validate against preview dimensions', () =>
     { type: 'drag', x: 0, y: 0, toX: 1599, toY: 899 },
     { type: 'scroll', direction: 'down', amount: 2, x: 800, y: 450 }
   ], 1600, 900).length, 3);
-  assert.throws(() => DesktopActions.validateActions([{ type: 'click', x: 1600, y: 900 }], 1600, 900), /outside the window preview/);
+  assert.throws(() => DesktopActions.validateActions([{ type: 'click', x: 1600, y: 900 }], 1600, 900), /unsupported or out-of-window/);
 });
 
 test('action lists stay small and typed text is bounded', () => {
