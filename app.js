@@ -11,7 +11,7 @@ function addMessage(role, text) {
   const node = document.createElement('div');
   node.className = role === 'user' ? 'user-message' : 'assistant-message';
   node.dataset.role = role; node.textContent = text;
-  node.style.setProperty('--message-index', String(Math.min($('#agent-thread > [data-role]').length, 6)));
+  node.style.setProperty('--message-delay', `${Math.min($('#agent-thread > [data-role]').length, 6) * 18}ms`);
   $('#agent-thread').append(node); $('#agent-thread').scrollTop = $('#agent-thread').scrollHeight;
   return node;
 }
