@@ -10,6 +10,7 @@
     'SHIFT+HOME', 'SHIFT+END', 'CTRL+A', 'CTRL+C', 'CTRL+V', 'CTRL+Z',
     'CTRL+Y', 'CTRL+B', 'CTRL+I', 'CTRL+U', 'CTRL+F', 'CTRL+H', 'CTRL+S',
     'CTRL+HOME', 'CTRL+END', 'CTRL+ARROWLEFT', 'CTRL+ARROWRIGHT',
+    'CTRL+L', 'CTRL+T', 'CTRL+W', 'CTRL+R', 'CTRL+SHIFT+T', 'CTRL+TAB', 'CTRL+SHIFT+TAB', 'F5',
     'CTRL+SHIFT+ARROWLEFT', 'CTRL+SHIFT+ARROWRIGHT'
   ];
   const keySet = new Set(keys);

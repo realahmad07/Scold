@@ -4,6 +4,7 @@ const path = require('node:path');
 const { presets, providerConfig } = require('./model-client');
 const { stopWindowsVoice } = require('./voice');
 const registerDesktop = require('./desktop');
+const { registerBrowser } = require('./browser');
 const { registerDocuments, getChosenFolder } = require('./documents');
 const { registerArtifacts } = require('./artifacts');
 const { registerPlanner } = require('./planner');
@@ -154,6 +155,7 @@ ipcMain.handle('fluffy:settings:save', async (_event, values) => {
   return { saved: true };
 });
 registerDesktop({ readSettings, modelKey });
+registerBrowser({ getUserDataPath: () => app.getPath('userData') });
 registerDocuments(() => agentWindow);
 registerArtifacts(() => agentWindow);
 registerWorkspace({ getChosenFolder });

@@ -30,6 +30,16 @@ npx electron-builder --win --dir
 
 Generated packages and dependencies are excluded from source control.
 
+## Tests
+
+Run the offline unit suite with:
+
+~~~powershell
+npm test
+~~~
+
+The Node test runner covers URL validation, browser keyboard normalization, YouTube result scoring, planner tool validation, and desktop key/action parsing. It does not launch Chrome or perform real clicks. Use the manual release checklist below on Windows to verify a live browser session and the native input helper.
+
 ## Extend the agent
 
 - Add a tool handler in the appropriate main-process module and expose a narrowly scoped method in preload.js.
@@ -37,6 +47,7 @@ Generated packages and dependencies are excluded from source control.
 - Put editable output rendering in artifact-ui.js and file serialization in artifacts.js.
 - The selected-folder and clipboard operations live in workspace.js. The renderer requests a file preview and any required approval before committing the write.
 - Add model adapters in model-client.js. Keep the common request and response contract consistent across providers.
+- Add browser capabilities in browser.js and expose them as narrowly scoped IPC operations through preload.js. Keep browser profile paths under Electron user data, bind the DevTools port to loopback, and add tests for any new browser operation.
 - Add companion moods in companion.js and companion.css, and send the state from the agent renderer.
 - Companion image selection and appearance settings live in companion-config.js. The main process sizes and positions the companion window, and the companion renderer applies its appearance.
 - Update desktop-actions.js, desktop.js, and native/FluffyDesktop.cs together when adding a window action. The build-native.js script compiles the helper.

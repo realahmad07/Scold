@@ -71,6 +71,24 @@ Ask for a document, presentation, or spreadsheet and allow the creation step. Ed
 
 Choose **Save file** to select the destination. Creating an artifact does not automatically write a file to disk.
 
+## Browser automation
+
+Scold uses a dedicated Chrome or Edge profile for browser tasks. On the first browser task, Scold starts the managed browser. Sign in to websites manually in that profile; your normal browser profile is not accessed.
+
+Try requests such as:
+
+- "Search YouTube for Karan Aujla Kya Baat Aa and play the closest match."
+- "Search the web for the official Python documentation about asyncio."
+- "Read this article and summarize its main points."
+- "Open a new browser tab and search for React documentation."
+- "Pause the video in the browser."
+
+Search, navigation, page reading and semantic clicks use the browser DOM rather than screenshot coordinates. Scold presents page content locally before it is sent to the selected model. Passwords, payment details and one-time codes are blocked. Send, submit, purchase, delete, publish, booking, transfer and confirmation controls require a separate approval.
+
+YouTube search-and-play ranks visible non-promoted results by title and channel match. If no confident match exists, Scold returns candidates instead of guessing. Playback is reported as verified only when a video is playing and its current time has advanced.
+
+See [Browser automation](browser-automation.md) for profile, privacy and compatibility details.
+
 ## On-screen control
 
 Open the target app, choose **On-screen control**, refresh the window list, and select one window. Enter a task and send it.

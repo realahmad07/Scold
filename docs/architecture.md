@@ -13,6 +13,7 @@ flowchart LR
   Main --> Planner[Task planner]
   Planner --> Model[Configured model adapter]
   Main --> Desktop[Selected window controller]
+  Main --> Browser[Managed Chrome / Edge controller]
   Desktop --> Input[Windows input helper]
   Main --> Files[Local file and app tools]
   Main --> Workspace[Selected folder and clipboard]
@@ -35,6 +36,7 @@ flowchart LR
 | Model adapter | Converts a common conversation request into the selected provider’s format and returns the model’s text. |
 | Planner | Requests a JSON plan, supplies prior approved observations, and returns the next steps to the renderer. |
 | Desktop controller | Lists windows, captures a selected preview, asks the model for visible next actions, and sends validated actions to the Windows input helper. |
+| Browser controller | Launches or reconnects to a dedicated Chrome/Edge profile over loopback CDP; navigates, searches, reads page text, clicks semantic controls, types into safe fields, manages tabs and controls media. |
 | Windows input helper | Maps preview coordinates to the selected window and performs pointer, keyboard, typing, and scrolling actions. |
 | Document tools | Open Windows pickers, extract supported document text, list a chosen folder, launch apps, and open web links. |
 | Workspace connector | Creates files in the chosen folder, previews text replacements, and reads or writes clipboard text on request. |
@@ -47,7 +49,7 @@ flowchart LR
 ## Request path
 
 1. The renderer records the user request and selected task mode.
-2. Connected-tool requests go to the planner through the preload bridge.
+2. Connected-tool requests go to the planner through the preload bridge. Browser requests are dispatched to the managed browser controller; desktop requests use the selected-window controller.
 3. The model adapter submits the prompt and recent conversation. The planner asks for a reply and up to five tool steps.
 4. The renderer displays the plan. The selected mode determines whether to wait for approval, run the steps, or display the plan only.
 5. A chosen file or folder is previewed locally. The user can approve the content for the next model request.
@@ -68,7 +70,7 @@ If Electron returns an empty or uniformly colored thumbnail, the helper can requ
 
 Settings and provider keys are stored in the app’s Windows user-data directory. Conversation history lives in the renderer’s local storage. File content is read only after the user selects a file or folder. Window images are temporary previews in the main process and are shared only when the user chooses the share action.
 
-The current implementation uses a foreground Windows input controller. It does not provide continuous screen streaming or background input into arbitrary applications.
+The current implementation uses a foreground Windows input controller. It does not provide continuous screen streaming or background input into arbitrary applications. Browser automation uses a separate persistent Chrome/Edge profile with a localhost-only DevTools endpoint; it does not attach to the user's everyday browser profile.
 
 ## Workspace writes
 

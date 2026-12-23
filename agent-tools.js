@@ -1,7 +1,7 @@
 let activeAgentRun = null;
 function parseAgentPlan(raw) {
   const plan = JSON.parse(String(raw || '').trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
-  const allowed = ['create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document', 'edit_office_document', 'save_office_document', 'open_app', 'open_url'];
+  const allowed = ['create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document', 'edit_office_document', 'save_office_document', 'open_app', 'open_url', 'browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_type', 'browser_press_key', 'browser_media', 'browser_youtube_play', 'browser_tabs'];
   if (!Array.isArray(plan.steps) || plan.steps.length > 5 || plan.steps.some(step => !allowed.includes(step.tool) || !step.args || typeof step.args !== 'object')) {
     throw new Error('The model returned an unusable plan. Try again.');
   }
@@ -18,7 +18,16 @@ function describeAgentStep(step) {
     read_clipboard: 'Read clipboard text', write_clipboard: 'Copy text to clipboard',
     pick_office_document: 'Choose an open Office file', read_office_document: 'Read the selected Office file',
     edit_office_document: 'Edit the selected Office file', save_office_document: 'Save the selected Office file',
-    open_url: 'Open ' + (a.url || 'web page')
+    open_url: 'Open ' + (a.url || 'web page'),
+    browser_search: 'Search ' + (a.site || 'the web') + ' for ' + (a.query || ''),
+    browser_navigate: 'Navigate browser to ' + (a.url || 'web page'),
+    browser_read_page: 'Read the current browser page',
+    browser_click: 'Click browser control ' + (a.text || ('link ' + (a.index ?? ''))),
+    browser_type: 'Type into the current browser field',
+    browser_press_key: 'Press browser key ' + (a.key || ''),
+    browser_media: 'Media: ' + (a.action || 'control'),
+    browser_youtube_play: 'Find and play ' + (a.query || 'YouTube media'),
+    browser_tabs: 'Browser tabs: ' + (a.action || 'list')
   })[step.tool];
 }
 function chooseRunAction(container, label, run) {
@@ -96,7 +105,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null) {
       stage.textContent = result || 'Office action stopped.';
       return;
     }
-    for (let round = 0; round < 5 && !run.stopped; round++) {
+    for (let round = 0; round < 8 && !run.stopped; round++) {
       setAgentMood('planning', 'Planning your task');
       const stage = document.createElement('div'); stage.textContent = 'Planning…'; answer.append(stage);
       answer.append(stop);
@@ -156,6 +165,48 @@ async function runAgentTask(text, history, answer, mode, officeContext = null) {
           if (!await reviewObservation(answer, content, response.provider, run)) { run.stopped = true; break; }
           result = content;
         } else if (step.tool === 'open_app') result = JSON.stringify(await window.fluffy.openApp(step.args.name));
+        else if (step.tool === 'browser_search' || step.tool === 'browser_navigate' || step.tool === 'browser_read_page' ||
+          step.tool === 'browser_click' || step.tool === 'browser_type' || step.tool === 'browser_press_key' ||
+          step.tool === 'browser_media' || step.tool === 'browser_youtube_play' || step.tool === 'browser_tabs') {
+          const actionByTool = {
+            browser_search: 'search', browser_navigate: 'navigate', browser_read_page: 'read',
+            browser_click: 'click', browser_type: 'type', browser_press_key: 'key',
+            browser_media: 'media', browser_youtube_play: 'youtube_play', browser_tabs: 'tabs'
+          };
+          const browserArgs = { ...step.args };
+          if (step.tool === 'browser_click') {
+            // Inspect the target before clicking so send/submit/purchase/delete controls
+            // always get a separate confirmation, even in Act and report mode.
+            const inspected = await window.fluffy.browserAction({ type: 'inspect_click', ...browserArgs });
+            if (inspected.requiresApproval &&
+              !await chooseRunAction(stage, 'Approve browser action: ' + inspected.label, run)) {
+              run.stopped = true;
+              break;
+            }
+          }
+          if (step.tool === 'browser_press_key') {
+            const inspected = await window.fluffy.browserAction({ type: 'inspect_key', key: browserArgs.key });
+            if (inspected.requiresApproval &&
+              !await chooseRunAction(stage, 'Approve form submission with Enter', run)) {
+              run.stopped = true;
+              break;
+            }
+            browserArgs.allowSubmit = inspected.requiresApproval === true;
+          }
+          const browserResult = await window.fluffy.browserAction({
+            type: actionByTool[step.tool], ...browserArgs
+          });
+          // Page text can contain private information. Review it locally before
+          // forwarding the observation to the configured model for another round.
+          if (['browser_search', 'browser_navigate', 'browser_read_page', 'browser_click'].includes(step.tool)) {
+            const content = JSON.stringify(browserResult);
+            if (!await reviewObservation(answer, content, response.provider, run)) {
+              run.stopped = true;
+              break;
+            }
+          }
+          result = JSON.stringify(browserResult);
+        }
         else result = JSON.stringify(await window.fluffy.openUrl(step.args.url));
         list.children[index].classList.remove('running'); list.children[index].classList.add('done');
         observations.push(describeAgentStep(step) + ': ' + result);
@@ -168,4 +219,9 @@ async function runAgentTask(text, history, answer, mode, officeContext = null) {
     answer.append(document.createTextNode(' ' + (error.message || 'The task could not continue.')));
     setAgentMood('sad', 'Needs attention');
   } finally { stop.remove(); activeAgentRun = null; persistAgentThread(); }
+}
+
+// Export the pure plan helpers for the offline Node test suite.
+if (typeof module === 'object' && module.exports) {
+  module.exports = { parseAgentPlan, describeAgentStep };
 }

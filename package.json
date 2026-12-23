@@ -9,7 +9,8 @@
     "prestart": "node build-native.js",
     "start": "electron .",
     "predist:win": "node build-native.js",
-    "dist:win": "electron-builder --win nsis"
+    "dist:win": "electron-builder --win nsis",
+    "test": "node --test"
   },
   "dependencies": {
     "docx": "^9.19.0",

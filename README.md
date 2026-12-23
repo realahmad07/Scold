@@ -2,7 +2,7 @@
 
 Fluffy Scold is a floating, general-purpose Windows desktop agent. Ask by typing or dictating, choose how the agent should work, and follow its progress in one compact conversation. The animated cloud can stay on your desktop while the conversation is hidden.
 
-The interaction draws inspiration from [Freefall](https://github.com/walidboulanouar/freefall). Fluffy Scold is an independent Windows project.
+The interaction draws inspiration from [Freefall](https://github.com/walidboulanouar/freefall), [Meta Muse](https://muse.ai/), and OpenAI Dots. Scold is an independent, local-first Windows desktop agent. It does not currently provide Muse's hosted Secure VM, mobile/WhatsApp clients, or Dots' cloud execution between sessions; browser automation and task execution run on this Windows PC.
 
 ## What it does
 
@@ -10,6 +10,9 @@ The interaction draws inspiration from [Freefall](https://github.com/walidboulan
 - Customize the floating companion with a local PNG, GIF, or WebP image, choose its size, and control motion and status labels in Settings.
 - Dictate locally with an installed Windows speech recognizer and optionally hear replies through a local voice.
 - Choose a model provider and use connected tools, or select a specific app window for on-screen control.
+- Automate Chrome or Edge through a dedicated browser profile: search the web or YouTube, inspect pages, click visible controls, type into safe fields, manage tabs, and control media.
+- Ask Scold to find and play a named YouTube song; it ranks visible results and reports whether playback was verified.
+- Open installed desktop applications by name using known Windows paths or Start Menu shortcuts.
 - On-screen control supports clicks, double-clicks, right-click menus, dragging, typing, keyboard shortcuts, and scrolling in the selected window.
 - Ask the agent to choose a local file or folder, read supported documents, open an app or web page, and work through a multi-step plan.
 - Create editable documents, presentations, and spreadsheets in the conversation. Save them as Word, PDF, text, Markdown, PowerPoint, or Excel files as appropriate.
@@ -48,6 +51,9 @@ Use **Ctrl+Shift+Space** to open the agent and **Ctrl+Shift+D** to start or stop
 - “Choose a folder and turn the meeting notes into a Word report in that folder.”
 - “Use the text on my clipboard to draft a concise reply, then copy the reply.”
 - “Open PowerPoint.”
+- “Open Chrome, search YouTube for Karan Aujla Kya Baat Aa, and play the closest matching result.”
+- “Search the web for recent developments in quantum computing and summarize the strongest sources.”
+- “Open VS Code and create a new project folder in my chosen workspace.”
 - Choose an open Word file with **Office**, then ask “Replace the meeting date with Friday.”
 - With **On-screen control**, choose an open app window and ask the agent to work in it. Review the preview before each share.
 
@@ -61,7 +67,7 @@ The included adapters support OpenAI, Anthropic, Google Gemini, OpenRouter and o
 
 Conversation text is sent to the configured provider when planning. Selected file or folder content is shown before it is sent. On-screen control captures the chosen window for local preview and sends that preview only after you approve it. Speech recognition runs locally, and its resulting text becomes part of the conversation when you send it. Conversation history and editable artifacts are stored locally in the app.
 
-The local connector reads text, Markdown, CSV, JSON, Word, text-based PDF, and Excel files up to 15 MB. Scanned PDFs need OCR outside the app. Web links are opened in the browser; the agent does not read browser contents through the link tool. Hosted Google Drive and Calendar connectors are not included in this release.
+The local connector reads text, Markdown, CSV, JSON, Word, text-based PDF, and Excel files up to 15 MB. Scanned PDFs need OCR outside the app. Browser automation reads pages from a dedicated Chrome or Edge profile and can interact with visible links, buttons and safe text fields. Page content is shown for local review before it is sent to the configured model. Passwords, payment details and one-time codes are not entered by browser automation. Hosted Google Drive and Calendar connectors are not included in this release.
 
 Folder output supports new DOCX, PDF, TXT, Markdown, PPTX, and XLSX artifacts. Text, Markdown, CSV, and JSON files can be created or replaced after reviewing the proposed content. Replacing an existing file always requires approval. Clipboard text is shown for approval before it is sent to the model.
 
@@ -78,7 +84,8 @@ The installer is written under the project’s dist folder. The build is unsigne
 ## Documentation
 
 - [Architecture](docs/architecture.md) explains the processes, modules, and data flow.
-- [Workflows](docs/workflows.md) describes task modes, file selection, exports, voice, and window control.
+- [Workflows](docs/workflows.md) describes task modes, file selection, exports, voice, browser automation, and window control.
+- [Browser automation](docs/browser-automation.md) explains the managed browser profile, supported actions, privacy and safety limits.
 - [Development guide](docs/development.md) covers setup, extension points, and packaging.
 
 ## License

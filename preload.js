@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('fluffy', {
   readFolderFile: name => invoke('files:read-folder', name),
   openApp: name => invoke('files:open-app', name),
   openUrl: url => invoke('files:open-url', url),
+  // Browser actions stay behind the main-process CDP controller and its URL/safety checks.
+  browserAction: payload => invoke('browser:action', payload),
   saveArtifact: payload => invoke('artifact:save', payload),
   prepareFolderWrite: payload => invoke('workspace:prepare-write', payload),
   commitFolderWrite: id => invoke('workspace:commit-write', id),

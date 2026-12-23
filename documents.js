@@ -45,6 +45,94 @@ async function readDocument(file) {
   if (!text.trim()) throw new Error('No readable text was found. Scanned PDFs need OCR first.');
   return { name: path.basename(file), text };
 }
+
+const appAliases = {
+  chrome: 'chrome', 'google chrome': 'chrome', 'chrome browser': 'chrome',
+  edge: 'edge', 'microsoft edge': 'edge', firefox: 'firefox',
+  'visual studio code': 'visual studio code', vscode: 'visual studio code', code: 'visual studio code',
+  notepad: 'notepad', calculator: 'calculator', explorer: 'explorer',
+  word: 'word', excel: 'excel', powerpoint: 'powerpoint'
+};
+function normalizeAppName(value) {
+  return String(value || '').toLowerCase().replace(/\.(lnk|url|exe)$/i, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+async function findStartMenuShortcut(query) {
+  const roots = [
+    process.env.APPDATA && path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+    process.env.ProgramData && path.join(process.env.ProgramData, 'Microsoft', 'Windows', 'Start Menu', 'Programs')
+  ].filter(Boolean);
+  const wanted = normalizeAppName(query);
+  const files = [];
+  async function visit(folder, depth) {
+    if (depth > 4 || files.length > 800) return;
+    let entries;
+    try { entries = await fs.promises.readdir(folder, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const file = path.join(folder, entry.name);
+      if (entry.isDirectory()) await visit(file, depth + 1);
+      else if (/\.(lnk|url|exe)$/i.test(entry.name)) files.push(file);
+      if (files.length > 800) break;
+    }
+  }
+  for (const root of roots) await visit(root, 0);
+  const tokens = wanted.split(' ').filter(Boolean);
+  const ranked = files.map(file => {
+    const label = normalizeAppName(path.basename(file));
+    const overlap = tokens.filter(token => label.includes(token)).length;
+    const score = label === wanted ? 100 : label.startsWith(wanted) ? 90 : label.includes(wanted) ? 80 : overlap / Math.max(1, tokens.length) * 60;
+    return { file, label, score };
+  }).filter(item => item.score >= 45).sort((a, b) => b.score - a.score);
+  return ranked[0]?.file || null;
+}
+async function openInstalledApplication(requestedName) {
+  const name = normalizeAppName(requestedName);
+  if (!name || name.length > 100) throw new Error('Tell Scold the name of the application to open.');
+  const alias = appAliases[name] || name;
+  if (alias === 'explorer') {
+    await shell.openPath(app.getPath('documents'));
+    return { opened: 'File Explorer', location: app.getPath('documents') };
+  }
+  const packagedApps = {
+    notepad: 'Microsoft.WindowsNotepad_8wekyb3d8bbwe!App',
+    calculator: 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App',
+    word: 'Microsoft.Office.WINWORD.EXE.15',
+    excel: 'Microsoft.Office.EXCEL.EXE.15',
+    powerpoint: 'Microsoft.Office.POWERPNT.EXE.15'
+  };
+  if (packagedApps[alias]) {
+    const { spawn } = require('node:child_process');
+    const child = spawn('explorer.exe', ['shell:AppsFolder\\' + packagedApps[alias]], { detached: true, windowsHide: true, stdio: 'ignore' });
+    child.unref();
+    return { opened: alias };
+  }
+  const executableRoots = [
+    process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA
+  ].filter(Boolean);
+  const executablePaths = {
+    chrome: executableRoots.flatMap(root => [path.join(root, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.join(root, 'Chromium', 'Application', 'chrome.exe')]),
+    edge: executableRoots.map(root => path.join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe')),
+    firefox: executableRoots.map(root => path.join(root, 'Mozilla Firefox', 'firefox.exe')),
+    'visual studio code': executableRoots.flatMap(root => [path.join(root, 'Microsoft VS Code', 'Code.exe'), path.join(root, 'Programs', 'Microsoft VS Code', 'Code.exe')])
+  };
+  for (const candidate of executablePaths[alias] || []) {
+    try {
+      await fs.promises.access(candidate);
+      const { spawn } = require('node:child_process');
+      const child = spawn(candidate, [], { detached: true, windowsHide: false, stdio: 'ignore' });
+      child.unref();
+      return { opened: alias, path: candidate };
+    } catch {}
+  }
+  // Start Menu shortcuts provide a safe, generic fallback for installed apps.
+  const shortcut = await findStartMenuShortcut(requestedName);
+  if (shortcut) {
+    const error = await shell.openPath(shortcut);
+    if (error) throw new Error(error);
+    return { opened: path.basename(shortcut).replace(/\.(lnk|url|exe)$/i, ''), shortcut };
+  }
+  throw new Error('Could not find "' + requestedName + '" in the installed applications or Start Menu. Use the application chooser to select it once.');
+}
+
 function registerDocuments(getWindow) {
   ipcMain.handle('fluffy:files:pick', async () => {
     const picked = await dialog.showOpenDialog(getWindow(), { title: 'Choose a file for Fluffy', properties: ['openFile'], filters: [{ name: 'Readable documents', extensions: readable }] });
@@ -62,25 +150,16 @@ function registerDocuments(getWindow) {
     if (!chosenFolder || typeof name !== 'string' || path.basename(name) !== name) throw new Error('Choose a folder and a file name first.');
     return readDocument(path.join(chosenFolder, name));
   });
-  ipcMain.handle('fluffy:files:open-app', async (_event, name) => {
-    if (name === 'choose') {
+  ipcMain.handle('fluffy:files:open-app', async (_event, requestedName) => {
+    const name = String(requestedName || '').trim();
+    if (name.toLowerCase() === 'choose') {
       const picked = await dialog.showOpenDialog(getWindow(), { title: 'Choose a Windows application', properties: ['openFile'], filters: [{ name: 'Windows applications', extensions: ['exe'] }] });
       if (picked.canceled || !picked.filePaths[0]) return { canceled: true };
-      const error = await shell.openPath(picked.filePaths[0]); if (error) throw new Error(error);
+      const error = await shell.openPath(picked.filePaths[0]);
+      if (error) throw new Error(error);
       return { opened: 'Selected application' };
     }
-    if (name === 'explorer') { await shell.openPath(app.getPath('documents')); return { opened: 'Documents' }; }
-    const ids = {
-      notepad: 'Microsoft.WindowsNotepad_8wekyb3d8bbwe!App',
-      calculator: 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App',
-      word: 'Microsoft.Office.WINWORD.EXE.15',
-      excel: 'Microsoft.Office.EXCEL.EXE.15',
-      powerpoint: 'Microsoft.Office.POWERPNT.EXE.15'
-    };
-    if (!Object.hasOwn(ids, name)) throw new Error('Choose an application from the available list.');
-    const { spawn } = require('node:child_process');
-    const child = spawn('explorer.exe', ['shell:AppsFolder\\' + ids[name]], { detached: true, windowsHide: true, stdio: 'ignore' });
-    child.unref(); return { opened: name };
+    return openInstalledApplication(name);
   });
   ipcMain.handle('fluffy:files:open-url', async (_event, value) => {
     const url = new URL(String(value));

@@ -1,0 +1,500 @@
+'use strict';
+
+// Browser automation is implemented with the Chrome DevTools Protocol so Scold
+// does not need a large browser-driver dependency. It controls a dedicated,
+// persistent Chrome/Edge profile over loopback only.
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const net = require('node:net');
+const { spawn } = require('node:child_process');
+let ipcMain;
+try { ({ ipcMain } = require('electron')); } catch { ipcMain = null; }
+
+const MAX_PAGE_TEXT = 10000;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const SENSITIVE_LABEL = /\b(send|submit|purchase|buy|checkout|pay|delete|remove|confirm|publish|post|book|place order|transfer|save changes|apply changes)\b/i;
+
+function validateWebUrl(value) {
+  let url;
+  try { url = new URL(String(value || '').trim()); }
+  catch { throw new Error('Enter a complete web address beginning with https:// or http://.'); }
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
+    throw new Error('Only ordinary HTTP and HTTPS web addresses are allowed.');
+  }
+  return url.toString();
+}
+
+function browserCandidates(browser, env = process.env) {
+  const roots = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean);
+  const chrome = roots.flatMap(root => [
+    path.join(root, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(root, 'Chromium', 'Application', 'chrome.exe')
+  ]);
+  const edge = roots.flatMap(root => [
+    path.join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe')
+  ]);
+  return browser === 'edge' ? [...edge, ...chrome] : [...chrome, ...edge];
+}
+
+async function resolveBrowserExecutable(browser, exists = fs.access) {
+  for (const candidate of browserCandidates(browser)) {
+    try { await exists(candidate); return candidate; } catch {}
+  }
+  throw new Error('Chrome or Edge was not found. Install one of them, then try again.');
+}
+
+async function reservePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const port = server.address().port;
+      server.close(error => error ? reject(error) : resolve(port));
+    });
+  });
+}
+
+class CdpConnection {
+  constructor(url, WebSocketImpl = globalThis.WebSocket) {
+    if (typeof WebSocketImpl !== 'function') {
+      throw new Error('This Node runtime does not provide WebSocket support. Use the bundled Node 22 runtime.');
+    }
+    this.url = url;
+    this.WebSocketImpl = WebSocketImpl;
+    this.socket = null;
+    this.sequence = 0;
+    this.pending = new Map();
+  }
+
+  async connect() {
+    this.socket = new this.WebSocketImpl(this.url);
+    await new Promise((resolve, reject) => {
+      const onOpen = () => { cleanup(); resolve(); };
+      const onError = () => { cleanup(); reject(new Error('Could not connect to the local browser debugging endpoint.')); };
+      const cleanup = () => {
+        this.socket.removeEventListener('open', onOpen);
+        this.socket.removeEventListener('error', onError);
+      };
+      this.socket.addEventListener('open', onOpen, { once: true });
+      this.socket.addEventListener('error', onError, { once: true });
+    });
+    this.socket.addEventListener('message', event => {
+      let message;
+      try { message = JSON.parse(String(event.data)); } catch { return; }
+      if (!message.id) return;
+      const pending = this.pending.get(message.id);
+      if (!pending) return;
+      this.pending.delete(message.id);
+      clearTimeout(pending.timer);
+      if (message.error) pending.reject(new Error(message.error.message || 'Browser command failed.'));
+      else pending.resolve(message.result || {});
+    });
+    this.socket.addEventListener('close', () => {
+      for (const pending of this.pending.values()) {
+        clearTimeout(pending.timer);
+        pending.reject(new Error('The controlled browser connection was closed.'));
+      }
+      this.pending.clear();
+    });
+    return this;
+  }
+
+  send(method, params = {}, sessionId = null) {
+    if (!this.socket || this.socket.readyState !== 1) {
+      return Promise.reject(new Error('The controlled browser is not connected. Start it again.'));
+    }
+    const id = ++this.sequence;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error('The browser did not respond to ' + method + ' in time.'));
+      }, 15000);
+      this.pending.set(id, { resolve, reject, timer });
+      const message = { id, method, params };
+      if (sessionId) message.sessionId = sessionId;
+      this.socket.send(JSON.stringify(message));
+    });
+  }
+
+  close() {
+    try { this.socket?.close(); } catch {}
+    this.socket = null;
+  }
+}
+
+function normalizeKey(value) {
+  const key = String(value || '').trim().toLowerCase().replace(/\s+/g, '');
+  const map = {
+    enter: ['Enter', 'Enter', 13], return: ['Enter', 'Enter', 13],
+    escape: ['Escape', 'Escape', 27], esc: ['Escape', 'Escape', 27],
+    tab: ['Tab', 'Tab', 9], space: [' ', 'Space', 32],
+    up: ['ArrowUp', 'ArrowUp', 38], down: ['ArrowDown', 'ArrowDown', 40],
+    left: ['ArrowLeft', 'ArrowLeft', 37], right: ['ArrowRight', 'ArrowRight', 39],
+    backspace: ['Backspace', 'Backspace', 8], delete: ['Delete', 'Delete', 46],
+    home: ['Home', 'Home', 36], end: ['End', 'End', 35],
+    f5: ['F5', 'F5', 116], f6: ['F6', 'F6', 117]
+  };
+  const parts = key.split('+');
+  const token = parts.pop();
+  const base = map[token] ||
+    (/^[a-z]$/.test(token) ? [token.toUpperCase(), 'Key' + token.toUpperCase(), token.toUpperCase().charCodeAt(0)] :
+      (/^\d$/.test(token) ? [token, 'Digit' + token, Number(token) + 48] : null));
+  if (!base || parts.some(part => !['ctrl', 'control', 'shift', 'alt', 'meta', 'cmd'].includes(part))) {
+    throw new Error('Unsupported browser key. Try Ctrl+L, Ctrl+T, Ctrl+W, Enter, Escape or Tab.');
+  }
+  let modifiers = 0;
+  if (parts.some(part => part === 'ctrl' || part === 'control')) modifiers |= 2;
+  if (parts.includes('shift')) modifiers |= 8;
+  if (parts.includes('alt')) modifiers |= 1;
+  if (parts.some(part => part === 'meta' || part === 'cmd')) modifiers |= 4;
+  return { key: base[0], code: base[1], windowsVirtualKeyCode: base[2], modifiers };
+}
+
+function scoreYouTubeResult(query, title, channel) {
+  const tokens = String(query || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(token => token.length > 2);
+  if (!tokens.length) return 0;
+  const haystack = (String(title || '') + ' ' + String(channel || '')).toLowerCase();
+  return tokens.filter(token => haystack.includes(token)).length / tokens.length;
+}
+
+class BrowserController {
+  constructor(options = {}) {
+    this.userDataPath = options.userDataPath || path.join(process.cwd(), '.scold-data');
+    this.spawnImpl = options.spawnImpl || spawn;
+    this.fetchImpl = options.fetchImpl || globalThis.fetch;
+    this.WebSocketImpl = options.WebSocketImpl || globalThis.WebSocket;
+    this.connection = null;
+    this.sessionId = null;
+    this.targetId = null;
+    this.process = null;
+    this.port = null;
+    this.browserName = 'chrome';
+  }
+
+  async connectToPort(port) {
+    const response = await this.fetchImpl('http://127.0.0.1:' + port + '/json/version');
+    if (!response.ok) throw new Error('The local browser debugging endpoint is unavailable.');
+    const version = await response.json();
+    if (!version?.webSocketDebuggerUrl) throw new Error('The browser did not provide a debugging endpoint.');
+    const ws = new URL(version.webSocketDebuggerUrl);
+    if (!['127.0.0.1', 'localhost', '[::1]'].includes(ws.hostname)) {
+      throw new Error('The browser returned a non-local debugging address. Connection refused.');
+    }
+    this.connection = await new CdpConnection(ws.toString(), this.WebSocketImpl).connect();
+    this.port = Number(port);
+    const targets = await this.connection.send('Target.getTargets');
+    let target = (targets.targetInfos || []).find(item => item.type === 'page' && item.url === 'about:blank');
+    if (!target) target = (targets.targetInfos || []).find(item => item.type === 'page');
+    if (!target) {
+      const created = await this.connection.send('Target.createTarget', { url: 'about:blank' });
+      target = { targetId: created.targetId };
+    }
+    await this.attach(target.targetId);
+  }
+
+  async connectExistingProfile(profile) {
+    try {
+      // Chrome leaves this file in its user-data directory while a remote-debug
+      // session is alive. Reusing it avoids spawning a second browser that cannot
+      // acquire the profile lock after Scold has been restarted.
+      const data = (await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/);
+      const port = Number(data[0]);
+      if (Number.isInteger(port) && port > 0 && port < 65536) {
+        await this.connectToPort(port);
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  async ensure(browser = 'chrome') {
+    if (this.connection && this.sessionId) {
+      try {
+        await this.connection.send('Runtime.evaluate', { expression: '1', returnByValue: true }, this.sessionId);
+        return;
+      } catch { this.connection.close(); this.connection = null; this.sessionId = null; }
+    }
+    this.browserName = browser === 'edge' ? 'edge' : 'chrome';
+    const profile = path.join(this.userDataPath, 'browser-profile');
+    await fs.mkdir(profile, { recursive: true });
+    if (await this.connectExistingProfile(profile)) return;
+
+    const executable = await resolveBrowserExecutable(this.browserName);
+    this.port = await reservePort();
+    this.process = this.spawnImpl(executable, [
+      '--remote-debugging-address=127.0.0.1',
+      '--remote-debugging-port=' + this.port,
+      '--remote-allow-origins=*',
+      '--user-data-dir=' + profile,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--new-window',
+      'about:blank'
+    ], { detached: true, windowsHide: false, stdio: 'ignore' });
+    this.process.unref?.();
+
+    let ready = false;
+    for (let attempt = 0; attempt < 80; attempt++) {
+      try {
+        await this.connectToPort(this.port);
+        ready = true;
+        break;
+      } catch { await sleep(250); }
+    }
+    if (!ready) throw new Error('The browser started but its local control endpoint did not become ready.');
+  }
+
+  async attach(targetId) {
+    const attached = await this.connection.send('Target.attachToTarget', { targetId, flatten: true });
+    this.targetId = targetId;
+    this.sessionId = attached.sessionId;
+    await this.connection.send('Page.enable', {}, this.sessionId);
+    await this.connection.send('Runtime.enable', {}, this.sessionId);
+    return this.targetId;
+  }
+
+  async evaluate(expression) {
+    const result = await this.connection.send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+      userGesture: true
+    }, this.sessionId);
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.text || 'The page operation failed.');
+    return result.result?.value;
+  }
+
+  async waitForPage(timeoutMs = 12000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      try {
+        const state = await this.evaluate('document.readyState');
+        if (state === 'interactive' || state === 'complete') return;
+      } catch {}
+      await sleep(200);
+    }
+  }
+
+  async navigate(value, browser = 'chrome') {
+    await this.ensure(browser);
+    const url = validateWebUrl(value);
+    await this.connection.send('Page.navigate', { url }, this.sessionId);
+    await this.waitForPage();
+    return this.readPage();
+  }
+
+  async search(query, site = 'web', browser = 'chrome') {
+    const term = String(query || '').trim().slice(0, 500);
+    if (!term) throw new Error('Enter something to search for.');
+    const encoded = encodeURIComponent(term);
+    const url = site === 'youtube'
+      ? 'https://www.youtube.com/results?search_query=' + encoded
+      : site === 'bing'
+        ? 'https://www.bing.com/search?q=' + encoded
+        : 'https://www.google.com/search?q=' + encoded;
+    const page = await this.navigate(url, browser);
+    return { search: term, site: site === 'youtube' || site === 'bing' ? site : 'web', ...page };
+  }
+
+  async readPage() {
+    await this.ensure();
+    const page = await this.evaluate('(() => {' +
+      'const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));' +
+      'const links = [...document.querySelectorAll("a[href]")].filter(visible).slice(0, 35).map(a => ({' +
+      'text: (a.innerText || a.getAttribute("aria-label") || a.title || "").trim().replace(/\\s+/g, " ").slice(0, 160),' +
+      'url: a.href' +
+      '})).filter(x => x.text && /^https?:/.test(x.url));' +
+      'return {title: document.title || "", url: location.href, readyState: document.readyState,' +
+      'text: (document.body?.innerText || "").slice(0, ' + MAX_PAGE_TEXT + '), links};' +
+      '})()');
+    return page || { title: '', url: '', text: '', links: [] };
+  }
+
+  async inspectClick(args = {}) {
+    await this.ensure();
+    const text = String(args.text || '').trim().slice(0, 200);
+    const index = Number.isInteger(args.index) ? args.index : -1;
+    if (!text && index < 0) throw new Error('Provide visible link or button text, or a link index.');
+    const script = '(() => {' +
+      'const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));' +
+      'const nodes = [...document.querySelectorAll("a[href],button,[role=button]")].filter(visible);' +
+      'const index = ' + index + '; const wanted = ' + JSON.stringify(text.toLowerCase()) + ';' +
+      'const el = index >= 0 ? nodes[index] : nodes.find(node => ((node.innerText || node.getAttribute("aria-label") || node.title || "").trim().toLowerCase()).includes(wanted));' +
+      'if (!el) return {ok:false, message:"No matching visible link or button was found."};' +
+      'const label = (el.innerText || el.getAttribute("aria-label") || el.title || "").trim().slice(0,160);' +
+      'const form = el.closest("form"); const submit = el.type === "submit" || (form && /submit/i.test(el.getAttribute("type")||""));' +
+      'return {ok:true,label,href:el.href||"",submit};' +
+      '})()';
+    const result = await this.evaluate(script);
+    if (!result?.ok) throw new Error(result?.message || 'Could not inspect that browser control.');
+    return { ...result, requiresApproval: !!result.submit || SENSITIVE_LABEL.test(result.label + ' ' + result.href) };
+  }
+
+  async click(args = {}) {
+    const target = await this.inspectClick(args);
+    const text = String(args.text || '').trim().slice(0, 200);
+    const index = Number.isInteger(args.index) ? args.index : -1;
+    const script = '(() => {' +
+      'const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));' +
+      'const nodes = [...document.querySelectorAll("a[href],button,[role=button]")].filter(visible);' +
+      'const index = ' + index + '; const wanted = ' + JSON.stringify(text.toLowerCase()) + ';' +
+      'const el = index >= 0 ? nodes[index] : nodes.find(node => ((node.innerText || node.getAttribute("aria-label") || node.title || "").trim().toLowerCase()).includes(wanted));' +
+      'if (!el) return {ok:false,message:"The browser control disappeared before the click."};' +
+      'const href = el.href || ""; if (href) { location.href = href; return {ok:true}; } el.click(); return {ok:true};' +
+      '})()';
+    const result = await this.evaluate(script);
+    if (!result?.ok) throw new Error(result?.message || 'The browser could not click that control.');
+    await this.waitForPage(5000);
+    return { clicked: target.label, url: target.href || (await this.readPage()).url, page: await this.readPage() };
+  }
+
+  async inspectKey(value) {
+    await this.ensure();
+    const key = normalizeKey(value);
+    const state = await this.evaluate('(() => {' +
+      'const el = document.activeElement; const form = el?.closest("form");' +
+      'return {activeTag:el?.tagName||"",inForm:!!form,hasSubmit:!!form?.querySelector("button[type=submit],input[type=submit]")};' +
+      '})()');
+    return { ...state, requiresApproval: key.key === 'Enter' && state?.inForm && state?.hasSubmit };
+  }
+
+  async type(args = {}) {
+    await this.ensure();
+    const text = String(args.text || '');
+    if (!text || text.length > 4000 || text.includes('\0')) throw new Error('Enter up to 4,000 characters of ordinary text.');
+    const selector = String(args.selector || '').trim().slice(0, 300);
+    const script = '(() => {' +
+      'const el = ' + (selector ? 'document.querySelector(' + JSON.stringify(selector) + ')' : 'document.activeElement') + ';' +
+      'if (!el || !/^(INPUT|TEXTAREA)$/.test(el.tagName) && !el.isContentEditable) return {ok:false,message:"Focus a text field first or provide a field selector."};' +
+      'if (el.type === "password" || /password|cc-number|cc-csc|one-time-code/i.test((el.name||"")+" "+(el.autocomplete||""))) return {ok:false,message:"Scold will not type passwords, payment details or one-time codes into a browser page."};' +
+      'el.focus(); return {ok:true};' +
+      '})()';
+    const focused = await this.evaluate(script);
+    if (!focused?.ok) throw new Error(focused?.message || 'Could not focus a safe text field.');
+    if (args.replace === true) {
+      await this.connection.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Control', code: 'ControlLeft', modifiers: 2 }, this.sessionId);
+      await this.connection.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 }, this.sessionId);
+      await this.connection.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 }, this.sessionId);
+      await this.connection.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Control', code: 'ControlLeft' }, this.sessionId);
+    }
+    await this.connection.send('Input.insertText', { text }, this.sessionId);
+    const page = await this.evaluate('({title:document.title||"",url:location.href})');
+    return { typedCharacters: text.length, page };
+  }
+
+  async pressKey(value, allowSubmit = false) {
+    await this.ensure();
+    const safety = await this.inspectKey(value);
+    if (safety.requiresApproval && !allowSubmit) return { ...safety, blocked: true, message: 'This Enter key would submit a form. Ask for confirmation before submitting.' };
+    const key = normalizeKey(value);
+    await this.connection.send('Input.dispatchKeyEvent', {
+      type: 'rawKeyDown', key: key.key, code: key.code,
+      windowsVirtualKeyCode: key.windowsVirtualKeyCode, modifiers: key.modifiers
+    }, this.sessionId);
+    await this.connection.send('Input.dispatchKeyEvent', {
+      type: 'keyUp', key: key.key, code: key.code,
+      windowsVirtualKeyCode: key.windowsVirtualKeyCode, modifiers: key.modifiers
+    }, this.sessionId);
+    await sleep(250);
+    return this.readPage();
+  }
+
+  async media(action) {
+    await this.ensure();
+    const allowed = ['play', 'pause', 'next', 'previous', 'mute', 'unmute', 'status'];
+    if (!allowed.includes(action)) throw new Error('Supported media actions: ' + allowed.join(', '));
+    const result = await this.evaluate('(() => {' +
+      'const video = document.querySelector("video"); const action = ' + JSON.stringify(action) + ';' +
+      'const button = word => document.querySelector(".ytp-" + word + "-button") || [...document.querySelectorAll("button[aria-label]")].find(el => (el.getAttribute("aria-label")||"").toLowerCase().startsWith(word));' +
+      'if (action === "play") { if (video && video.paused) { const b = button("play"); if (b) b.click(); else video.play().catch(() => {}); } }' +
+      'else if (action === "pause") { if (video) video.pause(); else button("pause")?.click(); }' +
+      'else if (action === "next") button("next")?.click();' +
+      'else if (action === "previous") button("prev")?.click();' +
+      'else if (action === "mute" && video) video.muted = true;' +
+      'else if (action === "unmute" && video) video.muted = false;' +
+      'return {hasMedia:!!video,paused:video?video.paused:null,muted:video?video.muted:null,currentTime:video?Math.round(video.currentTime):null,duration:video&&Number.isFinite(video.duration)?Math.round(video.duration):null};' +
+      '})()');
+    if (action === 'play') await sleep(900);
+    const state = action === 'play' ? await this.evaluate('(() => { const v=document.querySelector("video"); return v ? {paused:v.paused,currentTime:Math.round(v.currentTime),muted:v.muted} : null; })()') : result;
+    return { action, state, verified: action === 'play' ? !!state && !state.paused && state.currentTime > 0 : true };
+  }
+
+  async youtubePlay(query) {
+    const term = String(query || '').trim().slice(0, 300);
+    if (!term) throw new Error('Tell Scold which song or video to play.');
+    await this.search(term, 'youtube');
+    // YouTube hydrates search cards after document.readyState becomes interactive.
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const count = await this.evaluate('document.querySelectorAll("ytd-video-renderer").length');
+      if (count > 0) break;
+      await sleep(250);
+    }
+    // Skip promoted cards and choose only a result with a strong artist/title match.
+    const candidates = await this.evaluate('(() => [...document.querySelectorAll("ytd-video-renderer")].map(card => {' +
+      'const a = card.querySelector("a#video-title"); const channel = card.querySelector("#channel-name");' +
+      'const ad = !!card.closest("ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer");' +
+      'return {title:(a?.innerText||a?.getAttribute("aria-label")||"").trim(),url:a?.href||"",channel:(channel?.innerText||"").trim(),ad};' +
+      '}).filter(x => x.title && x.url && !x.ad).slice(0,15))');
+    const ranked = (candidates || []).map(item => ({ ...item, score: scoreYouTubeResult(term, item.title, item.channel) }))
+      .sort((a,b) => b.score - a.score);
+    const best = ranked[0];
+    if (!best || best.score < 0.6 || !/youtube\.com\/watch/.test(best.url)) {
+      return { found: false, query: term, candidates: ranked.slice(0, 8).map(({title,channel,url,score}) => ({title,channel,url,score})) };
+    }
+    await this.navigate(best.url);
+    const playback = await this.media('play');
+    return { found: true, title: best.title, channel: best.channel, url: best.url, playback };
+  }
+
+  async tabs(action = 'list', targetId = '') {
+    await this.ensure();
+    if (action === 'new') {
+      const target = await this.connection.send('Target.createTarget', { url: 'about:blank' });
+      await this.attach(target.targetId);
+    } else if (action === 'close') {
+      if (!targetId) targetId = this.targetId;
+      await this.connection.send('Target.closeTarget', { targetId });
+      const remaining = await this.connection.send('Target.getTargets');
+      const next = (remaining.targetInfos || []).find(item => item.type === 'page');
+      if (next) await this.attach(next.targetId);
+      else { const target = await this.connection.send('Target.createTarget', { url: 'about:blank' }); await this.attach(target.targetId); }
+    }
+    const result = await this.connection.send('Target.getTargets');
+    return (result.targetInfos || []).filter(item => item.type === 'page').map(item => ({
+      id: item.targetId, title: item.title, url: item.url, active: item.targetId === this.targetId
+    }));
+  }
+
+  async action(payload = {}) {
+    const type = String(payload.type || '');
+    if (type === 'search') return this.search(payload.query, payload.site, payload.browser);
+    if (type === 'navigate') return this.navigate(payload.url, payload.browser);
+    if (type === 'read') return this.readPage();
+    if (type === 'inspect_click') return this.inspectClick(payload);
+    if (type === 'click') return this.click(payload);
+    if (type === 'inspect_key') return this.inspectKey(payload.key);
+    if (type === 'type') return this.type(payload);
+    if (type === 'key') return this.pressKey(payload.key, payload.allowSubmit === true);
+    if (type === 'media') return this.media(payload.action);
+    if (type === 'youtube_play') return this.youtubePlay(payload.query);
+    if (type === 'tabs') return this.tabs(payload.action, payload.targetId);
+    throw new Error('Unsupported browser operation: ' + type);
+  }
+}
+
+function registerBrowser(options = {}) {
+  if (!ipcMain?.handle) throw new Error('Browser IPC is available only in the Electron main process.');
+  let controller = null;
+  ipcMain.handle('fluffy:browser:action', async (_event, payload) => {
+    if (!controller) {
+      const getPath = options.getUserDataPath || (() => process.cwd());
+      controller = new BrowserController({ userDataPath: getPath() });
+    }
+    return controller.action(payload);
+  });
+}
+
+module.exports = {
+  BrowserController, CdpConnection, validateWebUrl,
+  browserCandidates, normalizeKey, scoreYouTubeResult, registerBrowser
+};
