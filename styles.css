@@ -830,3 +830,32 @@ button:disabled{cursor:default;opacity:.55}
   .assistant-message.is-pending:after { animation: none !important; }
   .suggestion-card, .app-shell, .sidebar { transition: none !important; }
 }
+
+.clear-history-confirmation {
+  margin: 12px 0 6px;
+  padding: 15px;
+  border: 1px solid #eadcde;
+  border-radius: 10px;
+  background: #fffafb;
+}
+.clear-history-confirmation>strong {
+  display: block;
+  margin-bottom: 5px;
+  color: #34343a;
+  font-size: 13px;
+}
+.clear-history-confirmation .history-actions { margin-bottom: 0; }
+.clear-history-confirmation .secondary-button {
+  min-height: 36px;
+  padding: 8px 11px;
+  border: 1px solid #e5e5e7;
+  border-radius: 8px;
+  background: #fff;
+  color: #4f5057;
+  font-size: 11px;
+}
+.clear-history-confirmation .danger-button {
+  min-height: 36px;
+  padding: 8px 11px;
+  font-size: 11px;
+}
