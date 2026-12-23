@@ -1,8 +1,15 @@
 const { ipcMain } = require('electron');
 const { requestModel, providerDestination } = require('./model-client');
 
+const activeRequests = new Map();
+
 function registerPlanner({ readSettings, modelKey }) {
-  ipcMain.handle('fluffy:agent:plan', async (_event, payload) => {
+  ipcMain.on('fluffy:agent:cancel', (event, taskId) => {
+    const id = String(taskId || '').trim();
+    if (!id) return;
+    activeRequests.get(event.sender.id + ':' + id)?.abort();
+  });
+  ipcMain.handle('fluffy:agent:plan', async (event, payload) => {
     const settings = readSettings();
     const prompt = String(payload?.prompt || '').trim().slice(0, 16000);
     if (!prompt) throw new Error('Enter a request first.');
@@ -47,10 +54,18 @@ function registerPlanner({ readSettings, modelKey }) {
     const input = (workspaceContext ? 'User-authored Space context (apply as task preferences and project background):\n' + workspaceContext + '\n\n' : '') +
       'Request:\n' + prompt +
       (observations.length ? '\n\nCompleted steps and selected content:\n' + observations.join('\n\n') : '');
-    const output = await requestModel(settings, await modelKey(settings), instructions, [
-      ...history, { role: 'user', content: input }
-    ]);
-    return { output, provider: providerDestination(settings) };
+    const taskId = String(payload?.taskId || '').trim().slice(0, 96);
+    const requestKey = taskId ? event.sender.id + ':' + taskId : null;
+    const controller = new AbortController();
+    if (requestKey) activeRequests.set(requestKey, controller);
+    try {
+      const output = await requestModel(settings, await modelKey(settings), instructions, [
+        ...history, { role: 'user', content: input }
+      ], null, controller.signal);
+      return { output, provider: providerDestination(settings) };
+    } finally {
+      if (requestKey && activeRequests.get(requestKey) === controller) activeRequests.delete(requestKey);
+    }
   });
 }
 
