@@ -1,16 +1,26 @@
 const presets = {
   openai: { base: 'https://api.openai.com/v1', mode: 'responses', model: 'gpt-4.1-mini' },
   anthropic: { base: 'https://api.anthropic.com/v1', mode: 'messages', model: 'claude-sonnet-4-5' },
-  gemini: { base: 'https://generativelanguage.googleapis.com/v1beta', mode: 'generate-content', model: 'gemini-2.5-flash' },
+  gemini: { base: 'https://generativelanguage.googleapis.com/v1beta', mode: 'generate-content', model: 'gemini-3.8-flash' },
+  groq: { base: 'https://api.groq.com/openai/v1', mode: 'chat-completions', model: 'openai/gpt-oss-120b' },
   compatible: { base: 'https://openrouter.ai/api/v1', mode: 'chat-completions', model: '' },
   local: { base: 'http://127.0.0.1:11434/v1', mode: 'chat-completions', model: '' }
 };
 
-function providerConfig(settings) {
+const MAX_RETRIES = 2;
+const REQUEST_TIMEOUT_MS = 90000;
+const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+
+function providerConfig(settings = {}) {
   const provider = Object.hasOwn(presets, settings.provider) ? settings.provider : 'openai';
   const preset = presets[provider];
-  const base = ['anthropic', 'gemini'].includes(provider) ? preset.base : String(settings.apiBase || preset.base).replace(/\/+$/, '').replace(/\/(responses|chat\/completions)$/, '');
-  const mode = provider === 'anthropic' ? 'messages' : provider === 'gemini' ? 'generate-content' : settings.apiMode === 'chat-completions' || provider === 'local' || provider === 'compatible' ? 'chat-completions' : 'responses';
+  const base = ['anthropic', 'gemini'].includes(provider)
+    ? preset.base
+    : String(settings.apiBase || preset.base).replace(/\/+$/, '').replace(/\/(responses|chat\/completions)$/, '');
+  const mode = provider === 'anthropic' ? 'messages'
+    : provider === 'gemini' ? 'generate-content'
+      : ['groq', 'local', 'compatible'].includes(provider) || settings.apiMode === 'chat-completions'
+        ? 'chat-completions' : 'responses';
   return { provider, base, mode, model: String(settings.model || preset.model).trim() };
 }
 
@@ -18,7 +28,68 @@ function providerDestination(settings) {
   return new URL(providerConfig(settings).base).host;
 }
 
-async function requestModel(settings, key, instructions, messages, image = null) {
+function retryDelay(response, attempt) {
+  const value = response?.headers?.get?.('retry-after');
+  if (value) {
+    const seconds = Number(value);
+    const dateDelay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - Date.now();
+    if (Number.isFinite(dateDelay) && dateDelay > 0) return Math.min(15000, dateDelay);
+  }
+  return Math.min(8000, 1000 * (2 ** attempt));
+}
+
+function abortableDelay(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error('Request cancelled.'));
+    const timer = setTimeout(done, ms);
+    function done() {
+      signal?.removeEventListener('abort', aborted);
+      resolve();
+    }
+    function aborted() {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', aborted);
+      reject(new Error('Request cancelled.'));
+    }
+    signal?.addEventListener('abort', aborted, { once: true });
+  });
+}
+
+async function fetchWithRetry(endpoint, options, signal) {
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    if (signal?.aborted) throw new Error('Request cancelled.');
+    const controller = new AbortController();
+    const forwardAbort = () => controller.abort();
+    signal?.addEventListener('abort', forwardAbort, { once: true });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, REQUEST_TIMEOUT_MS);
+    try {
+      const response = await fetch(endpoint, { ...options, signal: controller.signal });
+      if (response.ok || !RETRYABLE_STATUS.has(response.status) || attempt === MAX_RETRIES) return response;
+      const delay = retryDelay(response, attempt);
+      try { await response.body?.cancel(); } catch {}
+      await abortableDelay(delay, signal);
+    } catch (error) {
+      if (signal?.aborted) throw new Error('Request cancelled.');
+      if (timedOut && attempt === MAX_RETRIES) {
+        throw new Error('The model provider timed out after 90 seconds. Retry the task or switch providers.');
+      }
+      if (!timedOut && attempt === MAX_RETRIES) {
+        throw new Error('Could not reach the model provider: ' + (error.message || 'network error'));
+      }
+      await abortableDelay(Math.min(8000, 1000 * (2 ** attempt)), signal);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', forwardAbort);
+    }
+  }
+  throw new Error('The model provider could not complete the request.');
+}
+
+async function requestModel(settings, key, instructions, messages, image = null, signal = null) {
   const { provider, base, mode, model } = providerConfig(settings);
   if (!model) throw new Error('Choose a model in Settings first.');
   if (provider !== 'local' && !key) throw new Error('Add an API key for the selected provider in Settings.');
@@ -41,7 +112,10 @@ async function requestModel(settings, key, instructions, messages, image = null)
     headers['x-api-key'] = key;
     headers['anthropic-version'] = '2023-06-01';
     const converted = turns.map(item => ({ role: item.role, content: item.content }));
-    if (match) { const last = converted.at(-1); last.content = [{ type: 'text', text: last.content }, { type: 'image', source: { type: 'base64', media_type: match[1], data: match[2] } }]; }
+    if (match) {
+      const last = converted.at(-1);
+      last.content = [{ type: 'text', text: last.content }, { type: 'image', source: { type: 'base64', media_type: match[1], data: match[2] } }];
+    }
     body = { model, max_tokens: 4096, system: instructions, messages: converted };
   } else if (provider === 'gemini') {
     endpoint = `${base}/models/${encodeURIComponent(model.replace(/^models\//, ''))}:generateContent`;
@@ -55,13 +129,18 @@ async function requestModel(settings, key, instructions, messages, image = null)
     const converted = turns.map(item => ({ ...item }));
     if (match) {
       const last = converted.at(-1);
-      last.content = mode === 'responses' ? [{ type: 'input_text', text: last.content }, { type: 'input_image', image_url: image }] : [{ type: 'text', text: last.content }, { type: 'image_url', image_url: { url: image } }];
+      last.content = mode === 'responses'
+        ? [{ type: 'input_text', text: last.content }, { type: 'input_image', image_url: image }]
+        : [{ type: 'text', text: last.content }, { type: 'image_url', image_url: { url: image } }];
     }
-    body = mode === 'responses' ? { model, instructions, input: converted } : { model, messages: [{ role: 'system', content: instructions }, ...converted] };
+    body = mode === 'responses'
+      ? { model, instructions, input: converted }
+      : { model, messages: [{ role: 'system', content: instructions }, ...converted] };
   }
-  const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body) });
+
+  const response = await fetchWithRetry(endpoint, { method: 'POST', headers, body: JSON.stringify(body) }, signal);
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error?.message || `Model request failed (${response.status}).`);
+  if (!response.ok) throw new Error(data.error?.message || data.message || `Model request failed (${response.status}).`);
   const output = data.output_text || data.choices?.[0]?.message?.content ||
     (data.content || []).filter(item => item.type === 'text').map(item => item.text).join('\n') ||
     (data.candidates?.[0]?.content?.parts || []).filter(item => !item.thought).map(item => item.text || '').join('\n') ||
@@ -70,4 +149,4 @@ async function requestModel(settings, key, instructions, messages, image = null)
   return output;
 }
 
-module.exports = { presets, providerConfig, providerDestination, requestModel };
+module.exports = { presets, providerConfig, providerDestination, requestModel, MAX_RETRIES, REQUEST_TIMEOUT_MS };
