@@ -15,13 +15,75 @@ function archiveCurrentConversation() {
     spaceName: typeof activeSpace === 'function' ? activeSpace().name : 'Personal',
     messages
   });
-  try { localStorage.setItem('fluffy-archives', JSON.stringify(archives.slice(0, 10))); return true; }
+  try { localStorage.setItem('fluffy-archives', JSON.stringify(archives.slice(0, 40))); return true; }
   catch { toast('Conversation history is full. Save important files before starting another conversation.'); return false; }
 }
 function loadConversation(messages) {
   $('#agent-thread').replaceChildren();
   localStorage.setItem(conversationStorageKey(), JSON.stringify(messages));
   restoreThread(); persistAgentThread();
+}
+
+function startNewConversation() {
+  if (activeAgentRun || activeScreenTask) {
+    toast('Finish or stop the current task first.');
+    return false;
+  }
+  if (!archiveCurrentConversation()) return false;
+  loadConversation([]);
+  const input = $('#agent-input');
+  if (input) {
+    input.value = '';
+    input.style.height = '';
+    input.focus();
+  }
+  const dialog = $('#history-dialog');
+  if (dialog?.open) dialog.close();
+  if (typeof setAgentMood === 'function') setAgentMood('idle', 'Ready');
+  toast('New chat started.');
+  return true;
+}
+
+function clearAllChatHistory() {
+  if (activeAgentRun || activeScreenTask) {
+    toast('Finish or stop the current task before clearing chat history.');
+    return false;
+  }
+  const confirmed = window.confirm(
+    'Clear all chats saved on this device? This removes current conversations and archived chats. Spaces, settings, and files will stay.'
+  );
+  if (!confirmed) return false;
+
+  try {
+    const conversationKeys = [];
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key === 'fluffy-conversation' || key?.startsWith('fluffy-conversation:')) {
+        conversationKeys.push(key);
+      }
+    }
+    conversationKeys.forEach(key => localStorage.removeItem(key));
+    localStorage.removeItem('fluffy-archives');
+    localStorage.setItem(conversationStorageKey(), '[]');
+
+    $('#agent-thread').replaceChildren();
+    $('#welcome-panel')?.classList.remove('hidden');
+    const list = $('#history-list');
+    if (list) {
+      list.replaceChildren();
+      const empty = document.createElement('p');
+      empty.className = 'sidebar-empty';
+      empty.textContent = 'No archived conversations yet.';
+      list.append(empty);
+    }
+    $('#history-dialog')?.close();
+    if (typeof setAgentMood === 'function') setAgentMood('idle', 'Ready');
+    toast('All chat history cleared.');
+    return true;
+  } catch (error) {
+    toast('Chat history could not be cleared: ' + (error.message || 'storage error'));
+    return false;
+  }
 }
 function initializeSessions() {
   const dialog = $('#history-dialog');
@@ -51,8 +113,6 @@ function initializeSessions() {
     dialog.showModal();
   };
   $('#history-close').onclick = () => dialog.close();
-  $('#new-conversation').onclick = () => {
-    if (!archiveCurrentConversation()) return;
-    loadConversation([]); dialog.close(); $('#agent-input').focus();
-  };
+  $('#new-conversation').onclick = () => startNewConversation();
+  $('#clear-all-chats').onclick = () => clearAllChatHistory();
 }
