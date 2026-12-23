@@ -267,15 +267,30 @@ async function sendTask(text) {
     role: node.dataset.role,
     content: messageText(node) + (node.fluffyArtifacts?.length ? '\nArtifacts: ' + JSON.stringify(node.fluffyArtifacts) : '')
   }));
+  const route = window.ScoldTaskRouting.routeTask(text, $('#task-method').value);
+  addMessage('user', text);
+  const answer = addMessage('assistant', 'Thinking…');
+  if (route === 'conversation') {
+    answer.textContent = window.ScoldTaskRouting.conversationReply(text);
+    setAgentMood('happy', 'Ready to help');
+    persistAgentThread();
+    return;
+  }
   recordActivity(text);
-  addMessage('user', text); const answer = addMessage('assistant', 'Thinking…');
   setAgentMood('thinking', 'Thinking…');
   try {
     const mode = $('#task-mode').value;
-    if ($('#task-method').value === 'screen') await analyzeScreenTask(text, $('#agent-thread'), answer, mode);
-    else await runAgentTask(text, history, answer, mode, await takeOfficeContext(isLocalOfficeCommand(text)));
+    if (route === 'screen') {
+      await analyzeScreenTask(text, $('#agent-thread'), answer, mode);
+    } else {
+      // The planner selects browser/file/Office/artifact tools. Ordinary chat
+      // and browser requests never need a desktop screenshot.
+      await runAgentTask(text, history, answer, mode, await takeOfficeContext(isLocalOfficeCommand(text)));
+    }
+  } catch (error) {
+    answer.textContent = error.message || 'The request could not be completed.';
+    setAgentMood('sad', 'Needs attention');
   }
-  catch (error) { answer.textContent = error.message || 'The request could not be completed.'; setAgentMood('sad', 'Needs attention'); }
   persistAgentThread();
 }
 async function refreshWindows() {
