@@ -86,6 +86,7 @@ function clearAllChatHistory() {
     if (input) { input.value = ''; input.style.height = ''; }
     const historyList = $('#history-list');
     if (historyList) {
+      historyList.hidden = false;
       historyList.replaceChildren();
       const empty = document.createElement('p');
       empty.className = 'sidebar-empty';
@@ -111,7 +112,11 @@ function initializeSessions() {
   const dialog = $('#history-dialog');
   $('#history-open').onclick = () => {
     if (chatWorkIsActive()) { toast('Finish or stop the current task first.'); return; }
-    const list = $('#history-list'); list.replaceChildren();
+    $('#history-actions').hidden = false;
+    $('#clear-history-confirmation').hidden = true;
+    const list = $('#history-list');
+    list.hidden = false;
+    list.replaceChildren();
     const archives = readArchives();
     if (!archives.length) { const empty = document.createElement('p'); empty.textContent = 'No archived conversations yet.'; list.append(empty); }
     archives.forEach(item => {
@@ -119,8 +124,7 @@ function initializeSessions() {
       button.textContent = item.title + ' · ' + (item.spaceName || 'Personal') + ' · ' + new Date(item.savedAt).toLocaleString();
       button.onclick = () => {
         if (!archiveCurrentConversation()) return;
-        const remaining = readArchives().filter(entry => entry.id !== item.id);
-        localStorage.setItem('fluffy-archives', JSON.stringify(remaining));
+        const previousSpaceId = activeSpaceId;
         if (typeof spaces !== 'undefined' && spaces.some(space => space.id === item.spaceId)) {
           activeSpaceId = item.spaceId;
           saveSpaces();
@@ -128,8 +132,15 @@ function initializeSessions() {
           activeSpaceId = 'personal';
           saveSpaces();
         }
-        if (!loadConversation(item.messages)) return;
+        if (!loadConversation(item.messages)) {
+          activeSpaceId = previousSpaceId;
+          saveSpaces();
+          return;
+        }
         if (typeof restoreComposerDraft === 'function') restoreComposerDraft(item.draft || '');
+        const remaining = readArchives().filter(entry => entry.id !== item.id);
+        try { localStorage.setItem('fluffy-archives', JSON.stringify(remaining)); }
+        catch { toast('Chat restored, but its archive entry could not be removed.'); }
         dialog.close();
       };
       list.append(button);
