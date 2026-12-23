@@ -152,7 +152,7 @@ function restoreAgentTaskCheckpoint() {
 function setMoodForTool(tool) {
   if (/browser_search|browser_navigate|browser_click|browser_tabs|browser_youtube_play|browser_start/.test(tool))
     setAgentMood('researching', 'Researching');
-  else if (/read|pick_file|pick_folder|clipboard/.test(tool))
+  else if (/read|pick_file|pick_folder/.test(tool))
     setAgentMood('reading', 'Reading selected content');
   else if (/write|edit|save|create_artifact|append_slide/.test(tool))
     setAgentMood('writing', 'Creating your work');
