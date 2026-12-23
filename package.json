@@ -6,9 +6,9 @@
   "author": "Fluffy Scold contributors",
   "license": "MIT",
   "scripts": {
-    "prestart": "node build-voice.js",
+    "prestart": "node build-native.js",
     "start": "electron .",
-    "predist:win": "node build-voice.js",
+    "predist:win": "node build-native.js",
     "dist:win": "electron-builder --win nsis"
   },
   "dependencies": {
@@ -29,6 +29,10 @@
       {
         "from": "native/FluffyVoice.exe",
         "to": "FluffyVoice.exe"
+      },
+      {
+        "from": "native/FluffyDesktop.exe",
+        "to": "FluffyDesktop.exe"
       },
       {
         "from": "assets/fluffy-tray.png",

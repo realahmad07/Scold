@@ -1,0 +1,334 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+
+public sealed class DesktopJob
+{
+    public string windowHandle { get; set; }
+    public int width { get; set; }
+    public int height { get; set; }
+    public DesktopAction[] actions { get; set; }
+}
+
+public sealed class DesktopAction
+{
+    public string type { get; set; }
+    public int? x { get; set; }
+    public int? y { get; set; }
+    public int? toX { get; set; }
+    public int? toY { get; set; }
+    public string text { get; set; }
+    public string key { get; set; }
+    public string direction { get; set; }
+    public int amount { get; set; }
+}
+
+internal static class FluffyDesktop
+{
+    [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] private struct MouseInput
+    {
+        public int dx, dy;
+        public uint mouseData, flags, time;
+        public UIntPtr extra;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct KeyInput
+    {
+        public ushort vk, scan;
+        public uint flags, time;
+        public UIntPtr extra;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct HardwareInput { public uint message; public ushort low, high; }
+    [StructLayout(LayoutKind.Explicit)] private struct InputData
+    {
+        [FieldOffset(0)] public MouseInput mouse;
+        [FieldOffset(0)] public KeyInput key;
+        [FieldOffset(0)] public HardwareInput hardware;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct Input { public uint type; public InputData data; }
+
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+    [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, Input[] inputs, int size);
+    [DllImport("user32.dll")] private static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out Rect rect, int size);
+
+    private static IntPtr target;
+    private static int width, height;
+    private static readonly Dictionary<string, ushort> Keys = new Dictionary<string, ushort> {
+        { "ENTER", 13 }, { "TAB", 9 }, { "ESC", 27 }, { "BACKSPACE", 8 }, { "HOME", 36 }, { "END", 35 },
+        { "PAGEUP", 33 }, { "PAGEDOWN", 34 }, { "ARROWLEFT", 37 }, { "ARROWUP", 38 }, { "ARROWRIGHT", 39 }, { "ARROWDOWN", 40 },
+        { "A", 65 }, { "B", 66 }, { "C", 67 }, { "F", 70 }, { "H", 72 }, { "I", 73 }, { "S", 83 }, { "U", 85 },
+        { "V", 86 }, { "Y", 89 }, { "Z", 90 }
+    };
+
+    private static bool BelongsToTarget(IntPtr window)
+    {
+        if (window == IntPtr.Zero) return false;
+        IntPtr root = GetAncestor(window, 2);
+        if (root == IntPtr.Zero) root = window;
+        for (int i = 0; i < 12 && root != IntPtr.Zero; i++)
+        {
+            if (root == target) return true;
+            root = GetWindow(root, 4);
+        }
+        return false;
+    }
+    private static void Focus()
+    {
+        if (!IsWindow(target) || !IsWindowVisible(target) || IsIconic(target))
+            throw new InvalidOperationException("Restore and select the target window before trying again.");
+        if (!BelongsToTarget(GetForegroundWindow()))
+        {
+            SetForegroundWindow(target);
+            Thread.Sleep(300);
+        }
+        if (!BelongsToTarget(GetForegroundWindow()))
+            throw new InvalidOperationException("Click the selected app to bring it forward, then try again.");
+    }
+    private static Rect Bounds()
+    {
+        Rect rect;
+        try
+        {
+            if (DwmGetWindowAttribute(target, 9, out rect, Marshal.SizeOf(typeof(Rect))) == 0 &&
+                rect.Right > rect.Left && rect.Bottom > rect.Top) return rect;
+        }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
+        if (!GetWindowRect(target, out rect) || rect.Right <= rect.Left || rect.Bottom <= rect.Top)
+            throw new InvalidOperationException("The selected window has no usable bounds.");
+        return rect;
+    }
+    private static Point Position(int? x, int? y)
+    {
+        if (!x.HasValue || !y.HasValue || x.Value < 0 || y.Value < 0 || x.Value >= width || y.Value >= height)
+            throw new InvalidOperationException("A pointer position is outside the window preview.");
+        Rect rect = Bounds();
+        Point p = new Point {
+            X = rect.Left + (int)Math.Floor((double)x.Value / width * (rect.Right - rect.Left)),
+            Y = rect.Top + (int)Math.Floor((double)y.Value / height * (rect.Bottom - rect.Top))
+        };
+        return p;
+    }
+    private static void Move(Point point)
+    {
+        if (!BelongsToTarget(WindowFromPoint(point)))
+            throw new InvalidOperationException("Another window covers that position. Move it aside and retry.");
+        if (!SetCursorPos(point.X, point.Y)) throw new InvalidOperationException("Windows could not move the pointer.");
+    }
+    private static Input KeyEvent(ushort vk, ushort scan, uint flags)
+    {
+        Input item = new Input();
+        item.type = 1;
+        item.data.key.vk = vk;
+        item.data.key.scan = scan;
+        item.data.key.flags = flags;
+        return item;
+    }
+    private static Input MouseEvent(uint flags, uint data)
+    {
+        Input item = new Input();
+        item.type = 0;
+        item.data.mouse.flags = flags;
+        item.data.mouse.mouseData = data;
+        return item;
+    }
+    private static void Send(Input[] inputs)
+    {
+        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) != (uint)inputs.Length)
+            throw new InvalidOperationException("Windows did not accept the input for this app.");
+    }
+    private static void Mouse(uint flags, uint data) { Send(new Input[] { MouseEvent(flags, data) }); }
+    private static void PressKey(string name)
+    {
+        string[] parts = (name ?? "").ToUpperInvariant().Split('+');
+        ushort vk;
+        if (parts.Length < 1 || parts.Length > 3 || !Keys.TryGetValue(parts[parts.Length - 1], out vk))
+            throw new InvalidOperationException("Unsupported key.");
+        List<ushort> modifiers = new List<ushort>();
+        for (int i = 0; i < parts.Length - 1; i++)
+        {
+            if (parts[i] == "CTRL") modifiers.Add(17);
+            else if (parts[i] == "SHIFT") modifiers.Add(16);
+            else throw new InvalidOperationException("Unsupported key modifier.");
+        }
+        List<Input> inputs = new List<Input>();
+        foreach (ushort mod in modifiers) inputs.Add(KeyEvent(mod, 0, 0));
+        uint flags = vk >= 33 && vk <= 40 ? 1u : 0u;
+        inputs.Add(KeyEvent(vk, 0, flags)); inputs.Add(KeyEvent(vk, 0, flags | 2u));
+        for (int i = modifiers.Count - 1; i >= 0; i--) inputs.Add(KeyEvent(modifiers[i], 0, 2));
+        Send(inputs.ToArray());
+    }
+    private static void TypeText(string text)
+    {
+        if (String.IsNullOrEmpty(text) || text.Length > 8000) throw new InvalidOperationException("Unsupported text length.");
+        List<Input> inputs = new List<Input>();
+        for (int i = 0; i < text.Length; i++)
+        {
+            char ch = text[i];
+            if (ch == '\r' && i + 1 < text.Length && text[i + 1] == '\n') continue;
+            if (ch == '\r' || ch == '\n' || ch == '\t')
+            {
+                ushort vk = (ushort)(ch == '\t' ? 9 : 13);
+                inputs.Add(KeyEvent(vk, 0, 0)); inputs.Add(KeyEvent(vk, 0, 2));
+            }
+            else
+            {
+                inputs.Add(KeyEvent(0, ch, 4)); inputs.Add(KeyEvent(0, ch, 6));
+            }
+            if (inputs.Count >= 1000 || i == text.Length - 1)
+            {
+                Focus(); Send(inputs.ToArray()); inputs.Clear();
+                Thread.Sleep(10);
+            }
+        }
+        if (inputs.Count > 0) { Focus(); Send(inputs.ToArray()); }
+    }
+    private static void Run(DesktopAction action)
+    {
+        Focus();
+        if (action.type == "click" || action.type == "double_click" || action.type == "right_click")
+        {
+            Move(Position(action.x, action.y)); Thread.Sleep(70);
+            uint down = action.type == "right_click" ? 8u : 2u;
+            uint up = action.type == "right_click" ? 16u : 4u;
+            int count = action.type == "double_click" ? 2 : 1;
+            for (int i = 0; i < count; i++)
+            {
+                Mouse(down, 0); Thread.Sleep(45); Mouse(up, 0);
+                if (i + 1 < count) Thread.Sleep(70);
+            }
+        }
+        else if (action.type == "drag")
+        {
+            Point start = Position(action.x, action.y), end = Position(action.toX, action.toY);
+            Move(start); Thread.Sleep(70); Mouse(2, 0);
+            try
+            {
+                for (int i = 1; i <= 12; i++)
+                {
+                    Move(new Point { X = start.X + (end.X - start.X) * i / 12, Y = start.Y + (end.Y - start.Y) * i / 12 });
+                    Thread.Sleep(16);
+                }
+            }
+            finally { Mouse(4, 0); }
+        }
+        else if (action.type == "type") TypeText(action.text);
+        else if (action.type == "key") PressKey(action.key);
+        else if (action.type == "scroll")
+        {
+            if (action.amount < 1 || action.amount > 4) throw new InvalidOperationException("Unsupported scroll amount.");
+            Move(Position(action.x ?? width / 2, action.y ?? height / 2));
+            bool horizontal = action.direction == "left" || action.direction == "right";
+            if (!horizontal && action.direction != "up" && action.direction != "down") throw new InvalidOperationException("Unsupported scroll direction.");
+            int delta = 120 * action.amount * ((action.direction == "down" || action.direction == "left") ? -1 : 1);
+            Mouse(horizontal ? 0x1000u : 0x0800u, unchecked((uint)delta));
+        }
+        else throw new InvalidOperationException("Unsupported action.");
+        Thread.Sleep(180);
+    }
+    private static bool HasDetail(Bitmap image)
+    {
+        Color first = image.GetPixel(0, 0);
+        for (int y = 0; y < 24; y++)
+            for (int x = 0; x < 32; x++)
+            {
+                Color pixel = image.GetPixel(x * (image.Width - 1) / 31, y * (image.Height - 1) / 23);
+                if (Math.Abs(pixel.R - first.R) + Math.Abs(pixel.G - first.G) + Math.Abs(pixel.B - first.B) > 12) return true;
+            }
+        return false;
+    }
+    private static void CaptureWindow(string value)
+    {
+        long handle;
+        if (!Int64.TryParse(value, out handle) || handle <= 0) throw new InvalidOperationException("Invalid window.");
+        target = new IntPtr(handle);
+        if (!IsWindow(target) || !IsWindowVisible(target) || IsIconic(target))
+            throw new InvalidOperationException("Restore the selected window before capturing it.");
+        Rect outer;
+        if (!GetWindowRect(target, out outer)) throw new InvalidOperationException("The window has no bounds.");
+        int w = outer.Right - outer.Left, h = outer.Bottom - outer.Top;
+        if (w < 2 || h < 2 || w > 8192 || h > 8192 || (long)w * h > 32000000)
+            throw new InvalidOperationException("The window size is unsupported.");
+        using (Bitmap original = new Bitmap(w, h, PixelFormat.Format24bppRgb))
+        {
+            bool rendered = false;
+            foreach (uint flags in new uint[] { 2, 0 })
+            {
+                using (Graphics graphics = Graphics.FromImage(original))
+                {
+                    graphics.Clear(Color.Black);
+                    IntPtr dc = graphics.GetHdc();
+                    try { rendered = PrintWindow(target, dc, flags); }
+                    finally { graphics.ReleaseHdc(dc); }
+                }
+                if (rendered && HasDetail(original)) break;
+                rendered = false;
+            }
+            if (!rendered) throw new InvalidOperationException("The selected app did not provide a window image.");
+            Rect frame = Bounds();
+            int left = Math.Max(0, frame.Left - outer.Left), top = Math.Max(0, frame.Top - outer.Top);
+            int right = Math.Min(w, frame.Right - outer.Left), bottom = Math.Min(h, frame.Bottom - outer.Top);
+            Rectangle crop = right > left && bottom > top ? Rectangle.FromLTRB(left, top, right, bottom) : new Rectangle(0, 0, w, h);
+            using (Bitmap cropped = original.Clone(crop, PixelFormat.Format24bppRgb))
+            {
+                double scale = Math.Min(1, Math.Min(1280.0 / cropped.Width, 800.0 / cropped.Height));
+                int outWidth = Math.Max(1, (int)Math.Round(cropped.Width * scale));
+                int outHeight = Math.Max(1, (int)Math.Round(cropped.Height * scale));
+                using (Bitmap output = new Bitmap(outWidth, outHeight, PixelFormat.Format24bppRgb))
+                {
+                    using (Graphics graphics = Graphics.FromImage(output))
+                    {
+                        graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                        graphics.DrawImage(cropped, 0, 0, outWidth, outHeight);
+                    }
+                    output.Save(Console.OpenStandardOutput(), ImageFormat.Png);
+                }
+            }
+        }
+    }
+    private static int Main(string[] args)
+    {
+        Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
+        try
+        {
+            try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
+            if (args.Length == 2 && args[0] == "--capture") { CaptureWindow(args[1]); return 0; }
+            Console.SetIn(new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)));
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
+            JavaScriptSerializer serializer = new JavaScriptSerializer();
+            serializer.MaxJsonLength = 2000000;
+            DesktopJob job = serializer.Deserialize<DesktopJob>(Console.In.ReadToEnd());
+            long handle;
+            if (job == null || !Int64.TryParse(job.windowHandle, out handle) || handle <= 0 ||
+                job.width < 1 || job.height < 1 || job.actions == null || job.actions.Length < 1 || job.actions.Length > 10)
+                throw new InvalidOperationException("Invalid window action request.");
+            target = new IntPtr(handle); width = job.width; height = job.height;
+            foreach (DesktopAction action in job.actions) Run(action);
+            Console.WriteLine("ok");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error.Message);
+            return 1;
+        }
+    }
+}
