@@ -1,0 +1,70 @@
+name: Build and publish Windows installer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scold-windows-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-release:
+    name: Build Windows installer
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run test suite
+        run: npm test
+
+      - name: Build Windows installer
+        run: npm run dist:win
+
+      - name: Prepare stable installer filename and release tag
+        id: release
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem -Path "dist" -Filter "*.exe" |
+            Where-Object { $_.Name -notmatch "uninstaller" } |
+            Select-Object -First 1
+          if (-not $installer) {
+            throw "electron-builder did not produce a Windows installer in dist/."
+          }
+
+          Copy-Item -LiteralPath $installer.FullName -Destination "dist/Scold-Setup.exe" -Force
+          $version = node -p "require('./package.json').version"
+          $tag = "v$version-build.$env:GITHUB_RUN_NUMBER"
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: Scold ${{ steps.release.outputs.version }} (build ${{ github.run_number }})
+          body: |
+            Automated Windows installer for the latest `main` build.
+
+            - Run `Scold-Setup.exe` on Windows 10/11 (64-bit).
+            - The installer includes the native Windows helpers.
+            - Tests run before packaging.
+          files: dist/Scold-Setup.exe
+          draft: false
+          prerelease: false
+          make_latest: true
+          fail_on_unmatched_files: true
