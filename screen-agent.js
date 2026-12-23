@@ -32,6 +32,60 @@ function describeScreenAction(action) {
   return DesktopActions.describe(action);
 }
 
+function addScreenSteeringControls(answer, task) {
+  const form = document.createElement('form');
+  form.className = 'screen-steering-controls';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.maxLength = 600;
+  input.placeholder = 'Redirect Fluffy while it works…';
+  input.setAttribute('aria-label', 'Give Fluffy another direction');
+  const button = document.createElement('button');
+  button.type = 'submit';
+  button.textContent = 'Send direction';
+  form.append(input, button);
+  form.onsubmit = event => {
+    event.preventDefault();
+    const direction = input.value.trim();
+    if (!direction) return;
+    task.pendingDirections.push(direction);
+    task.pendingDirections = task.pendingDirections.slice(-8);
+    const note = document.createElement('p');
+    note.className = 'screen-direction-note';
+    note.textContent = 'Direction queued: ' + direction;
+    form.before(note);
+    input.value = '';
+    input.focus();
+  };
+  answer.append(form);
+}
+
+function pauseForManualControl(task) {
+  if (!task || activeScreenTask !== task) return;
+  task.paused = true;
+  task.busy = false;
+  if (task.captureId) window.fluffy.discardDesktopPreview(task.captureId);
+  task.captureId = null;
+  const answer = task.answer;
+  answer.replaceChildren();
+  const note = document.createElement('p');
+  note.textContent = 'Fluffy has paused at a safe checkpoint. You have control of the computer now. Make your changes, then return to this chat and resume.';
+  const resume = document.createElement('button');
+  resume.type = 'button';
+  resume.className = 'primary-button';
+  resume.textContent = 'Return control to Fluffy';
+  resume.onclick = async () => {
+    resume.disabled = true;
+    task.paused = false;
+    task.progress.push('The user took manual control. Reinspect the current display before continuing.');
+    await previewScreenRound(task);
+  };
+  answer.append(note, resume);
+  setAgentMood('paused', 'You have control');
+  persistAgentThread();
+  window.fluffy.hideAgent();
+}
+
 function showScreenGuide(answer, capture, actions) {
   const clicks = actions.map((action, index) => ({ action, index })).filter(item => ['click', 'double_click', 'right_click', 'drag'].includes(item.action.type) && Number.isFinite(item.action.x) && Number.isFinite(item.action.y));
   if (!clicks.length || !capture.width || !capture.height) return;
@@ -100,6 +154,7 @@ async function analyzeScreenTask(text, body, answer, mode) {
 }
 
 async function previewScreenRound(task) {
+  if (task.paused) return;
   if (task.stopped) return finishScreenTask(task, 'Task stopped.');
   if (task.progress.length >= 32) return finishScreenTask(task, 'This session reached its 32-step safety checkpoint. Review the current desktop and continue with a new instruction.', 'sad');
   try {
@@ -140,8 +195,14 @@ async function previewScreenRound(task) {
     const stop = document.createElement('button');
     stop.className = 'secondary-button';
     stop.textContent = 'Stop task';
-    controls.append(share, stop);
+    const takeover = document.createElement('button');
+    takeover.className = 'secondary-button';
+    takeover.type = 'button';
+    takeover.textContent = 'Take control';
+    takeover.onclick = () => pauseForManualControl(task);
+    controls.append(share, stop, takeover);
     answer.append(notice, image, controls);
+    addScreenSteeringControls(answer, task);
     stop.onclick = () => {
       task.stopped = true;
       finishScreenTask(task, 'Task stopped. The current preview was discarded.');
@@ -215,7 +276,19 @@ async function previewScreenRound(task) {
           persistAgentThread();
           return;
         }
+        const takeoverAfterPlan = document.createElement('button');
+        takeoverAfterPlan.type = 'button';
+        takeoverAfterPlan.className = 'secondary-button';
+        takeoverAfterPlan.textContent = 'Take control';
+        takeoverAfterPlan.onclick = () => pauseForManualControl(task);
+        answer.append(takeoverAfterPlan);
+        addScreenSteeringControls(answer, task);
         const run = async () => {
+          if (task.paused) return;
+          if (task.pendingDirections.length) {
+            task.progress.push('User redirected the task: ' + task.pendingDirections.splice(0, 8).join(' | '));
+            return previewScreenRound(task);
+          }
           if (task.stopped) return finishScreenTask(task, 'Task stopped.');
           task.busy = true;
           answer.textContent = 'Running the proposed steps…';
