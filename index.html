@@ -28,11 +28,15 @@
         <div><select id="screen-window-select"><option value="">Choose a window…</option></select><button type="button" id="refresh-screen">Refresh</button></div>
         <small>Review each window preview before sharing it with your model.</small>
       </div>
+      <div id="office-context" class="screen-panel office-context" hidden>
+        <span id="office-context-label"></span><button type="button" id="office-context-remove">Remove</button>
+      </div>
       <label class="sr-only" for="agent-input">Give Fluffy a task</label>
       <textarea id="agent-input" rows="3" placeholder="Ask Fluffy to do something…"></textarea>
       <div class="composer-actions">
         <button type="button" id="mic" title="Voice typing" aria-label="Voice typing">🎙</button>
         <button type="button" id="read-reply">Read</button>
+        <button type="button" id="office-open" title="Choose an open Office file">Office</button>
         <button class="primary" type="submit">Send ↑</button>
       </div>
     </form>
@@ -61,6 +65,7 @@
   <div class="toast" id="toast" role="status"></div>
   <script src="agent-voice.js"></script>
   <script src="artifact-ui.js"></script>
+  <script src="office-ui.js"></script>
   <script src="agent-tools.js"></script>
   <script src="desktop-actions.js"></script>
   <script src="screen-agent.js"></script>

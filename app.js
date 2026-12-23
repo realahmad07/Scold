@@ -47,7 +47,7 @@ async function sendTask(text) {
   try {
     const mode = $('#task-mode').value;
     if ($('#task-method').value === 'screen') await analyzeScreenTask(text, $('#agent-thread'), answer, mode);
-    else await runAgentTask(text, history, answer, mode);
+    else await runAgentTask(text, history, answer, mode, await takeOfficeContext(isLocalOfficeCommand(text)));
   }
   catch (error) { answer.textContent = error.message || 'The request could not be completed.'; setAgentMood('sad', 'Needs attention'); }
   persistAgentThread();
@@ -109,3 +109,4 @@ window.fluffy.onVoiceShortcut(() => { $('#agent-input').focus(); toggleLocalDict
 restoreThread();
 loadVoicePreferences();
 initializeSessions();
+initializeOfficePicker();

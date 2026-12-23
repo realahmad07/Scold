@@ -1,7 +1,7 @@
 let activeAgentRun = null;
 function parseAgentPlan(raw) {
   const plan = JSON.parse(String(raw || '').trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
-  const allowed = ['create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'open_app', 'open_url'];
+  const allowed = ['create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document', 'edit_office_document', 'save_office_document', 'open_app', 'open_url'];
   if (!Array.isArray(plan.steps) || plan.steps.length > 5 || plan.steps.some(step => !allowed.includes(step.tool) || !step.args || typeof step.args !== 'object')) {
     throw new Error('The model returned an unusable plan. Try again.');
   }
@@ -16,6 +16,8 @@ function describeAgentStep(step) {
     write_folder_file: 'Write ' + (a.name || 'text file'),
     create_folder_artifact: 'Create file ' + (a.name || 'artifact'),
     read_clipboard: 'Read clipboard text', write_clipboard: 'Copy text to clipboard',
+    pick_office_document: 'Choose an open Office file', read_office_document: 'Read the selected Office file',
+    edit_office_document: 'Edit the selected Office file', save_office_document: 'Save the selected Office file',
     open_url: 'Open ' + (a.url || 'web page')
   })[step.tool];
 }
@@ -79,13 +81,21 @@ async function runClipboardWrite(stage, text, mode, run) {
     return 'Copied ' + result.characters + ' characters to the clipboard.';
   } finally { panel.remove(); }
 }
-async function runAgentTask(text, history, answer, mode) {
+async function runAgentTask(text, history, answer, mode, officeContext = null) {
   if (activeAgentRun) { answer.textContent = 'A task is already running. Stop it before starting another.'; return; }
   const run = { stopped: false, resolveChoice: null }; activeAgentRun = run;
-  const observations = [];
+  const observations = officeContext ? ['Selected Office file (' + officeContext.kind + '): ' + officeContext.name + '\n' + officeContext.text] : [];
   const stop = document.createElement('button'); stop.type = 'button'; stop.textContent = 'Stop task'; stop.onclick = stopAgentRun; stop.dataset.private = 'true';
   answer.replaceChildren();
   try {
+    if (isLocalOfficeCommand(text)) {
+      const step = parseOfficeCommand(text, officeContext);
+      const stage = document.createElement('div'); stage.textContent = describeAgentStep(step); answer.append(stage, stop);
+      if (mode === 'plan') { stage.textContent += ' · Plan only. Nothing was changed.'; return; }
+      const result = await runOfficeChange(stage, step, run);
+      stage.textContent = result || 'Office action stopped.';
+      return;
+    }
     for (let round = 0; round < 5 && !run.stopped; round++) {
       setAgentMood('planning', 'Planning your task');
       const stage = document.createElement('div'); stage.textContent = 'Planning…'; answer.append(stage);
@@ -117,6 +127,18 @@ async function runAgentTask(text, history, answer, mode) {
           result = content;
         } else if (step.tool === 'write_clipboard') {
           result = await runClipboardWrite(stage, step.args.text, mode, run);
+          if (!result) break;
+        } else if (step.tool === 'pick_office_document') {
+          const file = await chooseOfficeFile(stage, response.provider, run);
+          if (!file) { run.stopped = true; break; }
+          result = 'Selected Office file (' + file.kind + '): ' + file.name + '\n' + file.text;
+        } else if (step.tool === 'read_office_document') {
+          const file = await window.fluffy.readSelectedOffice();
+          const content = 'Selected Office file (' + file.kind + '): ' + file.name + '\n' + file.text;
+          if (!await reviewObservation(answer, content, response.provider, run)) { run.stopped = true; break; }
+          result = content;
+        } else if (step.tool === 'edit_office_document' || step.tool === 'save_office_document') {
+          result = await runOfficeChange(stage, step, run);
           if (!result) break;
         } else if (step.tool === 'pick_file') {
           const file = await window.fluffy.pickFile(); if (!file) { run.stopped = true; break; }

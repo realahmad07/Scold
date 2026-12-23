@@ -17,4 +17,8 @@ select,.artifact-card input,.artifact-card textarea{border:1px solid var(--line)
 .assistant-message p{margin:3px 0 7px}.assistant-message{width:fit-content;min-width:0}
 #history-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
 .history-item{text-align:left;overflow-wrap:anywhere}
+.office-context{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px}
+.office-context span{overflow-wrap:anywhere}
+.office-picker select{width:100%;margin:5px 0}
+.office-picker button{margin:3px}
 
