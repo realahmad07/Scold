@@ -22,8 +22,17 @@ const dataPath = name => path.join(app.getPath('userData'), name);
 const secretPath = provider => dataPath('provider-' + provider + '.bin');
 
 function readSettings() {
-  try { return JSON.parse(fs.readFileSync(dataPath('settings.json'), 'utf8')); }
-  catch { return { provider: 'openai', apiMode: 'responses', apiBase: presets.openai.base, model: presets.openai.model, personality: 'adaptive', speakReplies: false }; }
+  try {
+    const settings = JSON.parse(fs.readFileSync(dataPath('settings.json'), 'utf8'));
+    // Gemini 2.5 Flash/Pro reached retirement; move the old bundled default forward.
+    if (settings.provider === 'gemini' && ['gemini-2.5-flash', 'gemini-2.5-pro'].includes(settings.model)) {
+      settings.model = presets.gemini.model;
+      try { writeSettings(settings); } catch {}
+    }
+    return settings;
+  } catch {
+    return { provider: 'openai', apiMode: 'responses', apiBase: presets.openai.base, model: presets.openai.model, personality: 'adaptive', speakReplies: false };
+  }
 }
 function writeSettings(settings) {
   fs.mkdirSync(app.getPath('userData'), { recursive: true });
