@@ -265,35 +265,56 @@ async function sendTask(text) {
   if (activeAgentRun || activeScreenTask) { toast('Finish or stop the current task first.'); return; }
   const history = $$('#agent-thread > [data-role]').slice(-12).map(node => ({
     role: node.dataset.role,
-    content: messageText(node) + (node.fluffyArtifacts?.length ? '\nArtifacts: ' + JSON.stringify(node.fluffyArtifacts) : '')
+    content: messageText(node) + (node.fluffyArtifacts?.length ? '\\nArtifacts: ' + JSON.stringify(node.fluffyArtifacts) : '')
   }));
-  const route = window.ScoldTaskRouting.routeTask(text, $('#task-method').value);
+  recordActivity(text);
   addMessage('user', text);
   const answer = addMessage('assistant', 'Thinking…');
-  if (route === 'conversation') {
-    answer.textContent = window.ScoldTaskRouting.conversationReply(text);
-    setAgentMood('happy', 'Ready to help');
-    persistAgentThread();
-    return;
-  }
-  recordActivity(text);
-  setAgentMood('thinking', 'Thinking…');
+  setAgentMood('thinking', 'Understanding your request');
+
   try {
     const mode = $('#task-mode').value;
-    if (route === 'screen') {
-      await analyzeScreenTask(text, $('#agent-thread'), answer, mode);
-    } else {
-      // The planner selects browser/file/Office/artifact tools. Ordinary chat
-      // and browser requests never need a desktop screenshot.
-      await runAgentTask(text, history, answer, mode, await takeOfficeContext(isLocalOfficeCommand(text)));
-    }
+    await runAgentTask(text, history, answer, mode, await takeOfficeContext(isLocalOfficeCommand(text)));
   } catch (error) {
     answer.textContent = error.message || 'The request could not be completed.';
     setAgentMood('sad', 'Needs attention');
   }
   persistAgentThread();
 }
-async function refreshWindows() {
+
+async function startDesktopRoute(text, answer, mode, decisionSummary = '') {
+  const method = $('#task-method');
+  const panel = $('#screen-panel');
+  const select = $('#screen-window-select');
+  method.value = 'screen';
+  panel.hidden = false;
+
+  if (!select.value) await refreshWindows();
+  if (!select.value) {
+    answer.replaceChildren();
+    const note = document.createElement('p');
+    note.textContent = (decisionSummary ? decisionSummary + ' ' : '') +
+      'Choose the display or app window Scold should control. This selection lets it inspect the right part of Windows before taking action.';
+    const refresh = document.createElement('button');
+    refresh.type = 'button';
+    refresh.className = 'secondary-button';
+    refresh.textContent = 'Refresh desktop targets';
+    refresh.onclick = async () => { refresh.disabled = true; await refreshWindows(); refresh.disabled = false; };
+    const start = document.createElement('button');
+    start.type = 'button';
+    start.className = 'primary-button';
+    start.textContent = 'Start desktop task';
+    start.onclick = async () => {
+      if (!select.value) { toast('Choose a display or app window first.'); select.focus(); return; }
+      start.disabled = true;
+      await analyzeScreenTask(text, $('#agent-thread'), answer, mode);
+    };
+    answer.append(note, refresh, start);
+    select.focus();
+    return;
+  }
+  await analyzeScreenTask(text, $('#agent-thread'), answer, mode);
+}async function refreshWindows() {
   const select = $('#screen-window-select'), previous = select.value;
   try {
     const targets = await window.fluffy.listDesktopTargets();
