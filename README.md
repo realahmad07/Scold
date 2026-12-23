@@ -24,7 +24,7 @@ The interaction draws inspiration from [Freefall](https://github.com/walidboulan
 - Connect to an open Word, Excel, or PowerPoint file. Preview text, approve edits in the conversation, and save the file when ready.
 - Copy text to the Windows clipboard or use clipboard text as the starting point for a task.
 - Choose Ask first, Act and report, or Plan only. The configured model makes a fresh decision for every request: answer in chat, use connected tools, or operate the Windows desktop. The selected work method guides the decision but does not restrict it. Screen previews are requested only when desktop state is relevant, and each preview requires approval before sharing. Scold can be steered at checkpoints, paused for manual takeover, and resumed. Potentially sensitive actions are handed back for human handling.
-- Start a new conversation from the chat header or sidebar, restore archived chats from History, and clear all local chat history without removing Spaces or settings.
+- Start a new conversation from the chat header or sidebar, restore archived chats and unsent drafts from History, and clear conversations, drafts, recent activity, and saved task checkpoints without removing Spaces, model settings, API keys, or files.
 - Run scheduled cloud tasks, use Gmail and Calendar connectors, and delegate parallel read-only workers. Control cloud tasks from Google Sheets on a phone.
 
 ## Quick start
