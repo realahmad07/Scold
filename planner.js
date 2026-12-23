@@ -41,6 +41,7 @@ function registerPlanner({ readSettings, modelKey }) {
       'read_clipboard takes empty args and reads text when the user asks to use clipboard content. Put it last and continue in the next round. write_clipboard takes {"text":"..."} and copies the specified text.',
       'Use at most five steps per plan. Use continue=true only when actual tool results or selected content must be interpreted before the next steps. Do not repeat completed actions.',
       'Use only observed results for claims about completed actions. If no tool is needed, return an empty steps array and answer in reply.',
+      'If the user asks for work supported by an available tool, include the appropriate tool step. Do not answer an actionable request with only a greeting or an empty steps array. For purely conversational messages, answer in reply without steps.',
       'Use the requested personality: ' + (settings.personality || 'adaptive') + '.'
     ].join('\n');
 
@@ -61,7 +62,7 @@ function registerPlanner({ readSettings, modelKey }) {
     try {
       const output = await requestModel(settings, await modelKey(settings), instructions, [
         ...history, { role: 'user', content: input }
-      ], null, controller.signal);
+      ], null, controller.signal, { responseFormat: 'json' });
       return { output, provider: providerDestination(settings) };
     } finally {
       if (requestKey && activeRequests.get(requestKey) === controller) activeRequests.delete(requestKey);

@@ -181,7 +181,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       '\nTask: ' + prompt.slice(0, 8000) + '\nPrevious progress: ' + JSON.stringify(progress) +
       (directions.length ? '\nNew user directions (highest-priority task updates): ' + JSON.stringify(directions) : '') +
       '\nSuggest the next step.';
-    const output = await requestModel(settings, key, instructions, [{ role: 'user', content: message }], capture.image);
+    const output = await requestModel(settings, key, instructions, [{ role: 'user', content: message }], capture.image, null, { responseFormat: 'json' });
     return {
       output, windowName: capture.name, sourceId: capture.sourceId,
       scope: capture.scope || 'window', displayId: capture.displayId || null,

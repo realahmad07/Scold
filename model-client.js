@@ -89,7 +89,7 @@ async function fetchWithRetry(endpoint, options, signal) {
   throw new Error('The model provider could not complete the request.');
 }
 
-async function requestModel(settings, key, instructions, messages, image = null, signal = null) {
+async function requestModel(settings, key, instructions, messages, image = null, signal = null, options = {}) {
   const { provider, base, mode, model } = providerConfig(settings);
   if (!model) throw new Error('Choose a model in Settings first.');
   if (provider !== 'local' && !key) throw new Error('Add an API key for the selected provider in Settings.');
@@ -123,6 +123,9 @@ async function requestModel(settings, key, instructions, messages, image = null,
     const contents = turns.map(item => ({ role: item.role === 'assistant' ? 'model' : 'user', parts: [{ text: item.content }] }));
     if (match) contents.at(-1).parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
     body = { systemInstruction: { parts: [{ text: instructions }] }, contents };
+    if (options.responseFormat === 'json') {
+      body.generationConfig = { responseMimeType: 'application/json' };
+    }
   } else {
     endpoint = mode === 'responses' ? `${root}/responses` : `${root}/chat/completions`;
     if (key) headers.Authorization = `Bearer ${key}`;
