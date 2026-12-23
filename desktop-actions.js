@@ -11,7 +11,7 @@
     'CTRL+Y', 'CTRL+B', 'CTRL+I', 'CTRL+U', 'CTRL+F', 'CTRL+H', 'CTRL+S',
     'CTRL+HOME', 'CTRL+END', 'CTRL+ARROWLEFT', 'CTRL+ARROWRIGHT',
     'CTRL+L', 'CTRL+T', 'CTRL+W', 'CTRL+R', 'CTRL+SHIFT+T', 'CTRL+TAB', 'CTRL+SHIFT+TAB', 'F5',
-    'CTRL+SHIFT+ARROWLEFT', 'CTRL+SHIFT+ARROWRIGHT'
+    'CTRL+SHIFT+ARROWLEFT', 'CTRL+SHIFT+ARROWRIGHT', 'ALT+TAB', 'ALT+F4', 'ALT+ARROWLEFT', 'ALT+ARROWRIGHT'
   ];
   const keySet = new Set(keys);
   const point = (x, y, width, height) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < width && y < height;
