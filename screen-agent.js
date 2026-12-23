@@ -83,22 +83,30 @@ async function analyzeScreenTask(text, body, answer, mode) {
     answer.textContent = 'A window task is already in progress. Finish or stop it first.';
     return;
   }
-  const sourceId = $('#screen-window-select')?.value;
-  if (!sourceId) {
-    answer.textContent = 'Choose an app window in the On-screen control panel, then send the task again.';
+  const selection = $('#screen-window-select')?.value || '';
+  if (!selection) {
+    answer.textContent = 'Choose a display or app window in the screen-control panel, then send the task again.';
     return;
   }
-  const task = { text, body, answer, mode, sourceId, progress: [], captureId: null, stopped: false };
+  const fullDesktop = selection.startsWith('screen:');
+  const task = {
+    text, body, answer, mode, fullDesktop,
+    displayId: fullDesktop ? selection.slice('screen:'.length) : null,
+    sourceId: fullDesktop ? null : selection,
+    progress: [], captureId: null, stopped: false, pendingDirections: []
+  };
   activeScreenTask = task;
   await previewScreenRound(task);
 }
 
 async function previewScreenRound(task) {
   if (task.stopped) return finishScreenTask(task, 'Task stopped.');
-  if (task.progress.length >= 12) return finishScreenTask(task, 'The task reached the step limit. Review the app and start another task if needed.', 'sad');
+  if (task.progress.length >= 32) return finishScreenTask(task, 'This session reached its 32-step safety checkpoint. Review the current desktop and continue with a new instruction.', 'sad');
   try {
     setAgentMood('analyzing', 'Capturing the selected window…');
-    const capture = await window.fluffy.captureDesktopWindow(task.sourceId);
+    const capture = task.fullDesktop
+      ? await window.fluffy.captureDesktopScreen(task.displayId)
+      : await window.fluffy.captureDesktopWindow(task.sourceId);
     task.captureId = capture.captureId;
     if (task.stopped) return finishScreenTask(task, 'Task stopped.');
     if (task.progress.length) window.fluffy.showAgentWindow();
@@ -116,7 +124,10 @@ async function previewScreenRound(task) {
     }
     const notice = document.createElement('p');
     const localActions = parseLocalScreenCommand(task.text, lastLocalScreenAction?.sourceId === task.sourceId ? lastLocalScreenAction.actions : null);
-    notice.textContent = localActions ? `Local command for “${capture.name}”. This preview stays on your PC.` : `Review this preview of “${capture.name}”. Sharing sends this image to ${capture.provider} for the next step.`;
+    const targetLabel = task.fullDesktop ? 'the entire selected display' : 'the selected app window';
+    notice.textContent = localActions
+      ? `Local command for “${capture.name}”. This preview stays on your PC.`
+      : `Review ${targetLabel} “${capture.name}”. Sharing sends this image to ${capture.provider} for the next step.`;
     const image = document.createElement('img');
     image.className = 'screen-preview-image';
     image.src = capture.image;
@@ -144,7 +155,10 @@ async function previewScreenRound(task) {
         try {
           window.fluffy.discardDesktopPreview(capture.captureId);
           task.captureId = null;
-          await window.fluffy.executeDesktopActions({ sourceId: capture.sourceId, width: capture.width, height: capture.height, actions: localActions });
+          await window.fluffy.executeDesktopActions({
+            fullDesktop: task.fullDesktop, displayId: task.displayId,
+            sourceId: capture.sourceId, width: capture.width, height: capture.height, actions: localActions
+          });
           lastLocalScreenAction = { sourceId: task.sourceId, actions: localActions };
           task.progress.push(localActions.map(describeScreenAction).join(', '));
           finishScreenTask(task, 'Local command completed.', 'happy');
@@ -161,11 +175,17 @@ async function previewScreenRound(task) {
       try {
         const result = await window.fluffy.analyzeDesktopWindow({
           captureId: capture.captureId, prompt: task.text, progress: task.progress,
+          directions: task.pendingDirections.splice(0, 8),
           workspaceContext: typeof getActiveSpaceContext === 'function' ? getActiveSpaceContext() : ''
         });
         task.captureId = null;
         task.busy = false;
         if (task.stopped) return finishScreenTask(task, 'Task stopped before running further steps.');
+        if (task.pendingDirections.length) {
+          task.progress.push('User redirected the task: ' + task.pendingDirections.splice(0, 8).join(' | '));
+          task.busy = false;
+          return previewScreenRound(task);
+        }
         const plan = readScreenPlan(result.output, capture);
         answer.replaceChildren();
         const summary = document.createElement('p');
@@ -204,7 +224,10 @@ async function previewScreenRound(task) {
           stopRunning.onclick = () => { task.stopped = true; stopRunning.disabled = true; stopRunning.textContent = 'Stopping…'; };
           answer.append(stopRunning);
           setAgentMood('working', 'Working in the selected app…');
-          await window.fluffy.executeDesktopActions({ sourceId: result.sourceId, width: result.width, height: result.height, actions: plan.actions });
+          await window.fluffy.executeDesktopActions({
+            fullDesktop: task.fullDesktop, displayId: task.displayId,
+            sourceId: result.sourceId, width: result.width, height: result.height, actions: plan.actions
+          });
           task.progress.push(`${summary.textContent} ${plan.actions.map(describeScreenAction).join('; ')}`);
           task.busy = false;
           await previewScreenRound(task);
