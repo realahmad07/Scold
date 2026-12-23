@@ -10,10 +10,10 @@ const sessions = read('sessions.js');
 const html = read('index.html');
 const css = read('styles.css');
 
-test('New chat starts directly from the header, sidebar, and keyboard shortcut', () => {
+test('New chat starts from the original sidebar control and keyboard shortcut', () => {
   const chrome = app.match(/function initializeChatChrome\(\) \{[\s\S]*?\n\}/)?.[0] || '';
   assert.match(chrome, /\$\('#new-chat'\)\.onclick = startChat/);
-  assert.match(chrome, /\$\('#header-new-chat'\)\.onclick = startChat/);
+  assert.doesNotMatch(chrome, /header-new-chat/);
   assert.match(chrome, /startNewConversation\(\)/);
   assert.doesNotMatch(chrome, /history-open/);
   assert.match(sessions, /function startNewConversation\(\)/);
@@ -36,15 +36,14 @@ test('Clear all chats has an explicit in-app confirmation and preserves Spaces',
   assert.doesNotMatch(clear, /removeItem\('fluffy-spaces'\)/);
 });
 
-test('Chat messages and pending assistant responses have lightweight motion', () => {
-  assert.match(app, /answer\.classList\.add\('is-pending'\)/);
-  assert.match(app, /answer\?\.classList\.remove\('is-pending'\)/);
-  assert.match(css, /@keyframes scold-message-enter/);
-  assert.match(css, /@keyframes scold-thinking/);
-  assert.match(css, /prefers-reduced-motion: reduce/);
+test('Messages keep the original static appearance while preserving the thinking text', () => {
+  assert.match(app, /answer = addMessage\('assistant', 'Thinking…'\)/);
+  assert.doesNotMatch(app, /is-pending/);
+  assert.doesNotMatch(css, /Chat experience refresh|scold-message-enter|scold-thinking/);
+  assert.match(css, /prefers-reduced-motion/);
 });
 
-test('Header New chat is always available outside the collapsed sidebar', () => {
-  assert.match(html, /id="header-new-chat"/);
+test('New chat remains in the sidebar, not the chat header', () => {
   assert.match(html, /id="new-chat"/);
+  assert.doesNotMatch(html, /id="header-new-chat"/);
 });
