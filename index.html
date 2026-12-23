@@ -60,23 +60,31 @@
         <div class="thread-stage">
           <div class="welcome-panel" id="welcome-panel">
             <div class="welcome-orb"><img src="assets/fluffy-cloud.gif" alt=""></div>
-            <p class="eyebrow">YOUR DESKTOP COMPANION</p>
-            <h1>What can we get done?</h1>
-            <p class="welcome-copy">Ask a question, work across your apps, or hand off a task. You stay in control while Fluffy handles the steps.</p>
-            <div class="suggestion-grid">
-              <button type="button" class="suggestion-card" data-prompt="Research the latest developments in AI agents and create a concise briefing.">
-                <span class="suggestion-icon">⌕</span><span><strong>Research something</strong><small>Find information and make a briefing</small></span>
+            <p class="eyebrow">FLUFFY TASK STUDIO</p>
+            <h1>Give Fluffy the outcome.</h1>
+            <p class="welcome-copy">Research, create, browse, analyze, and work across desktop apps. Choose a starting point or describe your own workflow.</p>
+            <div class="task-starter-heading"><span>TRY A TASK</span><span>Choose a workflow</span></div>
+            <div class="suggestion-grid task-starter-grid">
+              <button type="button" class="suggestion-card" data-method="tools" data-prompt="Research this topic thoroughly using reliable and current sources. Compare important findings, note disagreements, and create a structured briefing with source links. Topic: [your topic]">
+                <span class="suggestion-icon">⌕</span><span><strong>Research & brief</strong><small>Find sources, compare, synthesize, deliver</small></span>
               </button>
-              <button type="button" class="suggestion-card" data-prompt="Help me organize and summarize a document I choose.">
-                <span class="suggestion-icon">▤</span><span><strong>Work with files</strong><small>Read, organize and create documents</small></span>
+              <button type="button" class="suggestion-card" data-method="tools" data-prompt="Create a polished deliverable about [your topic]. Ask me to choose a destination when needed, build the complete content, and verify the result before finishing.">
+                <span class="suggestion-icon">▤</span><span><strong>Create a deliverable</strong><small>Documents, presentations, spreadsheets</small></span>
               </button>
-              <button type="button" class="suggestion-card" data-prompt="Open Chrome and search for the official documentation for my current task.">
-                <span class="suggestion-icon">◉</span><span><strong>Use my browser</strong><small>Search, navigate and control media</small></span>
+              <button type="button" class="suggestion-card" data-method="tools" data-prompt="Use the managed browser to complete this web research workflow: [describe the goal]. Prefer official sources, inspect the pages, and report exactly what was completed.">
+                <span class="suggestion-icon">◉</span><span><strong>Browser workflow</strong><small>Search, inspect, navigate, verify</small></span>
               </button>
-              <button type="button" class="suggestion-card" data-prompt="Look at the app window I select and guide me through the task.">
-                <span class="suggestion-icon">▧</span><span><strong>Help on my screen</strong><small>See an app and guide the next steps</small></span>
+              <button type="button" class="suggestion-card" data-method="tools" data-prompt="Choose a file or folder I specify, inspect the relevant content, organize the findings, and prepare a useful output for my review.">
+                <span class="suggestion-icon">▧</span><span><strong>Work with files</strong><small>Read, summarize, transform, export</small></span>
+              </button>
+              <button type="button" class="suggestion-card" data-method="screen" data-prompt="Look at the app window I select. Understand the current state, propose the next actions, and complete the task in small verified steps: [describe the goal].">
+                <span class="suggestion-icon">◎</span><span><strong>Control an app</strong><small>See the selected window and act visibly</small></span>
+              </button>
+              <button type="button" class="suggestion-card" data-method="tools" data-prompt="Analyze the data in a file I choose. Explain the structure, identify issues and patterns, calculate useful summaries, and create a clear report or spreadsheet.">
+                <span class="suggestion-icon">▦</span><span><strong>Analyze data</strong><small>Inspect datasets and build a report</small></span>
               </button>
             </div>
+            <p class="task-starter-footnote">Fluffy can ask for missing context, show its plan, request approvals, and resume saved workflows.</p>
           </div>
 
           <section class="thread" id="agent-thread" aria-label="Conversation" aria-live="polite"></section>
@@ -93,25 +101,28 @@
             <small>Preview and approve every screen share before it reaches your model.</small>
           </div>
 
+          <section class="task-toolbar" aria-label="Task execution settings">
+            <div class="task-toolbar-heading">
+              <div><span class="task-toolbar-kicker">TRY A TASK</span><strong>Task execution</strong></div>
+              <span class="task-provider-status" id="task-provider-status" data-ready="false">Checking model…</span>
+            </div>
+            <div class="task-toolbar-controls">
+              <label for="task-method"><span>Work with</span>
+                <select id="task-method"><option value="tools">Agent tools + browser</option><option value="screen">Selected app window</option></select>
+              </label>
+              <label for="task-mode"><span>Approval</span>
+                <select id="task-mode"><option value="ask">Review before actions</option><option value="act">Act and report</option><option value="plan">Plan only</option></select>
+              </label>
+            </div>
+            <p class="task-toolbar-hint">You can redirect a running task, pause it, and resume from saved checkpoints. Sensitive actions still need approval.</p>
+          </section>
           <label class="sr-only" for="agent-input">Message Fluffy</label>
-          <textarea id="agent-input" rows="1" placeholder="Message Fluffy…" autocomplete="off"></textarea>
+          <textarea id="agent-input" rows="1" placeholder="Describe the result you want Fluffy to deliver…" autocomplete="off"></textarea>
           <div class="composer-bottom">
             <div class="composer-tools">
               <button type="button" class="composer-tool" id="mic" title="Voice input" aria-label="Voice input">⌁</button>
               <button type="button" class="composer-tool" id="office-open" title="Choose an open Office file" aria-label="Choose Office file">▤</button>
-              <details class="task-settings">
-                <summary title="Task settings" aria-label="Task settings">⚙</summary>
-                <div class="task-settings-popover">
-                  <label>Work method
-                    <select id="task-method"><option value="tools">Connected tools and browser</option><option value="screen">On-screen control</option></select>
-                  </label>
-                  <label>Approval mode
-                    <select id="task-mode"><option value="ask">Ask before actions</option><option value="act">Act and report</option><option value="plan">Plan only</option></select>
-                  </label>
-                  <p>Screen sharing, file changes and sensitive actions keep their own approval checks.</p>
-                  <button type="button" id="read-reply">Read last reply aloud</button>
-                </div>
-              </details>
+              <button type="button" class="composer-tool" id="read-reply" title="Read last reply aloud" aria-label="Read last reply aloud">◖</button>
             </div>
             <div class="composer-right">
               <span class="composer-hint">Enter to send · Shift + Enter for a new line</span>
