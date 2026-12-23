@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#f7f5ff">
+  <meta name="theme-color" content="#f7f7f8">
   <title>Fluffy Scold</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="agent.css">
@@ -43,17 +43,25 @@
       <section class="chat-shell">
         <header class="chat-header">
           <div class="chat-header-left">
-            <button class="icon-button sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Open workspace menu" title="Open workspace menu" aria-controls="sidebar" aria-expanded="false">☰</button>
+            <button class="icon-button sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Open workspace menu" title="Open workspace menu" aria-controls="sidebar" aria-expanded="false">
+              <svg class="control-icon menu-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14"/></svg>
+            </button>
             <div class="chat-brand">
               <img src="assets/fluffy-icon.png" alt="">
               <div><strong>Fluffy</strong><small id="header-space-label">Personal space</small></div>
             </div>
             <span class="connection-pill"><span></span> Ready</span>
           </div>
-          <div class="window-actions">
-            <button class="icon-button" id="expand" type="button" title="Expand chat" aria-label="Expand chat">⤢</button>
-            <button class="icon-button" id="window-minimize" type="button" title="Minimize" aria-label="Minimize">−</button>
-            <button class="icon-button close-button" id="window-hide" type="button" title="Hide chat" aria-label="Hide chat">×</button>
+          <div class="window-actions" aria-label="Window controls">
+            <button class="icon-button" id="window-minimize" type="button" title="Minimize window" aria-label="Minimize window">
+              <svg class="control-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 14.5h12"/></svg>
+            </button>
+            <button class="icon-button" id="expand" type="button" title="Maximize window" aria-label="Maximize window" aria-pressed="false" data-maximized="false">
+              <svg class="control-icon maximize-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="4.5" width="11" height="11" rx="1"/></svg>
+            </button>
+            <button class="icon-button close-button" id="window-hide" type="button" title="Close window to system tray" aria-label="Close window; Scold will keep running in the system tray">
+              <svg class="control-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
+            </button>
           </div>
         </header>
 

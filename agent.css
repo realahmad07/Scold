@@ -54,3 +54,23 @@
 .observation-preview pre{background:#eef0f3}
 .screen-steering-controls{background:#f7f7f9}
 .screen-steering-controls button{border-color:#d1ccd9;background:#eeecf2;color:#514964}
+
+
+/* Keep task outputs as quiet document surfaces, not decorative cards. */
+.artifact-card, .observation-preview {
+  border: 1px solid #e5e5e7;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: none;
+}
+.artifact-card input, .artifact-card textarea, .artifact-controls button,
+.artifact-controls select, .screen-typed-text, .screen-steering-controls,
+.screen-steering-controls button, .screen-preview-image, .screen-guide img {
+  border-radius: 5px;
+  border-color: #e5e5e7;
+}
+.observation-preview { background: #f8f8f8; }
+.observation-preview pre { border-radius: 5px; background: #f0f0f1; }
+.tool-result { border-radius: 0 5px 5px 0; background: #f6f5f7; color: #5f5b66; }
+.screen-steering-controls { background: #fafafa; }
+.screen-steering-controls button { background: #f1f1f2; color: #4c4c54; }

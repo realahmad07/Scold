@@ -72,3 +72,19 @@ Trigger idle, thinking, planning, working, listening, happy and sad companion st
 3. Verify local dictation, a provider response, a selected-window preview, and each supported export format with real inputs.
 4. Review the README and workflow documentation for changes in behavior.
 5. Build the installer and publish the intended commits to the main branch.
+
+## Window controls and frameless header
+
+The chat header is a custom frameless title bar. Keep the brand area draggable and
+all buttons explicitly marked `-webkit-app-region: no-drag`. The menu button
+controls only the workspace sidebar. Minimize sends the window to the taskbar,
+maximize uses Electron's native maximize/restore state, and close hides the chat
+to the system tray so the background companion can continue running.
+
+For a Windows smoke test:
+
+1. Open the app and click the three-line menu twice; the sidebar should open and close.
+2. Click maximize, then restore; the chat should fill the work area and return to its previous bounds.
+3. Click minimize and restore Scold from the taskbar or tray.
+4. Click close; the chat should hide while the tray icon remains available.
+5. Repeat with the window expanded and at a narrow window size. Confirm every control remains clickable and keyboard focus is visible.

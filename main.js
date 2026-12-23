@@ -16,7 +16,6 @@ let agentWindow = null;
 let companionWindow = null;
 let tray = null;
 let quitting = false;
-let expanded = false;
 const instance = app.requestSingleInstanceLock();
 const dataPath = name => path.join(app.getPath('userData'), name);
 const secretPath = provider => dataPath('provider-' + provider + '.bin');
@@ -53,20 +52,10 @@ function compactBounds() {
     y: Math.max(area.y + 16, area.y + area.height - height - 18)
   };
 }
-function expandedBounds() {
-  const area = screen.getPrimaryDisplay().workArea;
-  const width = Math.min(940, area.width - 40), height = Math.min(820, area.height - 40);
-  return {
-    width, height,
-    x: Math.max(area.x + 20, area.x + area.width - width - 164),
-    y: Math.max(area.y + 20, area.y + area.height - height - 20)
-  };
-}
 function createAgentWindow() {
-  expanded = false;
   agentWindow = new BrowserWindow({
     ...compactBounds(),
-    minWidth: 420, minHeight: 500, maxWidth: 1180, maxHeight: 1100,
+    minWidth: 420, minHeight: 500,
     frame: false, transparent: true, backgroundColor: '#00000000',
     hasShadow: true, roundedCorners: true, resizable: true, movable: true,
     alwaysOnTop: true, skipTaskbar: false, title: 'Fluffy Scold',
@@ -75,9 +64,21 @@ function createAgentWindow() {
       contextIsolation: true, nodeIntegration: false, sandbox: true
     }
   });
+  const publishWindowState = () => {
+    if (!agentWindow || agentWindow.isDestroyed()) return;
+    agentWindow.webContents.send('fluffy:window:state', {
+      maximized: agentWindow.isMaximized()
+    });
+  };
+  agentWindow.on('maximize', publishWindowState);
+  agentWindow.on('unmaximize', publishWindowState);
+  agentWindow.on('restore', publishWindowState);
   agentWindow.setAlwaysOnTop(true, 'floating');
   agentWindow.loadFile(path.join(__dirname, 'index.html'));
-  agentWindow.once('ready-to-show', () => agentWindow?.show());
+  agentWindow.once('ready-to-show', () => {
+    publishWindowState();
+    agentWindow?.show();
+  });
   agentWindow.on('close', event => {
     stopWindowsVoice();
     if (!quitting) { event.preventDefault(); agentWindow.hide(); }
@@ -145,12 +146,15 @@ function createTray() {
   ]));
   tray.on('click', () => showAgent());
 }
-ipcMain.handle('fluffy:window:expand', (_event, value) => {
-  if (!agentWindow || expanded === !!value) return;
-  expanded = !!value;
-  if (expanded) { agentWindow.setMinimumSize(560, 540); agentWindow.setBounds(expandedBounds()); }
-  else { agentWindow.setMinimumSize(420, 500); agentWindow.setBounds(compactBounds()); }
+ipcMain.handle('fluffy:window:toggle-maximize', () => {
+  if (!agentWindow || agentWindow.isDestroyed()) return { maximized: false };
+  if (agentWindow.isMaximized()) agentWindow.unmaximize();
+  else agentWindow.maximize();
+  return { maximized: agentWindow.isMaximized() };
 });
+ipcMain.handle('fluffy:window:state:get', () => ({
+  maximized: !!agentWindow && !agentWindow.isDestroyed() && agentWindow.isMaximized()
+}));
 ipcMain.handle('fluffy:window:minimize', () => {
   if (agentWindow && !agentWindow.isDestroyed()) agentWindow.minimize();
 });

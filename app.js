@@ -1,6 +1,6 @@
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
-let toastTimer, expanded = false;
+let toastTimer;
 function toast(message) {
   const element = $('#toast'); element.textContent = message; element.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => element.classList.remove('show'), 3000);
@@ -213,25 +213,66 @@ function setSidebarOpen(open) {
   toggle.setAttribute('aria-label', isOpen ? 'Close workspace menu' : 'Open workspace menu');
   toggle.title = isOpen ? 'Close workspace menu' : 'Open workspace menu';
 }
-function initializeChatChrome() {
-  const agent = $('.agent');
-  setSidebarOpen(!agent.classList.contains('sidebar-collapsed'));
-  $('#sidebar-toggle').addEventListener('click', () => {
+function updateMaximizeControl(state) {
+  const maximized = state?.maximized === true;
+  const button = $('#expand');
+  const icon = button.querySelector('svg');
+  if (icon) {
+    icon.innerHTML = maximized
+      ? '<rect x="6.5" y="3.5" width="10" height="10" rx="1"/><path d="M13.5 6.5v-2a1 1 0 0 0-1-1h-9a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h2"/>'
+      : '<rect x="4.5" y="4.5" width="11" height="11" rx="1"/>';
+  }
+  button.dataset.maximized = String(maximized);
+  button.title = maximized ? 'Restore window' : 'Maximize window';
+  button.setAttribute('aria-label', maximized ? 'Restore window' : 'Maximize window');
+  button.setAttribute('aria-pressed', String(maximized));
+  $('.agent').classList.toggle('is-maximized', maximized);
+}
+
+function initializeWindowControls() {
+  setSidebarOpen(!$('.agent').classList.contains('sidebar-collapsed'));
+
+  $('#sidebar-toggle').addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
     setSidebarOpen($('.agent').classList.contains('sidebar-collapsed'));
   });
+
+  $('#expand').addEventListener('click', async event => {
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      updateMaximizeControl(await window.fluffy.toggleMaximize());
+    } catch (error) {
+      toast(error.message || 'The window could not be maximized.');
+    }
+  });
+
+  const bindWindowAction = (selector, action, fallbackMessage) => {
+    $(selector).addEventListener('click', async event => {
+      event.preventDefault();
+      event.stopPropagation();
+      try { await action(); }
+      catch (error) { toast(error.message || fallbackMessage); }
+    });
+  };
+  bindWindowAction('#window-minimize', () => window.fluffy.minimizeAgent(), 'The window could not be minimized.');
+  bindWindowAction('#window-hide', () => window.fluffy.hideAgent(), 'The window could not be closed.');
+
+  window.fluffy.onWindowState(updateMaximizeControl);
+  window.fluffy.getWindowState().then(updateMaximizeControl).catch(() => {});
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !$('.agent').classList.contains('sidebar-collapsed')) {
+      setSidebarOpen(false);
+    }
+  });
+}
+
+function initializeChatChrome() {
   $('#new-chat').onclick = () => {
     if (activeAgentRun || activeScreenTask) { toast('Finish or stop the current task first.'); return; }
     $('#history-open').click();
     $('#new-conversation').click();
-  };
-  $('#window-minimize').onclick = () => window.fluffy.minimizeAgent();
-  $('#window-hide').onclick = () => window.fluffy.hideAgent();
-  $('#expand').onclick = async () => {
-    expanded = !expanded;
-    $('#expand').textContent = expanded ? '⤡' : '⤢';
-    $('#expand').title = expanded ? 'Compact chat' : 'Expand chat';
-    setSidebarOpen(expanded);
-    try { await window.fluffy.setExpanded(expanded); } catch (error) { toast(error.message); }
   };
   $('#agent-input').addEventListener('input', autoSizeComposer);
   window.addEventListener('keydown', event => {
@@ -252,6 +293,9 @@ function initializeChatChrome() {
     $('#agent-input').focus();
   }));
 }
+
+// Bind frameless window controls before the rest of startup initialization.
+initializeWindowControls();
 
 async function sendTask(text) {
   if (activeAgentRun || activeScreenTask) { toast('Finish or stop the current task first.'); return; }
