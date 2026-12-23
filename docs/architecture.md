@@ -12,7 +12,7 @@ flowchart LR
   Bridge --> Main[Electron main process]
   Main --> Planner[Task planner]
   Planner --> Model[Configured model adapter]
-  Main --> Desktop[Selected window controller]
+  Main --> Desktop[Selected display and app-window controller]
   Main --> Browser[Managed Chrome / Edge controller]
   Desktop --> Input[Windows input helper]
   Main --> Files[Local file and app tools]
@@ -59,11 +59,11 @@ flowchart LR
 
 ## Window control path
 
-The desktop controller receives the selected window identifier. It returns a local preview and a reference for that capture. The renderer displays the image and the destination provider. After approval, the controller requests the next plan from the model. The plan can contain clicks, double-clicks, right-clicks, drags, typing, key presses, or scrolling.
+The desktop controller receives either a selected app-window identifier or a display identifier. It returns a local preview and a short-lived capture reference. The renderer shows the target name, image, and destination provider. After the user approves sharing, the model proposes a small set of actions. Full-display mode can reason across multiple visible apps; app-window mode constrains the capture and pointer actions to the selected window. The plan can contain clicks, double-clicks, right-clicks, drags, typing, key presses, app switching with Alt+Tab, or scrolling.
 
-In Ask first mode, the renderer presents the proposed actions for review. In Act and report mode, supported actions run after the preview has been shared. A fresh preview is requested for each subsequent round. The loop ends on completion, a stop request, a request for user assistance, or the round limit.
+In Ask first mode, the renderer presents the proposed actions for review. In Act and report mode, low-impact supported actions run after the preview has been shared. A fresh preview is requested after each action batch. The user can queue additional directions while the task waits for analysis, or use Take control to pause at a checkpoint, hide Scold's windows, and operate the desktop directly. Return control asks the agent to capture and inspect the updated state before continuing. Potentially sensitive actions trigger a human handoff rather than model-directed input.
 
-The main process validates action shapes using desktop-actions.js. A compiled Windows helper receives the selected window handle and actions over its input stream. It checks that the target is visible and in the foreground, and reports when another window covers a pointer position. The helper completes the current action batch before the renderer stops the task.
+The main process validates action shapes using desktop-actions.js. For an app window, a compiled Windows helper receives its window handle and maps coordinates to the visible window. For a full display, the helper receives the selected display bounds and validates pointer positions against that monitor. Full-display keyboard input goes to the current foreground application; the helper does not inject into background processes. The helper executes a bounded action batch and checks the foreground/target state between operations.
 
 If Electron returns an empty or uniformly colored thumbnail, the helper can request a snapshot of the selected window using Windows [PrintWindow](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-printwindow). The snapshot stays local until the user approves sharing. The capture helper has a ten-second timeout, and some apps may still decline to render a usable image.
 
@@ -71,7 +71,7 @@ If Electron returns an empty or uniformly colored thumbnail, the helper can requ
 
 Settings and provider keys are stored in the app’s Windows user-data directory. Conversation history, Space definitions and recent activity live in renderer local storage. File content is read only after the user selects a file or folder. Window images are temporary previews in the main process and are shared only when the user chooses the share action.
 
-The current implementation uses a foreground Windows input controller. It does not provide continuous screen streaming, annotated desktop overlays, or background input into arbitrary applications. The companion is a separate transparent always-on-top window; the frameless chat remains a local Electron window. Browser automation uses a separate persistent Chrome/Edge profile with a localhost-only DevTools endpoint; it does not attach to the user's everyday browser profile.
+The current implementation uses an approved screenshot/action loop and foreground Windows input. It does not provide continuous live video streaming, real-time voice streaming while actions execute, desktop annotation overlays, or background input into arbitrary applications. A desktop task is checkpointed after action batches and can be offered for recovery after an app restart; if an action batch was interrupted, the next model call must inspect the current state before any repeat. The companion is a separate transparent always-on-top window; the frameless chat remains a local Electron window. Browser automation uses a separate persistent Chrome/Edge profile with a localhost-only DevTools endpoint; it does not attach to the user's everyday browser profile.
 
 ## Workspace writes
 
