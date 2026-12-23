@@ -11,6 +11,7 @@ function addMessage(role, text) {
   const node = document.createElement('div');
   node.className = role === 'user' ? 'user-message' : 'assistant-message';
   node.dataset.role = role; node.textContent = text;
+  node.style.setProperty('--message-index', String(Math.min($('#agent-thread > [data-role]').length, 6)));
   $('#agent-thread').append(node); $('#agent-thread').scrollTop = $('#agent-thread').scrollHeight;
   return node;
 }
@@ -233,16 +234,14 @@ function initializeWindowControls() {
   });
 }
 function initializeChatChrome() {
-  $('#new-chat').onclick = () => {
-    if (activeAgentRun || activeScreenTask) { toast('Finish or stop the current task first.'); return; }
-    $('#history-open').click();
-    $('#new-conversation').click();
-  };
+  const startChat = () => startNewConversation();
+  $('#new-chat').onclick = startChat;
+  $('#header-new-chat').onclick = startChat;
   $('#agent-input').addEventListener('input', autoSizeComposer);
   window.addEventListener('keydown', event => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      $('#new-chat').click();
+      startNewConversation();
     }
   });
   $('#agent-input').addEventListener('keydown', event => {
@@ -265,11 +264,12 @@ async function sendTask(text) {
   if (activeAgentRun || activeScreenTask) { toast('Finish or stop the current task first.'); return; }
   const history = $$('#agent-thread > [data-role]').slice(-12).map(node => ({
     role: node.dataset.role,
-    content: messageText(node) + (node.fluffyArtifacts?.length ? '\\nArtifacts: ' + JSON.stringify(node.fluffyArtifacts) : '')
+    content: messageText(node) + (node.fluffyArtifacts?.length ? '\nArtifacts: ' + JSON.stringify(node.fluffyArtifacts) : '')
   }));
   recordActivity(text);
   addMessage('user', text);
   const answer = addMessage('assistant', 'Thinking…');
+  answer.classList.add('is-pending');
   setAgentMood('thinking', 'Understanding your request');
 
   try {
@@ -278,6 +278,8 @@ async function sendTask(text) {
   } catch (error) {
     answer.textContent = error.message || 'The request could not be completed.';
     setAgentMood('sad', 'Needs attention');
+  } finally {
+    answer.classList.remove('is-pending');
   }
   persistAgentThread();
 }
