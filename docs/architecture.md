@@ -57,10 +57,10 @@ The optional cloud runner is a separate Apps Script project and execution enviro
 
 ## Request path
 
-1. The renderer records the user request and selected task mode.
-2. Connected-tool requests go to the planner through the preload bridge. Browser requests are dispatched to the managed browser controller; desktop requests use the selected-window controller.
-3. The model adapter submits the prompt and recent conversation. The planner asks for a reply and up to five tool steps.
-4. The renderer displays the plan. The selected mode determines whether to wait for approval, run the steps, or display the plan only.
+1. The renderer records the user request, recent conversation, approval mode, preferred work method, and any previously selected desktop target.
+2. Every request goes to the model-led decision planner. It interprets the goal and returns one route: chat reply, connected tools, or Windows desktop control. The work-method setting is guidance rather than a hard gate.
+3. For chat, the renderer displays the model's reply. For connected tools, the planner proposes tool steps and the renderer executes them with the selected approval mode. For desktop work, the renderer asks the user to select a display or app if needed, then obtains a local preview and requests approval before sharing it with the vision model.
+4. The execution loop checks results, updates observations, and asks the model what should happen next. It does not decide from a fixed list of user phrases.
 5. A chosen file or folder is previewed locally. The user can approve the content for the next model request.
 6. Results can trigger another planning round. Tool-based tasks are bounded to 24 planning rounds per segment and can resume from a saved local checkpoint. The active Space's user-authored instructions are included as bounded context.
 7. Artifacts remain editable in the conversation until the user chooses a save destination.
