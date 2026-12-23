@@ -195,11 +195,11 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     if (payload?.fullDesktop === true) {
       const display = screen.getAllDisplays().find(item => String(item.id) === String(payload?.displayId || ''));
       if (!display) throw new Error('The selected display is no longer connected. Refresh targets before continuing.');
-      const bounds = display.bounds;
+      const bounds = display.bounds, scale = Number(display.scaleFactor) || 1;
       const result = await withoutScoldWindows(() => runDesktopHelper({
         fullDesktop: true, width, height,
-        screenLeft: bounds.x, screenTop: bounds.y,
-        screenWidth: bounds.width, screenHeight: bounds.height,
+        screenLeft: Math.round(bounds.x * scale), screenTop: Math.round(bounds.y * scale),
+        screenWidth: Math.round(bounds.width * scale), screenHeight: Math.round(bounds.height * scale),
         actions
       }));
       return { count: actions.length, scope: 'screen', name: 'Entire display' };
