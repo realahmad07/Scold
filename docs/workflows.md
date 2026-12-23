@@ -1,5 +1,49 @@
 # Workflows
 
+## Try a task
+
+Use these prompts as templates; replace the bracketed details with your goal.
+
+### Research and deliverables
+
+- “Research [topic] using current official sources. Compare the findings, identify disagreements, and create a briefing with source links.”
+- “Choose the spreadsheet I want to analyze. Explain its structure, check for missing values, calculate key metrics, and produce a summary.”
+- “Create a six-slide presentation about [topic] for [audience]. Include speaker notes and verify that the story flows.”
+
+### Full desktop and app-to-app work
+
+1. In the composer settings, choose **Full desktop & app control**.
+2. Choose **Entire display** to let Fluffy see the selected monitor, or choose one app under **App windows** to constrain the task to that window.
+3. For a new workflow, choose **Ask before actions**. Review the screenshot and model destination, then choose **Share preview and continue**.
+4. Review the proposed action list and choose **Run these steps**. Fluffy takes a new screenshot after the action batch before planning what to do next.
+
+Try:
+
+- “On this display, open the browser, find the official documentation for [topic], then switch to [app] and prepare a concise summary.”
+- “Use Alt+Tab to move between the open apps. Find the [project] window, inspect its current state, and complete [task] in small verified steps.”
+- “Debug the error visible on screen. Check the app, consult its official documentation in the browser, then return to the app and apply the fix.”
+- “Organize the windows for [project]. Tell me what you plan to close or change before doing it.”
+
+### Steer and take control
+
+- Send a direction while Fluffy is waiting for the next desktop decision: “Change direction: use [different approach] and keep the original goal.”
+- Select **Take control** to pause at a safe checkpoint. Fluffy hides its own chat and corner companion so you can operate the selected app yourself.
+- Reopen Fluffy and select **Return control to Fluffy**. It captures the current display again and continues from the observed state.
+- For sensitive actions, Fluffy hands control back rather than proceeding with sending, publishing, purchasing, deleting, booking, transferring, credential entry, or security/permission changes.
+
+### Files, browser and Office
+
+- “Choose a folder, read [file], and prepare a Word report in that folder. Show the content before writing it.”
+- “Search YouTube for [artist and title] and play the closest match. Report whether playback was verified.”
+- “Choose an open Word document with **Office**, replace [old text] with [new text], preview the edit, and wait for my approval before saving.”
+- “Use the text on my clipboard to draft [response type], then show me the draft before copying it.”
+
+### Recovery and longer tasks
+
+Screen tasks save the prompt, selected target, completed progress, and queued directions in local app storage. A desktop action batch is marked as uncertain before it runs. If Scold closes during that batch, the next launch offers **Inspect and resume**. Fluffy captures the current display and reconciles the state before deciding whether another action is needed; it does not blindly replay the interrupted batch.
+
+A screen task works in segments of up to 32 desktop input actions. At a segment checkpoint, it saves progress and pauses; choose **Return control to Fluffy** to continue in another segment. Tool-planning workflows are separately bounded to 24 planning rounds per segment.
+
 ## Open and speak
 
 Click the animated Fluffy icon in the desktop corner or press Ctrl+Shift+Space. The companion stays available when you minimize or hide the frameless chat. Click the microphone or press Ctrl+Shift+D to toggle Windows dictation. Interim text appears near the input. Final text is inserted into the composer so you can edit it before sending. Settings can enable spoken replies when a matching local voice is available.
@@ -89,24 +133,28 @@ YouTube search-and-play ranks visible non-promoted results by title and channel 
 
 See [Browser automation](browser-automation.md) for profile, privacy and compatibility details.
 
-## On-screen control
+## Full desktop and app-window control
 
-Open the target app, choose **On-screen control**, refresh the window list, and select one window. Enter a task and send it.
+Choose **Full desktop & app control**, then refresh the target list. The list is grouped into **Displays** and **App windows**. Select **Entire display** to work across one monitor, or choose a specific app window for a narrower target. Multi-monitor systems can select each display separately.
 
-1. Review the preview and the model destination.
-2. Choose **Share preview and continue** to ask the model for the next step.
-3. In Ask first mode, review the action list and choose **Run these steps**. Plan only displays the suggested actions and any available click markers.
-4. Review the next preview before sharing it. Stop the task whenever the stop control is available.
+Before a full-display preview is captured or a desktop action batch runs, Scold temporarily hides its own chat and corner companion so they do not cover the target. They are restored afterward. The selected screenshot stays local until you select **Share preview and continue**.
 
-Local commands such as “scroll down,” “press tab,” “type hello,” and “click at 200, 120” can run in the chosen window without a model request. Their previews remain on the PC.
+1. Review the preview, target name, and model destination.
+2. Choose **Share preview and continue** to send that image to the configured model.
+3. In Ask first mode, review the proposed actions and select **Run these steps**. In Act and report mode, low-impact proposed actions run after the preview is shared.
+4. Fluffy captures a fresh preview after each batch. The next plan is based on the observed screen rather than an assumption that the previous clicks worked.
 
-You can also use “double click at 200, 120,” “right click at 200, 120,” “drag from 100, 120 to 400, 120,” “press ctrl+f,” or “scroll down at 200, 120.” Coordinates use the preview image. For AI-proposed typing, Ask first displays the text to be entered.
+The action set includes click, double-click, right-click, drag, text entry, scrolling, and keyboard shortcuts. Keyboard navigation includes **Alt+Tab** for app switching and **Alt+F4** for closing the foreground window; review those actions carefully. Coordinates refer to the displayed preview, not raw desktop pixels. The Windows helper maps them to the selected app window or display bounds.
 
-Some app interactions require the user to complete a step. The controller operates on the selected foreground window and may move the pointer. Minimized windows and some application surfaces may not produce a usable preview.
+You can send a new direction while the task is waiting for its next decision. If the direction arrives while a model request is in flight, Fluffy discards the stale plan and requests a fresh decision rather than executing a plan that no longer matches your goal.
 
-If another window covers the proposed pointer position, move it aside and retry. Use **Stop after this step** while an action batch is running to prevent further rounds.
+Select **Take control** to pause at a safe checkpoint. Fluffy hides the chat and corner companion and leaves the computer to you. Reopen the chat and select **Return control to Fluffy**; it captures the current screen and continues from the updated state. The same task state is saved locally and can be offered for recovery after an app restart.
 
-If a preview is blank, Fluffy can try a second local capture of the selected window. Restore the app if it is minimized. Some applications may still return no usable preview.
+For security, Fluffy hands control back before potentially sensitive actions such as sending, submitting, purchasing, paying, transferring, deleting, publishing, booking, entering credentials, or changing security/permission settings. Do not ask the agent to type passwords, one-time codes, recovery codes, payment credentials, or private keys.
+
+Local commands such as “scroll down,” “press tab,” “type hello,” and “click at 200, 120” can run in the chosen window or display without a model request. Their previews remain on the PC. For example: “double click at 200, 120,” “right click at 200, 120,” “drag from 100, 120 to 400, 120,” “press ctrl+f,” “press alt+tab,” or “scroll down at 200, 120.”
+
+A desktop segment pauses after up to 32 input actions and saves progress. Select **Return control to Fluffy** to begin another segment. The task can continue through multiple segments, but it still depends on the local Windows session, model/API availability, and the target app being available. It is not a continuous video feed, remote cloud computer, or unattended scheduler. Some protected, elevated, minimized, or hardware-accelerated app surfaces may not provide a usable preview or accept input.
 
 ## Spaces and recent activity
 
