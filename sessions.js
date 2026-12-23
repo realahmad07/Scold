@@ -39,10 +39,10 @@ function initializeSessions() {
         localStorage.setItem('fluffy-archives', JSON.stringify(remaining));
         if (typeof spaces !== 'undefined' && spaces.some(space => space.id === item.spaceId)) {
           activeSpaceId = item.spaceId;
-          renderSpaces();
+          saveSpaces();
         } else if (item.spaceId) {
           activeSpaceId = 'personal';
-          renderSpaces();
+          saveSpaces();
         }
         loadConversation(item.messages); dialog.close();
       };
