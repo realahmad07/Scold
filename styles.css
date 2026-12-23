@@ -34,3 +34,8 @@ dialog .check{flex-direction:row;align-items:center;font-weight:400}
 .listening{background:#e4dfff;border-color:#8874ed}
 .voice-transcript{font-size:11px;color:#5c48bd;margin:4px 0}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.companion-settings{border:1px solid var(--line);border-radius:9px;padding:9px;margin:10px 0}
+.companion-settings summary{cursor:pointer;font-weight:600}
+.companion-preview-row{display:flex;align-items:center;gap:10px;margin-top:8px}
+.companion-preview-row img{width:64px;height:64px;object-fit:contain}
+.companion-preview-row button{margin:2px;padding:5px 8px;font-size:11px}

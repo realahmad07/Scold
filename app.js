@@ -77,7 +77,7 @@ $('#expand').onclick = async () => {
   try { await window.fluffy.setExpanded(expanded); } catch (error) { toast(error.message); }
 };
 const dialog = $('#settings-dialog');
-let settings;
+let settings, pendingCompanionImage;
 function populateProvider(changed = false) {
   const id = $('#provider').value, preset = settings.providers[id];
   if (!preset) return;
@@ -88,19 +88,49 @@ function populateProvider(changed = false) {
 }
 $('#settings-open').onclick = async () => {
   try {
-    settings = await window.fluffy.getSettings(); speakReplies = settings.speakReplies === true;
+    const [savedSettings, appearance] = await Promise.all([
+      window.fluffy.getSettings(), window.fluffy.getCompanionAppearance()
+    ]);
+    settings = savedSettings; speakReplies = settings.speakReplies === true;
+    pendingCompanionImage = undefined;
+    $('#companion-preview').src = appearance.image || 'assets/fluffy-cloud.gif';
+    $('#companion-size').value = appearance.size;
+    $('#companion-motion').checked = appearance.motion;
+    $('#companion-label').checked = appearance.label;
     $('#provider').replaceChildren(...Object.keys(settings.providers).map(id => new Option(id, id)));
     $('#provider').value = settings.provider; $('#model').value = settings.model; $('#api-base').value = settings.apiBase;
     $('#api-key').value = ''; $('#personality').value = settings.personality; $('#speak-replies').checked = speakReplies;
     $('#settings-error').textContent = ''; populateProvider(); dialog.showModal();
   } catch (error) { toast(error.message); }
 };
+$('#companion-image-pick').onclick = async () => {
+  try {
+    const image = await window.fluffy.pickCompanionImage();
+    if (!image) return;
+    await new Promise((resolve, reject) => {
+      const preview = new Image();
+      preview.onload = resolve;
+      preview.onerror = () => reject(new Error('The selected image could not be displayed.'));
+      preview.src = image;
+    });
+    pendingCompanionImage = image; $('#companion-preview').src = image;
+  } catch (error) { $('#settings-error').textContent = error.message; }
+};
+$('#companion-image-default').onclick = () => {
+  pendingCompanionImage = null; $('#companion-preview').src = 'assets/fluffy-cloud.gif';
+  $('#settings-error').textContent = '';
+};
 $('#provider').onchange = () => populateProvider(true);
 $('#settings-close').onclick = () => dialog.close();
 $('#settings-form').onsubmit = async event => {
   event.preventDefault(); const id = $('#provider').value;
   try {
-    await window.fluffy.saveSettings({ provider: id, model: $('#model').value, apiBase: $('#api-base').value, apiMode: settings.providers[id].mode, apiKey: $('#api-key').value, personality: $('#personality').value, speakReplies: $('#speak-replies').checked });
+    await window.fluffy.saveSettings({
+      provider: id, model: $('#model').value, apiBase: $('#api-base').value, apiMode: settings.providers[id].mode,
+      apiKey: $('#api-key').value, personality: $('#personality').value, speakReplies: $('#speak-replies').checked,
+      companionAppearance: { size: $('#companion-size').value, motion: $('#companion-motion').checked, label: $('#companion-label').checked },
+      companionImage: pendingCompanionImage
+    });
     speakReplies = $('#speak-replies').checked; dialog.close(); toast('Settings saved.');
   } catch (error) { $('#settings-error').textContent = error.message; }
 };

@@ -52,6 +52,20 @@
       <p id="key-status" class="muted"></p>
       <label>Personality<select id="personality"><option value="adaptive">Adaptive</option><option value="encouraging">Encouraging</option><option value="playful">Playful</option><option value="focused">Focused</option></select></label>
       <label class="check"><input type="checkbox" id="speak-replies"> Read replies aloud</label>
+      <details class="companion-settings">
+        <summary>Cloud companion appearance</summary>
+        <div class="companion-preview-row">
+          <img id="companion-preview" src="assets/fluffy-cloud.gif" alt="Companion preview">
+          <div>
+            <button type="button" id="companion-image-pick">Choose image</button>
+            <button type="button" id="companion-image-default">Use default</button>
+          </div>
+        </div>
+        <p class="muted">PNG, GIF, or WebP up to 5 MB. Images stay on this PC.</p>
+        <label>Companion size<select id="companion-size"><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select></label>
+        <label class="check"><input type="checkbox" id="companion-motion"> Animate companion</label>
+        <label class="check"><input type="checkbox" id="companion-label"> Show status label</label>
+      </details>
       <p id="settings-error" class="error" role="status"></p>
       <button class="primary" type="submit">Save settings</button>
     </form>
