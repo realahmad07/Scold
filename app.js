@@ -1,6 +1,9 @@
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 let toastTimer;
+let threadPersistenceTimer = null;
+let storageWarningShown = false;
+let isSubmittingTask = false;
 function toast(message) {
   const element = $('#toast'); element.textContent = message; element.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => element.classList.remove('show'), 3000);
@@ -28,9 +31,69 @@ function snapshotThread() {
 function conversationStorageKey() {
   return 'fluffy-conversation:' + String(activeSpaceId || 'personal');
 }
+function composerDraftKey() {
+  return 'fluffy-draft:' + String(activeSpaceId || 'personal');
+}
+function saveComposerDraft(value) {
+  try {
+    const draft = String(value || '');
+    if (draft) localStorage.setItem(composerDraftKey(), draft);
+    else localStorage.removeItem(composerDraftKey());
+    return true;
+  } catch (error) {
+    if (!storageWarningShown) {
+      toast('Scold could not save your draft locally. Check storage space and permissions.');
+      storageWarningShown = true;
+    }
+    return false;
+  }
+}
+function restoreComposerDraft(value) {
+  const input = $('#agent-input');
+  if (!input) return;
+  let draft = '';
+  try {
+    draft = arguments.length ? String(value || '') : (localStorage.getItem(composerDraftKey()) || '');
+    if (arguments.length) saveComposerDraft(draft);
+  } catch { draft = ''; }
+  input.value = draft;
+  autoSizeComposer();
+}
+function readComposerDraft() {
+  try { return localStorage.getItem(composerDraftKey()) || ''; }
+  catch { return ''; }
+}
 function persistAgentThread() {
   const messages = snapshotThread();
-  try { localStorage.setItem(conversationStorageKey(), JSON.stringify(messages)); } catch {}
+  try {
+    localStorage.setItem(conversationStorageKey(), JSON.stringify(messages));
+    storageWarningShown = false;
+    return true;
+  } catch (error) {
+    if (!storageWarningShown) {
+      toast('Scold could not save this conversation locally. Your current messages may not survive a restart.');
+      storageWarningShown = true;
+    }
+    return false;
+  }
+}
+function scheduleThreadPersistence() {
+  if (threadPersistenceTimer) clearTimeout(threadPersistenceTimer);
+  threadPersistenceTimer = setTimeout(() => {
+    threadPersistenceTimer = null;
+    persistAgentThread();
+  }, 80);
+}
+function initializeThreadPersistence() {
+  const thread = $('#agent-thread');
+  if (!thread || typeof MutationObserver === 'undefined') return;
+  const observer = new MutationObserver(scheduleThreadPersistence);
+  observer.observe(thread, { childList: true, subtree: true, characterData: true });
+  window.addEventListener('beforeunload', () => {
+    if (threadPersistenceTimer) clearTimeout(threadPersistenceTimer);
+    threadPersistenceTimer = null;
+    persistAgentThread();
+  });
 }
 function restoreThread() {
   let messages = [];
@@ -105,6 +168,7 @@ function initializeSpaces() {
     saveSpaces();
     $('#agent-thread').replaceChildren();
     restoreThread();
+    restoreComposerDraft();
     restoreAgentTaskCheckpoint();
     restoreScreenTaskCheckpoint();
     toast('Switched to ' + activeSpace().name + '.');
@@ -237,23 +301,28 @@ function initializeChatChrome() {
   const startChat = () => startNewConversation();
   $('#new-chat').onclick = startChat;
   $('#header-new-chat').onclick = startChat;
-  $('#agent-input').addEventListener('input', autoSizeComposer);
+  const input = $('#agent-input');
+  restoreComposerDraft();
+  input.addEventListener('input', () => {
+    autoSizeComposer();
+    saveComposerDraft(input.value);
+  });
   window.addEventListener('keydown', event => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
       startNewConversation();
     }
   });
-  $('#agent-input').addEventListener('keydown', event => {
+  input.addEventListener('keydown', event => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       $('#agent-form').requestSubmit();
     }
   });
   $('.suggestion-card').forEach(button => button.addEventListener('click', () => {
-    $('#agent-input').value = button.dataset.prompt || '';
-    autoSizeComposer();
-    $('#agent-input').focus();
+    input.value = button.dataset.prompt || '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
   }));
 }
 
@@ -261,7 +330,11 @@ function initializeChatChrome() {
 initializeWindowControls();
 
 async function sendTask(text) {
-  if (activeAgentRun || activeScreenTask) { toast('Finish or stop the current task first.'); return; }
+  if (isSubmittingTask || activeAgentRun || activeScreenTask) {
+    toast('Finish or stop the current task first.');
+    return false;
+  }
+  isSubmittingTask = true;
   const history = $$('#agent-thread > [data-role]').slice(-12).map(node => ({
     role: node.dataset.role,
     content: messageText(node) + (node.fluffyArtifacts?.length ? '\nArtifacts: ' + JSON.stringify(node.fluffyArtifacts) : '')
@@ -270,18 +343,22 @@ async function sendTask(text) {
   addMessage('user', text);
   const answer = addMessage('assistant', 'Thinking…');
   answer.classList.add('is-pending');
+  persistAgentThread();
   setAgentMood('thinking', 'Understanding your request');
 
   try {
     const mode = $('#task-mode').value;
-    await runAgentTask(text, history, answer, mode, await takeOfficeContext(isLocalOfficeCommand(text)));
+    const officeContext = await takeOfficeContext(isLocalOfficeCommand(text));
+    await runAgentTask(text, history, answer, mode, officeContext);
   } catch (error) {
     answer.textContent = error.message || 'The request could not be completed.';
     setAgentMood('sad', 'Needs attention');
   } finally {
     answer.classList.remove('is-pending');
+    isSubmittingTask = false;
+    persistAgentThread();
   }
-  persistAgentThread();
+  return true;
 }
 
 async function startDesktopRoute(text, answer, mode, decisionSummary = '') {
@@ -343,8 +420,19 @@ $('#task-method').onchange = () => {
 };
 $('#refresh-screen').onclick = refreshWindows;
 $('#agent-form').addEventListener('submit', event => {
-  event.preventDefault(); const input = $('#agent-input'), text = input.value.trim();
-  if (!text) return; stopActiveDictation(); input.value = ''; sendTask(text);
+  event.preventDefault();
+  const input = $('#agent-input');
+  const text = input.value.trim();
+  if (!text) return;
+  if (isSubmittingTask || activeAgentRun || activeScreenTask) {
+    toast('Finish or stop the current task first. Your draft has been kept.');
+    return;
+  }
+  stopActiveDictation();
+  void sendTask(text);
+  input.value = '';
+  input.style.height = '';
+  saveComposerDraft('');
 });
 $('#mic').onclick = event => toggleLocalDictation(event.currentTarget, $('#agent-input'));
 $('#read-reply').onclick = readLastAgentReply;
@@ -419,6 +507,7 @@ loadVoicePreferences();
 initializeSessions();
 initializeOfficePicker();
 initializeSpaces();
+initializeThreadPersistence();
 restoreThread();
 renderActivity();
 initializeChatChrome();
