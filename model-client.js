@@ -35,7 +35,25 @@ function retryDelay(response, attempt) {
     const dateDelay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - Date.now();
     if (Number.isFinite(dateDelay) && dateDelay > 0) return Math.min(15000, dateDelay);
   }
-  return Math.min(8000, 1000 * (2 ** attempt));
+  const base = Math.min(8000, 1000 * (2 ** attempt));
+  return Math.round(base * (0.8 + Math.random() * 0.4));
+}
+
+function formatProviderError(provider, status, data = {}) {
+  const message = String(data?.error?.message || data?.message || '').trim();
+  const detail = message || 'The provider did not return an explanation.';
+  const normalized = detail.toLowerCase();
+  const name = provider === 'gemini' ? 'Gemini' : String(provider || 'AI provider');
+  if (status === 503 || /currently experiencing high demand|model is overloaded|temporarily overloaded/.test(normalized)) {
+    return name + ' is temporarily at capacity (HTTP 503). Scold retried the request, but the provider is still busy. This is a temporary service-capacity issue, not an invalid-API-key error. No desktop actions were run. Retry with a fresh preview in a moment, or choose another available model/provider in Settings.';
+  }
+  if (status === 429) {
+    return name + ' returned HTTP 429 (rate or quota limit). Check the provider usage and rate limits, then retry. No desktop actions were run. Provider message: ' + detail;
+  }
+  if (status === 401 || status === 403) {
+    return name + ' rejected the API key or its permissions (HTTP ' + status + '). Check the key and project access in Settings. ' + detail;
+  }
+  return detail + ' (HTTP ' + status + ').';
 }
 
 function abortableDelay(ms, signal) {
@@ -143,7 +161,7 @@ async function requestModel(settings, key, instructions, messages, image = null,
 
   const response = await fetchWithRetry(endpoint, { method: 'POST', headers, body: JSON.stringify(body) }, signal);
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error?.message || data.message || `Model request failed (${response.status}).`);
+  if (!response.ok) throw new Error(formatProviderError(provider, response.status, data));
   const output = data.output_text || data.choices?.[0]?.message?.content ||
     (data.content || []).filter(item => item.type === 'text').map(item => item.text).join('\n') ||
     (data.candidates?.[0]?.content?.parts || []).filter(item => !item.thought).map(item => item.text || '').join('\n') ||
@@ -152,4 +170,4 @@ async function requestModel(settings, key, instructions, messages, image = null,
   return output;
 }
 
-module.exports = { presets, providerConfig, providerDestination, requestModel, MAX_RETRIES, REQUEST_TIMEOUT_MS };
+module.exports = { presets, providerConfig, providerDestination, requestModel, formatProviderError, MAX_RETRIES, REQUEST_TIMEOUT_MS };
