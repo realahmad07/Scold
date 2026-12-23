@@ -157,6 +157,14 @@ function scoreYouTubeResult(query, title, channel) {
   return tokens.filter(token => haystack.includes(token)).length / tokens.length;
 }
 
+function normalizeYouTubeCandidates(value) {
+  // Page evaluation can return an unexpected by-value shape while YouTube is
+  // hydrating or replacing its search results. Treat it as no results instead
+  // of allowing a page value to crash the whole task.
+  if (!Array.isArray(value)) return [];
+  return value.filter(item => item && typeof item === 'object' && !Array.isArray(item));
+}
+
 class BrowserController {
   constructor(options = {}) {
     this.userDataPath = options.userDataPath || path.join(process.cwd(), '.scold-data');
@@ -449,12 +457,12 @@ class BrowserController {
       await sleep(250);
     }
     // Skip promoted cards and choose only a result with a strong artist/title match.
-    const candidates = await this.evaluate('(() => [...document.querySelectorAll("ytd-video-renderer")].map(card => {' +
+    const pageCandidates = await this.evaluate('(() => [...document.querySelectorAll("ytd-video-renderer")].map(card => {' +
       'const a = card.querySelector("a#video-title"); const channel = card.querySelector("#channel-name");' +
       'const ad = !!card.closest("ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer");' +
       'return {title:(a?.innerText||a?.getAttribute("aria-label")||"").trim(),url:a?.href||"",channel:(channel?.innerText||"").trim(),ad};' +
       '}).filter(x => x.title && x.url && !x.ad).slice(0,15))');
-    const ranked = (candidates || []).map(item => ({ ...item, score: scoreYouTubeResult(term, item.title, item.channel) }))
+    const ranked = normalizeYouTubeCandidates(pageCandidates).map(item => ({ ...item, score: scoreYouTubeResult(term, item.title, item.channel) }))
       .sort((a,b) => b.score - a.score);
     const best = ranked[0];
     if (!best || best.score < 0.6 || !/youtube\.com\/watch/.test(best.url)) {
@@ -519,5 +527,5 @@ function registerBrowser(options = {}) {
 
 module.exports = {
   BrowserController, CdpConnection, validateWebUrl,
-  browserCandidates, normalizeKey, scoreYouTubeResult, registerBrowser
+  browserCandidates, normalizeKey, scoreYouTubeResult, normalizeYouTubeCandidates, registerBrowser
 };

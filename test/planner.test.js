@@ -67,6 +67,12 @@ test('browser result summaries do not claim an unmatched song was played', () =>
   assert.match(summary, /Possible video/i);
 });
 
+test('browser result summaries tolerate malformed YouTube candidate data', () => {
+  assert.doesNotThrow(() => summarizeBrowserResult('browser_youtube_play', { found: false, candidates: { title: 'Unexpected object' } }));
+  assert.doesNotThrow(() => summarizeBrowserResult('browser_youtube_play', { found: false, candidates: [null, 'unexpected item'] }));
+  assert.match(summarizeBrowserResult('browser_youtube_play', { found: false, candidates: { title: 'Unexpected object' } }), /No confident YouTube match/);
+});
+
 
 test('model decision selects a natural chat response without tool steps', () => {
   const plan = parseAgentPlan(JSON.stringify({

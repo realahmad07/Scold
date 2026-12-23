@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { validateWebUrl, normalizeKey, scoreYouTubeResult, browserCandidates } = require('../browser');
+const { BrowserController, validateWebUrl, normalizeKey, scoreYouTubeResult, normalizeYouTubeCandidates, browserCandidates } = require('../browser');
 const DesktopActions = require('../desktop-actions');
 
 test('accepts only ordinary HTTP and HTTPS browser URLs', () => {
@@ -23,6 +23,36 @@ test('ranks YouTube candidates using both artist and title tokens', () => {
   assert.equal(scoreYouTubeResult('Karan Aujla Kya Baat Aa', 'Kya Baat Aa Official Video', 'Karan Aujla'), 1);
   assert.ok(scoreYouTubeResult('Karan Aujla Kya Baat Aa', 'Kya Baat Aa', 'Unknown') < 1);
   assert.equal(scoreYouTubeResult('Karan Aujla Kya Baat Aa', 'Other song', 'Different artist'), 0);
+});
+
+test('normalizes unexpected YouTube page result shapes to an empty candidate list', () => {
+  assert.deepEqual(normalizeYouTubeCandidates({ candidates: [{ title: 'Unexpected wrapper' }] }), []);
+  assert.deepEqual(normalizeYouTubeCandidates('temporarily unavailable'), []);
+  assert.deepEqual(normalizeYouTubeCandidates([null, 'bad item', { title: 'Usable' }]), [{ title: 'Usable' }]);
+});
+
+test('YouTube playback safely reports malformed page candidates and keeps valid playback working', async () => {
+  for (const malformed of [{ candidates: [] }, 'temporarily unavailable']) {
+    const controller = Object.create(BrowserController.prototype);
+    controller.search = async () => ({ site: 'youtube' });
+    controller.evaluate = async expression => expression.includes('.length') ? 2 : malformed;
+    controller.navigate = async () => assert.fail('A malformed page result must not be opened.');
+    const result = await controller.youtubePlay('Karan Aujla Kya Baat Aa');
+    assert.deepEqual(result, { found: false, query: 'Karan Aujla Kya Baat Aa', candidates: [] });
+  }
+
+  const controller = Object.create(BrowserController.prototype);
+  controller.search = async () => ({ site: 'youtube' });
+  controller.evaluate = async expression => expression.includes('.length') ? 2 : [
+    { title: 'Kya Baat Aa Official Video', channel: 'Karan Aujla', url: 'https://www.youtube.com/watch?v=test', ad: false }
+  ];
+  let openedUrl = '';
+  controller.navigate = async url => { openedUrl = url; };
+  controller.media = async () => ({ action: 'play', verified: true });
+  const result = await controller.youtubePlay('Karan Aujla Kya Baat Aa');
+  assert.equal(openedUrl, 'https://www.youtube.com/watch?v=test');
+  assert.equal(result.found, true);
+  assert.equal(result.playback.verified, true);
 });
 
 test('prefers the requested browser when constructing Windows executable candidates', () => {

@@ -45,7 +45,7 @@ function summarizeBrowserResult(tool, value) {
   const excerpt = String(page.text || result.text || '').replace(/\s+/g, ' ').trim().slice(0, 220);
   if (tool === 'browser_youtube_play') {
     if (!result.found) {
-      const candidates = (result.candidates || []).slice(0, 3)
+      const candidates = (Array.isArray(result.candidates) ? result.candidates : []).filter(item => item && typeof item === 'object' && !Array.isArray(item)).slice(0, 3)
         .map(item => (item.title || 'Untitled') + (item.channel ? ' — ' + item.channel : ''));
       return candidates.length
         ? 'No confident YouTube match was selected. Possible results: ' + candidates.join(' | ')

@@ -493,6 +493,7 @@ const providerHelp = {
 function populateProvider(changed = false) {
   const id = $('#provider').value, preset = settings.providers[id];
   if (!preset) return;
+  $('#groq-keys-link').hidden = id !== 'groq';
   const keyInput = $('#api-key');
   if (changed) {
     $('#model').value = preset.model;
@@ -513,6 +514,10 @@ function populateProvider(changed = false) {
       : 'No key saved for ' + (providerLabels[id] || id) + '.';
   $('#provider-help').textContent = providerHelp[id] || 'Configure the model endpoint and API credentials for this provider.';
 }
+$('#groq-keys-link').addEventListener('click', event => {
+  event.preventDefault();
+  window.fluffy.openUrl('https://console.groq.com/keys').catch(error => toast(error.message || 'Could not open Groq Console.'));
+});
 $('#settings-open').onclick = async () => {
   try {
     const [savedSettings, appearance] = await Promise.all([
