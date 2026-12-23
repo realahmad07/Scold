@@ -2,6 +2,71 @@
 let activeScreenTask = null;
 let lastLocalScreenAction = null;
 
+function screenTaskCheckpointKey(spaceId = 'personal') {
+  return 'fluffy-screen-task:' + String(spaceId || 'personal');
+}
+function saveScreenTaskCheckpoint(task, state = 'ready') {
+  if (!task) return null;
+  const checkpoint = {
+    version: 1, text: String(task.text || '').slice(0, 8000),
+    mode: task.mode || 'ask', fullDesktop: task.fullDesktop === true,
+    displayId: String(task.displayId || ''), sourceId: String(task.sourceId || ''),
+    progress: (task.progress || []).slice(-40).map(item => String(item).slice(0, 600)),
+    pendingDirections: (task.pendingDirections || []).slice(-8).map(item => String(item).slice(0, 600)),
+    sessionSteps: Number(task.sessionSteps || 0), currentAction: String(task.currentAction || '').slice(0, 240),
+    state, spaceId: String(task.spaceId || activeSpaceId || 'personal'), updatedAt: Date.now()
+  };
+  try {
+    localStorage.setItem(screenTaskCheckpointKey(checkpoint.spaceId), JSON.stringify(checkpoint));
+    return checkpoint;
+  } catch { return null; }
+}
+function clearScreenTaskCheckpoint(spaceId = 'personal') {
+  try { localStorage.removeItem(screenTaskCheckpointKey(spaceId)); } catch {}
+}
+function restoreScreenTaskCheckpoint() {
+  let checkpoint;
+  try {
+    checkpoint = JSON.parse(localStorage.getItem(screenTaskCheckpointKey(activeSpaceId || 'personal')) || 'null');
+  } catch { return; }
+  if (!checkpoint || checkpoint.version !== 1 || !checkpoint.text ||
+      Date.now() - Number(checkpoint.updatedAt || 0) > 30 * 86400000) {
+    if (checkpoint) clearScreenTaskCheckpoint(activeSpaceId || 'personal');
+    return;
+  }
+  if ($('#agent-thread')?.querySelector('[data-screen-task-checkpoint]')) return;
+  const card = document.createElement('div');
+  card.className = 'assistant-message screen-task-resume-card';
+  card.dataset.role = 'assistant';
+  card.dataset.screenTaskCheckpoint = 'true';
+  const uncertain = checkpoint.state === 'executing' || !!checkpoint.currentAction;
+  card.textContent = uncertain
+    ? 'A desktop task was interrupted during an action that may have completed. Fluffy will inspect the current display before deciding what to do next: ' + (checkpoint.currentAction || 'last action batch') + '.'
+    : 'A saved desktop task is ready to continue: ' + checkpoint.text.slice(0, 190);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'primary-button';
+  button.textContent = 'Inspect and resume';
+  button.onclick = async () => {
+    if (activeScreenTask) return;
+    button.disabled = true;
+    const task = {
+      text: checkpoint.text, body: $('#agent-thread'), answer: card, mode: checkpoint.mode || 'ask',
+      fullDesktop: checkpoint.fullDesktop === true, displayId: checkpoint.displayId || null,
+      sourceId: checkpoint.sourceId || null, progress: (checkpoint.progress || []).slice(-40),
+      pendingDirections: (checkpoint.pendingDirections || []).slice(-8),
+      captureId: null, stopped: false, paused: false, busy: false, sessionSteps: 0,
+      spaceId: checkpoint.spaceId || activeSpaceId || 'personal'
+    };
+    if (uncertain) task.progress.push('RECOVERY: The app stopped during an action batch. Inspect the current display and determine what actually happened. Do not repeat an irreversible action unless the user confirms it is still needed.');
+    activeScreenTask = task;
+    await previewScreenRound(task);
+  };
+  card.append(button);
+  $('#agent-thread')?.append(card);
+  $('#welcome-panel')?.classList.add('hidden');
+}
+
 function parseLocalScreenCommand(text, previous) {
   return DesktopActions.parseCommand(text, previous);
 }
@@ -50,6 +115,7 @@ function addScreenSteeringControls(answer, task) {
     if (!direction) return;
     task.pendingDirections.push(direction);
     task.pendingDirections = task.pendingDirections.slice(-8);
+    saveScreenTaskCheckpoint(task, 'ready');
     const note = document.createElement('p');
     note.className = 'screen-direction-note';
     note.textContent = 'Direction queued: ' + direction;
@@ -64,6 +130,7 @@ function pauseForManualControl(task) {
   if (!task || activeScreenTask !== task) return;
   task.paused = true;
   task.busy = false;
+  saveScreenTaskCheckpoint(task, 'paused');
   if (task.captureId) window.fluffy.discardDesktopPreview(task.captureId);
   task.captureId = null;
   const answer = task.answer;
@@ -77,7 +144,9 @@ function pauseForManualControl(task) {
   resume.onclick = async () => {
     resume.disabled = true;
     task.paused = false;
+    task.sessionSteps = 0;
     task.progress.push('The user took manual control. Reinspect the current display before continuing.');
+    saveScreenTaskCheckpoint(task, 'ready');
     await previewScreenRound(task);
   };
   answer.append(note, resume);
@@ -118,6 +187,7 @@ function finishScreenTask(task, message, mood = 'idle') {
   task.captureId = null;
   if (activeScreenTask === task) activeScreenTask = null;
   task.answer.textContent = message;
+  clearScreenTaskCheckpoint(task.spaceId || activeSpaceId || 'personal');
   if (task.progress.length) {
     const list = document.createElement('ol');
     list.className = 'screen-action-list';
@@ -147,8 +217,10 @@ async function analyzeScreenTask(text, body, answer, mode) {
     text, body, answer, mode, fullDesktop,
     displayId: fullDesktop ? selection.slice('screen:'.length) : null,
     sourceId: fullDesktop ? null : selection,
-    progress: [], captureId: null, stopped: false, pendingDirections: []
+    progress: [], captureId: null, stopped: false, pendingDirections: [],
+    sessionSteps: 0, currentAction: '', spaceId: activeSpaceId || 'personal'
   };
+  saveScreenTaskCheckpoint(task, 'ready');
   activeScreenTask = task;
   await previewScreenRound(task);
 }
@@ -156,7 +228,8 @@ async function analyzeScreenTask(text, body, answer, mode) {
 async function previewScreenRound(task) {
   if (task.paused) return;
   if (task.stopped) return finishScreenTask(task, 'Task stopped.');
-  if (task.progress.length >= 32) return finishScreenTask(task, 'This session reached its 32-step safety checkpoint. Review the current desktop and continue with a new instruction.', 'sad');
+  if (task.sessionSteps >= 32) return pauseForManualControl(task, 'This task reached a 32-step execution checkpoint. Your progress is saved; continue from a fresh display preview when ready.');
+  saveScreenTaskCheckpoint(task, 'capturing');
   try {
     setAgentMood('analyzing', 'Capturing the selected window…');
     const capture = task.fullDesktop
@@ -253,7 +326,11 @@ async function previewScreenRound(task) {
         summary.textContent = String(plan.summary || 'Here is the next step.');
         answer.append(summary);
         if (plan.status === 'done') return finishScreenTask(task, summary.textContent, 'happy');
-        if (plan.status === 'needs_user' || !plan.actions.length) return finishScreenTask(task, summary.textContent, 'sad');
+        if (plan.status === 'needs_user') {
+          task.progress.push('Human action required: ' + summary.textContent);
+          return pauseForManualControl(task, summary.textContent);
+        }
+        if (!plan.actions.length) return finishScreenTask(task, summary.textContent, 'sad');
         const list = document.createElement('ol');
         list.className = 'screen-action-list';
         for (const action of plan.actions) {
@@ -292,6 +369,8 @@ async function previewScreenRound(task) {
           if (task.stopped) return finishScreenTask(task, 'Task stopped.');
           task.busy = true;
           answer.textContent = 'Running the proposed steps…';
+          task.currentAction = plan.actions.map(describeScreenAction).join('; ');
+          saveScreenTaskCheckpoint(task, 'executing');
           const stopRunning = document.createElement('button');
           stopRunning.type = 'button'; stopRunning.textContent = 'Stop after this step';
           stopRunning.onclick = () => { task.stopped = true; stopRunning.disabled = true; stopRunning.textContent = 'Stopping…'; };
@@ -302,7 +381,10 @@ async function previewScreenRound(task) {
             sourceId: result.sourceId, width: result.width, height: result.height, actions: plan.actions
           });
           task.progress.push(`${summary.textContent} ${plan.actions.map(describeScreenAction).join('; ')}`);
+          task.sessionSteps += plan.actions.length;
+          task.currentAction = '';
           task.busy = false;
+          saveScreenTaskCheckpoint(task, 'ready');
           await previewScreenRound(task);
         };
         if (task.mode === 'act') await run();
