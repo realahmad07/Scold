@@ -3,6 +3,7 @@ const { ipcMain, dialog, BrowserWindow } = require('electron');
 const { Document, Paragraph, HeadingLevel, Packer } = require('docx');
 const PptxGenJS = require('pptxgenjs');
 const ExcelJS = require('exceljs');
+const artifactFormats = { document: ['docx', 'pdf', 'txt', 'md'], presentation: ['pptx'], spreadsheet: ['xlsx'] };
 
 function normalizeArtifact(input) {
   const kind = ['document', 'presentation', 'spreadsheet'].includes(input?.kind) ? input.kind : 'document';
@@ -68,8 +69,7 @@ async function renderArtifact(artifact, format) {
 function registerArtifacts(getWindow) {
   ipcMain.handle('fluffy:artifact:save', async (_event, payload) => {
     const artifact = normalizeArtifact(payload?.artifact), format = String(payload?.format || '');
-    const formats = { document: ['docx', 'pdf', 'txt', 'md'], presentation: ['pptx'], spreadsheet: ['xlsx'] };
-    if (!formats[artifact.kind].includes(format)) throw new Error('Choose a supported export format.');
+    if (!artifactFormats[artifact.kind].includes(format)) throw new Error('Choose a supported export format.');
     const picked = await dialog.showSaveDialog(getWindow(), {
       title: 'Save ' + artifact.kind, defaultPath: artifact.title.replace(/[<>:"/\\|?*]/g, '_') + '.' + format,
       filters: [{ name: format.toUpperCase() + ' file', extensions: [format] }]
@@ -80,4 +80,4 @@ function registerArtifacts(getWindow) {
     return { path: picked.filePath };
   });
 }
-module.exports = { registerArtifacts, normalizeArtifact };
+module.exports = { registerArtifacts, normalizeArtifact, renderArtifact, artifactFormats };

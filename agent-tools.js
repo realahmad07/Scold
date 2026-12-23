@@ -1,7 +1,7 @@
 let activeAgentRun = null;
 function parseAgentPlan(raw) {
   const plan = JSON.parse(String(raw || '').trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
-  const allowed = ['create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'open_app', 'open_url'];
+  const allowed = ['create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'open_app', 'open_url'];
   if (!Array.isArray(plan.steps) || plan.steps.length > 5 || plan.steps.some(step => !allowed.includes(step.tool) || !step.args || typeof step.args !== 'object')) {
     throw new Error('The model returned an unusable plan. Try again.');
   }
@@ -13,6 +13,9 @@ function describeAgentStep(step) {
     create_artifact: 'Create ' + (a.kind || 'document') + ': ' + (a.title || 'Untitled'),
     pick_file: 'Choose a file to read', pick_folder: 'Choose a folder to list',
     read_folder_file: 'Read ' + (a.name || 'selected file'), open_app: 'Open ' + (a.name || 'application'),
+    write_folder_file: 'Write ' + (a.name || 'text file'),
+    create_folder_artifact: 'Create file ' + (a.name || 'artifact'),
+    read_clipboard: 'Read clipboard text', write_clipboard: 'Copy text to clipboard',
     open_url: 'Open ' + (a.url || 'web page')
   })[step.tool];
 }
@@ -37,6 +40,44 @@ async function reviewObservation(answer, value, provider, run) {
   panel.append(label, details); answer.append(panel);
   const approved = await chooseRunAction(panel, 'Send content and continue', run);
   panel.remove(); return approved;
+}
+async function runFolderWrite(stage, step, mode, run) {
+  const input = step.tool === 'write_folder_file'
+    ? { type: 'text', name: step.args.name, content: step.args.content }
+    : { type: 'artifact', name: step.args.name, artifact: step.args.artifact };
+  const prepared = await window.fluffy.prepareFolderWrite(input);
+  const panel = document.createElement('div'); panel.className = 'observation-preview'; panel.dataset.private = 'true';
+  const label = document.createElement('p');
+  label.textContent = (prepared.replacing ? 'Replace ' : 'Create ') + prepared.name + ' in ' + prepared.folder;
+  panel.append(label);
+  if (prepared.replacing) {
+    const details = document.createElement('details'), heading = document.createElement('summary'), before = document.createElement('pre');
+    heading.textContent = 'Current content'; before.textContent = prepared.before; details.append(heading, before); panel.append(details);
+  }
+  const heading = document.createElement('p'), preview = document.createElement('pre');
+  heading.textContent = 'Proposed content'; preview.textContent = prepared.preview; panel.append(heading, preview); stage.append(panel);
+  try {
+    if (run.stopped) return null;
+    if ((mode === 'ask' || prepared.replacing) && !await chooseRunAction(panel, prepared.replacing ? 'Replace file' : 'Create file', run)) return null;
+    if (run.stopped) return null;
+    const result = await window.fluffy.commitFolderWrite(prepared.id);
+    return (result.replaced ? 'Replaced ' : 'Created ') + result.name + '.';
+  } finally {
+    window.fluffy.discardFolderWrite(prepared.id); panel.remove();
+  }
+}
+async function runClipboardWrite(stage, text, mode, run) {
+  const panel = document.createElement('div'); panel.className = 'observation-preview'; panel.dataset.private = 'true';
+  const label = document.createElement('p'), preview = document.createElement('pre');
+  label.textContent = 'Text to copy to the Windows clipboard'; preview.textContent = String(text || '');
+  panel.append(label, preview); stage.append(panel);
+  try {
+    if (run.stopped) return null;
+    if (mode === 'ask' && !await chooseRunAction(panel, 'Copy text', run)) return null;
+    if (run.stopped) return null;
+    const result = await window.fluffy.writeClipboard(text);
+    return 'Copied ' + result.characters + ' characters to the clipboard.';
+  } finally { panel.remove(); }
 }
 async function runAgentTask(text, history, answer, mode) {
   if (activeAgentRun) { answer.textContent = 'A task is already running. Stop it before starting another.'; return; }
@@ -67,6 +108,16 @@ async function runAgentTask(text, history, answer, mode) {
         let result;
         if (step.tool === 'create_artifact') {
           createArtifactCard(answer, step.args); result = 'Created editable ' + step.args.kind + ' in the conversation.';
+        } else if (step.tool === 'write_folder_file' || step.tool === 'create_folder_artifact') {
+          result = await runFolderWrite(stage, step, mode, run);
+          if (!result) break;
+        } else if (step.tool === 'read_clipboard') {
+          const content = 'Clipboard text:\n' + await window.fluffy.readClipboard();
+          if (!await reviewObservation(answer, content, response.provider, run)) { run.stopped = true; break; }
+          result = content;
+        } else if (step.tool === 'write_clipboard') {
+          result = await runClipboardWrite(stage, step.args.text, mode, run);
+          if (!result) break;
         } else if (step.tool === 'pick_file') {
           const file = await window.fluffy.pickFile(); if (!file) { run.stopped = true; break; }
           const content = 'File: ' + file.name + '\n' + file.text;

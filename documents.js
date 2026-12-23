@@ -88,4 +88,4 @@ function registerDocuments(getWindow) {
     await shell.openExternal(url.toString()); return { opened: url.toString() };
   });
 }
-module.exports = { registerDocuments, extractDocumentText };
+module.exports = { registerDocuments, extractDocumentText, getChosenFolder: () => chosenFolder };
