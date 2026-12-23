@@ -335,26 +335,27 @@ async function sendTask(text) {
     return false;
   }
   isSubmittingTask = true;
-  const history = $$('#agent-thread > [data-role]').slice(-12).map(node => ({
-    role: node.dataset.role,
-    content: messageText(node) + (node.fluffyArtifacts?.length ? '\nArtifacts: ' + JSON.stringify(node.fluffyArtifacts) : '')
-  }));
-  recordActivity(text);
-  addMessage('user', text);
-  const answer = addMessage('assistant', 'Thinking…');
-  answer.classList.add('is-pending');
-  persistAgentThread();
-  setAgentMood('thinking', 'Understanding your request');
-
+  let answer = null;
   try {
+    const history = $$('#agent-thread > [data-role]').slice(-12).map(node => ({
+      role: node.dataset.role,
+      content: messageText(node) + (node.fluffyArtifacts?.length ? '\nArtifacts: ' + JSON.stringify(node.fluffyArtifacts) : '')
+    }));
+    recordActivity(text);
+    addMessage('user', text);
+    answer = addMessage('assistant', 'Thinking…');
+    answer.classList.add('is-pending');
+    persistAgentThread();
+    setAgentMood('thinking', 'Understanding your request');
+
     const mode = $('#task-mode').value;
     const officeContext = await takeOfficeContext(isLocalOfficeCommand(text));
     await runAgentTask(text, history, answer, mode, officeContext);
   } catch (error) {
-    answer.textContent = error.message || 'The request could not be completed.';
-    setAgentMood('sad', 'Needs attention');
+    if (answer) answer.textContent = error.message || 'The request could not be completed.';
+    try { setAgentMood('sad', 'Needs attention'); } catch {}
   } finally {
-    answer.classList.remove('is-pending');
+    answer?.classList.remove('is-pending');
     isSubmittingTask = false;
     persistAgentThread();
   }
