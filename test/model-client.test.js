@@ -7,7 +7,7 @@ test('Groq is configured as an OpenAI-compatible provider', () => {
   assert.equal(presets.groq.base, 'https://api.groq.com/openai/v1');
   assert.equal(presets.groq.mode, 'chat-completions');
   const config = providerConfig({ provider: 'groq' });
-  assert.equal(config.model, 'openai/gpt-oss-120b');
+  assert.equal(config.model, 'qwen/qwen3.8-27b');
   assert.equal(config.mode, 'chat-completions');
   assert.equal(providerDestination({ provider: 'groq' }), 'api.groq.com');
 });
