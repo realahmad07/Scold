@@ -1,4 +1,5 @@
 let activeAgentRun = null;
+const MAX_TASK_ROUNDS = 24;
 function parseAgentPlan(raw) {
   const plan = JSON.parse(String(raw || '').trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
   const allowed = ['create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document', 'edit_office_document', 'save_office_document', 'open_app', 'open_url', 'browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_type', 'browser_press_key', 'browser_media', 'browser_youtube_play', 'browser_tabs', 'browser_start'];
@@ -239,7 +240,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       stage.textContent = result || 'Office action stopped.';
       return;
     }
-    for (let round = run.round; round < 24 && !run.stopped; round++) {
+    const roundLimit = run.round + MAX_TASK_ROUNDS;
+    for (let round = run.round; round < roundLimit && !run.stopped; round++) {
       run.round = round;
       run.currentStep = '';
       saveAgentTaskCheckpoint(run, 'planning');
@@ -412,7 +414,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         return;
       }
     }
-    if (!run.stopped) run.round = 24;
+    if (!run.stopped) run.round = roundLimit;
     const saved = saveAgentTaskCheckpoint(run, run.stopped ? 'paused' : 'ready', run.currentStep || '');
     answer.append(document.createTextNode(run.stopped ? ' Task paused.' : ' The 24-round task limit was reached. Continue when ready.'));
     addResumeTaskControl(answer, saved, run.stopped ? 'Resume task' : 'Continue task');
@@ -434,5 +436,5 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
 
 // Export the pure plan helpers for the offline Node test suite.
 if (typeof module === 'object' && module.exports) {
-  module.exports = { parseAgentPlan, describeAgentStep, summarizeBrowserResult, MAX_TASK_ROUNDS: 24 };
+  module.exports = { parseAgentPlan, describeAgentStep, summarizeBrowserResult, MAX_TASK_ROUNDS };
 }
