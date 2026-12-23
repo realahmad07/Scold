@@ -1,0 +1,56 @@
+# Architecture
+
+Fluffy Scold is an Electron application with two visible windows. The cloud companion is a small, movable overlay. The agent window contains the conversation, task controls, and settings. Expanding changes the size of that same conversation.
+
+~~~mermaid
+flowchart LR
+  User[User] --> Cloud[Cloud companion]
+  Cloud --> Agent[Agent renderer]
+  Agent --> Bridge[Preload bridge]
+  Bridge --> Main[Electron main process]
+  Main --> Planner[Task planner]
+  Planner --> Model[Configured model adapter]
+  Main --> Desktop[Selected window controller]
+  Main --> Files[Local file and app tools]
+  Main --> Exports[Artifact exporters]
+  Main --> Voice[Windows voice helper]
+  Agent --> History[Local conversation history]
+~~~
+
+## Process responsibilities
+
+| Component | Responsibility |
+| --- | --- |
+| Agent renderer | Displays messages, task plans, previews, editable artifacts, settings, and conversation history. |
+| Companion renderer | Displays the animated cloud and its current mood. Clicking it opens the agent. |
+| Preload bridge | Exposes the specific application operations the renderers call through Electron IPC. |
+| Main process | Owns windows, tray, shortcuts, settings, and the registration of application handlers. |
+| Model adapter | Converts a common conversation request into the selected provider’s format and returns the model’s text. |
+| Planner | Requests a JSON plan, supplies prior approved observations, and returns the next steps to the renderer. |
+| Desktop controller | Lists windows, captures a selected preview, asks the model for visible next actions, and performs approved Windows input actions. |
+| Document tools | Open Windows pickers, extract supported document text, list a chosen folder, launch apps, and open web links. |
+| Artifact exporters | Turn editable conversation artifacts into Word, PDF, text, Markdown, PowerPoint, or Excel files. |
+| Voice helper | Uses Windows System.Speech for local dictation and reports interim and final text to the agent. |
+| Sessions | Store the current conversation and up to ten archives in the application’s local browser storage. |
+
+## Request path
+
+1. The renderer records the user request and selected task mode.
+2. Connected-tool requests go to the planner through the preload bridge.
+3. The model adapter submits the prompt and recent conversation. The planner asks for a reply and up to five tool steps.
+4. The renderer displays the plan. The selected mode determines whether to wait for approval, run the steps, or display the plan only.
+5. A chosen file or folder is previewed locally. The user can approve the content for the next model request.
+6. Results can trigger another planning round. The renderer stops after five rounds or when the user stops the task.
+7. Artifacts remain editable in the conversation until the user chooses a save destination.
+
+## Window control path
+
+The desktop controller receives the selected window identifier. It returns a local preview and a reference for that capture. The renderer displays the image and the destination provider. After approval, the controller requests the next plan from the model. The plan contains clicks, typing, key presses, or scrolling.
+
+In Ask first mode, the renderer presents the proposed actions for review. In Act and report mode, supported actions run after the preview has been shared. A fresh preview is requested for each subsequent round. The loop ends on completion, a stop request, a request for user assistance, or the round limit.
+
+## Data locations
+
+Settings and provider keys are stored in the app’s Windows user-data directory. Conversation history lives in the renderer’s local storage. File content is read only after the user selects a file or folder. Window images are temporary previews in the main process and are shared only when the user chooses the share action.
+
+The current implementation uses a foreground Windows input controller. It does not provide continuous screen streaming or background input into arbitrary applications.
