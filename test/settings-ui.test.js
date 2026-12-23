@@ -50,3 +50,24 @@ test('history cleanup includes activity namespaces without deleting settings or 
   assert.ok(!clear.includes('provider-groq'));
   assert.ok(!clear.includes('fluffy-spaces'));
 });
+
+test('Groq remains visible when an older main process returns an incomplete provider list', () => {
+  const vm = require('node:vm');
+  const app = read('app.js');
+  const helper = app.match(/function ensureProviderRegistry\(savedSettings\) \{[\\s\\S]*?\n\}/)?.[0];
+  assert.ok(helper, 'renderer fallback registry helper must exist');
+  const ensureProviderRegistry = vm.runInNewContext('(' + helper.replace(/^function ensureProviderRegistry/, 'function ensureProviderRegistry') + '; ensureProviderRegistry)');
+  const settings = { providers: { openai: { base: 'https://api.openai.com/v1' } } };
+  const registry = ensureProviderRegistry(settings);
+  assert.ok(registry.groq);
+  assert.equal(registry.groq.base, 'https://api.groq.com/openai/v1');
+  assert.equal(registry.groq.mode, 'chat-completions');
+  assert.equal(registry.groq.model, 'qwen/qwen3.8-27b');
+  assert.ok(Object.keys(registry).includes('groq'));
+});
+
+test('Settings merges its fallback provider registry before populating the selector', () => {
+  const app = read('app.js');
+  const load = app.slice(app.indexOf("$('#settings-open').onclick"), app.indexOf("$('#companion-image-pick')"));
+  assert.ok(load.indexOf('ensureProviderRegistry(settings)') < load.indexOf("$('#provider').replaceChildren"));
+});
