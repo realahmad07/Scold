@@ -88,9 +88,9 @@
           </div>
 
           <div id="screen-panel" class="screen-panel" hidden>
-            <label for="screen-window-select">Choose the app window to work with</label>
-            <div><select id="screen-window-select"><option value="">Choose a window…</option></select><button type="button" id="refresh-screen">Refresh</button></div>
-            <small>Preview and approve every screen share before it reaches your model.</small>
+            <label for="screen-window-select">Choose a display or app window</label>
+            <div><select id="screen-window-select"><option value="">Choose a display or app…</option></select><button type="button" id="refresh-screen">Refresh</button></div>
+            <small>Fluffy can work across the selected display or focus on one app. Review each screen preview before sharing it with your model.</small>
           </div>
 
           <label class="sr-only" for="agent-input">Message Fluffy</label>
@@ -103,7 +103,7 @@
                 <summary title="Task settings" aria-label="Task settings">⚙</summary>
                 <div class="task-settings-popover">
                   <label>Work method
-                    <select id="task-method"><option value="tools">Connected tools and browser</option><option value="screen">On-screen control</option></select>
+                    <select id="task-method"><option value="tools">Connected tools and browser</option><option value="screen">Full desktop & app control</option></select>
                   </label>
                   <label>Approval mode
                     <select id="task-mode"><option value="ask">Ask before actions</option><option value="act">Act and report</option><option value="plan">Plan only</option></select>
