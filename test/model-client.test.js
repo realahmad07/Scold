@@ -85,3 +85,26 @@ test('Gemini 429 errors are distinguished from temporary 503 capacity failures',
 test('authentication errors point to key and project settings', () => {
   assert.match(formatProviderError('gemini', 401, { error: { message: 'Invalid API key.' } }), /API key/i);
 });
+
+test('Groq requests use the provider key with the chat-completions endpoint', async () => {
+  const originalFetch = global.fetch;
+  let request;
+  global.fetch = async (url, options) => {
+    request = { url, options, body: JSON.parse(options.body) };
+    return { ok: true, json: async () => ({ choices: [{ message: { content: 'Groq is connected.' } }] }) };
+  };
+  try {
+    const output = await requestModel(
+      { provider: 'groq' },
+      'test-groq-key',
+      'Answer clearly.',
+      [{ role: 'user', content: 'Verify the connection.' }]
+    );
+    assert.equal(output, 'Groq is connected.');
+    assert.equal(request.url, 'https://api.groq.com/openai/v1/chat/completions');
+    assert.equal(request.options.headers.Authorization, 'Bearer test-groq-key');
+    assert.equal(request.body.model, 'qwen/qwen3.8-27b');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
