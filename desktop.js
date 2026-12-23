@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { providerDestination, requestModel } = require('./model-client');
 const DesktopActions = require('./desktop-actions');
+const { resolveDisplayForSource } = require('./desktop-targets');
 
 function desktopExecutable() {
   return app.isPackaged
@@ -90,17 +91,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     }
   }
   function displayForSource(source) {
-    // Electron exposes the monitor id in display_id on supported platforms.
-    // Keep the source-id fallback as well: some Windows builds return an empty
-    // display_id even though the screen:<display-id>:<source> id is complete.
-    const sourceId = String(source?.id || '');
-    const candidates = [
-      source?.display_id,
-      sourceId.match(/^screen:([^:]+)/)?.[1],
-      sourceId.split(':')[1]
-    ].filter(value => value !== undefined && value !== null && String(value).length)
-      .map(String);
-    return screen.getAllDisplays().find(display => candidates.includes(String(display.id))) || null;
+    return resolveDisplayForSource(source, screen.getAllDisplays());
   }
   ipcMain.handle('fluffy:desktop:windows', async () => {
     const sources = await windows({ width: 1, height: 1 });
@@ -115,11 +106,20 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       const display = displayForSource(source);
       if (!display) return null;
       const b = display.bounds;
-      return { id: source.id, displayId: String(display.id), name: 'Full screen · ' + b.width + ' × ' + b.height, bounds: b };
+      return {
+        id: source.id,
+        displayId: String(display.id),
+        name: 'Entire display (full screen) · ' + b.width + ' × ' + b.height,
+        bounds: b
+      };
     }).filter(Boolean);
     const appWindows = windowSources.filter(source => source.name && !/Fluffy Scold/i.test(source.name))
       .map(source => ({ id: source.id, name: source.name }));
-    return { displays, windows: appWindows };
+    return {
+      displays,
+      windows: appWindows,
+      unmappedDisplays: Math.max(0, screenSources.length - displays.length)
+    };
   });
   ipcMain.handle('fluffy:desktop:capture-screen', async (_event, displayId) => {
     return withoutScoldWindows(async () => {
@@ -131,14 +131,14 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       const { width, height } = thumbnail.getSize();
       const captureId = randomUUID(), image = thumbnail.toDataURL();
       captures.set(captureId, {
-        scope: 'screen', name: 'Full screen', displayId: String(display.id),
+        scope: 'screen', name: 'Entire display (full screen)', displayId: String(display.id),
         displayBounds: { ...display.bounds }, sourceId: source.id, image, width, height, createdAt: Date.now()
       });
       for (const [id, capture] of captures) if (Date.now() - capture.createdAt > 5 * 60000) captures.delete(id);
       let provider = 'your configured AI provider';
       try { provider = providerDestination(readSettings()) || provider; } catch {}
       return {
-        captureId, scope: 'screen', name: 'Full screen', displayId: String(display.id),
+        captureId, scope: 'screen', name: 'Entire display (full screen)', displayId: String(display.id),
         displayBounds: { ...display.bounds }, sourceId: source.id, image, width, height, provider
       };
     });
@@ -148,7 +148,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     if (!source) throw new Error('That window closed. Refresh the window list and choose it again.');
     let thumbnail = source.thumbnail;
     if (!hasWindowDetail(thumbnail)) {
-      const handle = source.id.match(/^window:(\d+):/);
+      const handle = source.id.match(/^window:(\\d+):/);
       if (!handle) throw new Error('That window could not be previewed. Restore it and choose it again.');
       thumbnail = await captureWithHelper(handle[1]);
     }
@@ -208,7 +208,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       const display = screen.getAllDisplays().find(item => String(item.id) === String(payload?.displayId || ''));
       if (!display) throw new Error('The selected display is no longer connected. Refresh targets before continuing.');
       const bounds = display.bounds, scale = Number(display.scaleFactor) || 1;
-      const result = await withoutScoldWindows(() => runDesktopHelper({
+      await withoutScoldWindows(() => runDesktopHelper({
         fullDesktop: true, width, height,
         screenLeft: Math.round(bounds.x * scale), screenTop: Math.round(bounds.y * scale),
         screenWidth: Math.round(bounds.width * scale), screenHeight: Math.round(bounds.height * scale),
@@ -218,7 +218,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     }
     const sourceId = String(payload?.sourceId || '');
     const source = (await windows({ width: 1, height: 1 })).find(item => item.id === sourceId);
-    const handle = sourceId.match(/^window:(\d+):/);
+    const handle = sourceId.match(/^window:(\\d+):/);
     if (!source || !handle) throw new Error('The selected window closed. Choose it again before continuing.');
     await runDesktopHelper({ windowHandle: handle[1], width, height, actions });
     return { count: actions.length, scope: 'window', windowName: source.name };
