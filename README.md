@@ -118,7 +118,7 @@ The installer is written under the project’s dist folder. The build is unsigne
 - [Workflows](docs/workflows.md) includes the expanded **Try a task** guide, task modes, file selection, exports, voice, browser automation, and full-desktop control.
 - [Browser automation](docs/browser-automation.md) explains the managed browser profile, supported actions, privacy and safety limits.
 - [Development guide](docs/development.md) covers setup, extension points, and packaging.
-- [Competitive review](docs/competitive-review.md) compares Scold with Claude Cowork, OpenAI Skydive and Meta Muse, including the next roadmap.
+- [Competitive review](docs/competitive-review.md) compares Scold with Claude Cowork, OpenAI Skydive, OpenAI Dots and Meta Muse, with a capability-by-capability roadmap.
 
 ## License
 
