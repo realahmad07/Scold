@@ -10,11 +10,11 @@ const { resolveDisplayForSource } = require('../desktop-targets');
 
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
-test('screen picker exposes distinct full-screen and single-app scopes', async () => {
+test('screen picker exposes explicit entire-display and single-app scopes', async () => {
   const html = read('index.html');
   const app = read('app.js');
-  assert.match(html, /Choose full screen or app window/);
-  assert.match(html, /Full screen<\/strong> controls the whole selected display/);
+  assert.match(html, /Choose an entire display \(full screen\) or one app window/);
+  assert.match(html, /Entire display \(full screen\)<\/strong> controls the selected monitor across all visible apps/);
   assert.match(html, /App window<\/strong> limits control to one selected app/);
 
   const refreshSource = app.match(/async function refreshWindows\(\) \{[\s\S]*?\n\}/)?.[0];
@@ -54,7 +54,7 @@ test('screen picker exposes distinct full-screen and single-app scopes', async (
   vm.createContext(context);
   await vm.runInContext(refreshSource + '\nrefreshWindows();', context);
 
-  assert.ok(select.options.some(option => option.value === 'screen:display-7' && /Entire display \\(full screen\\)/.test(option.label)));
+  assert.ok(select.options.some(option => option.value === 'screen:display-7' && /Entire display \(full screen\)/.test(option.label)));
   assert.ok(select.options.some(option => option.value === 'window:123:0' && option.label === 'Notepad'));
   assert.equal(select.children.find(item => item.kind === 'optgroup' && item.label.startsWith('Full screen')).children.length, 1);
   assert.match(status.textContent, /Full-screen control is available for 1 display/);
@@ -170,7 +170,7 @@ test('full-screen target discovery, capture and action dispatch use the selected
   const targets = await handlers.get('fluffy:desktop:targets')();
   assert.equal(targets.displays.length, 1, 'screen source id fallback should resolve the display');
   assert.equal(targets.displays[0].displayId, 'display-7');
-  assert.match(targets.displays[0].name, /^Entire display \\(full screen\\)/);
+  assert.match(targets.displays[0].name, /^Entire display \(full screen\)/);
   assert.equal(targets.unmappedDisplays, 0);
   assert.equal(targets.windows[0].id, 'window:123:0');
 
