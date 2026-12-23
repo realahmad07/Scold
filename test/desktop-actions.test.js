@@ -1,0 +1,28 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const DesktopActions = require('../desktop-actions');
+
+test('desktop actions support cross-application keyboard navigation', () => {
+  assert.ok(DesktopActions.keys.includes('ALT+TAB'));
+  assert.ok(DesktopActions.keys.includes('ALT+F4'));
+  assert.deepEqual(DesktopActions.validateActions([{ type: 'key', key: 'ALT+TAB' }], 1600, 900), [
+    { type: 'key', key: 'ALT+TAB' }
+  ]);
+});
+
+test('full-display pointer positions validate against preview dimensions', () => {
+  assert.deepEqual(DesktopActions.validateActions([
+    { type: 'click', x: 1599, y: 899 },
+    { type: 'drag', x: 0, y: 0, toX: 1599, toY: 899 },
+    { type: 'scroll', direction: 'down', amount: 2, x: 800, y: 450 }
+  ], 1600, 900).length, 3);
+  assert.throws(() => DesktopActions.validateActions([{ type: 'click', x: 1600, y: 900 }], 1600, 900), /outside the window preview/);
+});
+
+test('action lists stay small and typed text is bounded', () => {
+  assert.throws(() => DesktopActions.validateActions(Array.from({ length: 11 }, () => ({
+    type: 'key', key: 'ALT+TAB'
+  })), 1600, 900), /empty or too large/);
+  assert.throws(() => DesktopActions.validateActions([{ type: 'type', text: 'x'.repeat(8001) }], 1600, 900), /unsupported or out-of-window/);
+});
