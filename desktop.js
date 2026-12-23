@@ -90,8 +90,17 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     }
   }
   function displayForSource(source) {
-    const displayId = String(source?.display_id || String(source?.id || '').split(':')[1] || '');
-    return screen.getAllDisplays().find(display => String(display.id) === displayId) || null;
+    // Electron exposes the monitor id in display_id on supported platforms.
+    // Keep the source-id fallback as well: some Windows builds return an empty
+    // display_id even though the screen:<display-id>:<source> id is complete.
+    const sourceId = String(source?.id || '');
+    const candidates = [
+      source?.display_id,
+      sourceId.match(/^screen:([^:]+)/)?.[1],
+      sourceId.split(':')[1]
+    ].filter(value => value !== undefined && value !== null && String(value).length)
+      .map(String);
+    return screen.getAllDisplays().find(display => candidates.includes(String(display.id))) || null;
   }
   ipcMain.handle('fluffy:desktop:windows', async () => {
     const sources = await windows({ width: 1, height: 1 });
@@ -106,7 +115,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       const display = displayForSource(source);
       if (!display) return null;
       const b = display.bounds;
-      return { id: source.id, displayId: String(display.id), name: 'Entire display · ' + b.width + ' × ' + b.height, bounds: b };
+      return { id: source.id, displayId: String(display.id), name: 'Full screen · ' + b.width + ' × ' + b.height, bounds: b };
     }).filter(Boolean);
     const appWindows = windowSources.filter(source => source.name && !/Fluffy Scold/i.test(source.name))
       .map(source => ({ id: source.id, name: source.name }));
@@ -122,14 +131,14 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       const { width, height } = thumbnail.getSize();
       const captureId = randomUUID(), image = thumbnail.toDataURL();
       captures.set(captureId, {
-        scope: 'screen', name: 'Entire display', displayId: String(display.id),
+        scope: 'screen', name: 'Full screen', displayId: String(display.id),
         displayBounds: { ...display.bounds }, sourceId: source.id, image, width, height, createdAt: Date.now()
       });
       for (const [id, capture] of captures) if (Date.now() - capture.createdAt > 5 * 60000) captures.delete(id);
       let provider = 'your configured AI provider';
       try { provider = providerDestination(readSettings()) || provider; } catch {}
       return {
-        captureId, scope: 'screen', name: 'Entire display', displayId: String(display.id),
+        captureId, scope: 'screen', name: 'Full screen', displayId: String(display.id),
         displayBounds: { ...display.bounds }, sourceId: source.id, image, width, height, provider
       };
     });
@@ -205,7 +214,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
         screenWidth: Math.round(bounds.width * scale), screenHeight: Math.round(bounds.height * scale),
         actions
       }));
-      return { count: actions.length, scope: 'screen', name: 'Entire display' };
+      return { count: actions.length, scope: 'screen', name: 'Full screen' };
     }
     const sourceId = String(payload?.sourceId || '');
     const source = (await windows({ width: 1, height: 1 })).find(item => item.id === sourceId);
