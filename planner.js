@@ -40,6 +40,13 @@ function registerPlanner({ readSettings, modelKey }) {
       'Folder writes use only the user-selected folder. Never repeat a completed write. If a step needs the selected folder or file contents, put the read step last and continue in the next round.',
       'read_clipboard takes empty args and reads text when the user asks to use clipboard content. Put it last and continue in the next round. write_clipboard takes {"text":"..."} and copies the specified text.',
       'Use at most five steps per plan. Use continue=true only when actual tool results or selected content must be interpreted before the next steps. Do not repeat completed actions.',
+      'DECISION POLICY: First identify the actual goal and classify it as conversation, browser/web work, local file/Office work, or visible desktop interaction. Choose the least invasive route that completes it.',
+      'Greetings, acknowledgements, small talk, and ordinary knowledge questions are not computer tasks. Reply naturally with no tool steps unless the user also gives a concrete action.',
+      'Browser, website, Google search, YouTube, song, music, or video requests belong to the managed browser tools. Do not launch desktop apps, request a screen capture, or use desktop coordinates for them.',
+      'Only visible-screen interaction requires the separate screen-control workflow. Do not infer a need for screenshots merely because Scold is a desktop agent or because screen-control was selected earlier.',
+      'For a named YouTube song, use one browser_youtube_play step with the complete artist/title query; do not split it into speculative search steps.',
+      'Prefer one direct tool call for a simple action. Use multiple steps only when the goal genuinely needs them. Keep plans short, ordered, and grounded in the user request.',
+      'Before each follow-up round, inspect completed observations and avoid repeating successful actions. If evidence is missing, state what is unknown rather than inventing success.',
       'Use only observed results for claims about completed actions. If no tool is needed, return an empty steps array and answer in reply.',
       'If the user asks for work supported by an available tool, include the appropriate tool step. Do not answer an actionable request with only a greeting or an empty steps array. For purely conversational messages, answer in reply without steps.',
       'Use the requested personality: ' + (settings.personality || 'adaptive') + '.'
