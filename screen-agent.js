@@ -126,7 +126,7 @@ function addScreenSteeringControls(answer, task) {
   answer.append(form);
 }
 
-function pauseForManualControl(task) {
+function pauseForManualControl(task, reason = '') {
   if (!task || activeScreenTask !== task) return;
   task.paused = true;
   task.busy = false;
@@ -136,7 +136,7 @@ function pauseForManualControl(task) {
   const answer = task.answer;
   answer.replaceChildren();
   const note = document.createElement('p');
-  note.textContent = 'Fluffy has paused at a safe checkpoint. You have control of the computer now. Make your changes, then return to this chat and resume.';
+  note.textContent = (reason ? String(reason) + ' ' : '') + 'Fluffy has paused at a safe checkpoint. You have control of the computer now. Make your changes, then return to this chat and resume.';
   const resume = document.createElement('button');
   resume.type = 'button';
   resume.className = 'primary-button';
@@ -348,6 +348,7 @@ async function previewScreenRound(task) {
           const note = document.createElement('p');
           note.textContent = 'Plan only was selected. No actions were run.';
           answer.append(note);
+          clearScreenTaskCheckpoint(task.spaceId || activeSpaceId || 'personal');
           activeScreenTask = null;
           setAgentMood('happy', 'Guide ready');
           persistAgentThread();
