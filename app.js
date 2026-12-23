@@ -392,9 +392,10 @@ async function startDesktopRoute(text, answer, mode, decisionSummary = '') {
   await analyzeScreenTask(text, $('#agent-thread'), answer, mode);
 }async function refreshWindows() {
   const select = $('#screen-window-select'), previous = select.value;
+  const status = $('#screen-target-status');
   try {
     const targets = await window.fluffy.listDesktopTargets();
-    const options = [new Option('Choose full screen or app window…', '')];
+    const options = [new Option('Choose an entire display (full screen) or one app window…', '')];
     if (targets.displays?.length) {
       const group = document.createElement('optgroup'); group.label = 'Full screen · entire display';
       targets.displays.forEach(item => group.append(new Option(item.name, 'screen:' + item.displayId)));
@@ -407,8 +408,28 @@ async function startDesktopRoute(text, answer, mode, decisionSummary = '') {
     }
     select.replaceChildren(...options);
     if ([...select.options].some(item => item.value === previous)) select.value = previous;
-    if (!targets.displays?.length && !targets.windows?.length) toast('No displays or app windows were found.');
-  } catch (error) { toast(error.message); }
+
+    const displayCount = targets.displays?.length || 0;
+    const windowCount = targets.windows?.length || 0;
+    const unmappedCount = targets.unmappedDisplays || 0;
+    if (status) {
+      if (displayCount) {
+        status.textContent = 'Full-screen control is available for ' + displayCount +
+          ' display' + (displayCount === 1 ? '' : 's') + '. Choose an entire display to work across apps.' +
+          (unmappedCount ? ' ' + unmappedCount + ' additional screen source(s) could not be matched safely.' : '');
+      } else if (unmappedCount) {
+        status.textContent = 'Windows returned screen sources, but Scold could not safely match them to a monitor. Refresh the list or choose an app window; Scold will not guess which monitor to control.';
+      } else if (windowCount) {
+        status.textContent = 'No full-screen display was matched. App-window control is available for the open apps listed above.';
+      } else {
+        status.textContent = 'No displays or app windows were found. Check Windows display availability, then refresh.';
+      }
+    }
+    if (!displayCount && !windowCount && !unmappedCount) toast('No displays or app windows were found.');
+  } catch (error) {
+    if (status) status.textContent = error.message || 'Desktop targets could not be refreshed.';
+    toast(error.message);
+  }
 }
 $('#task-method').onchange = () => {
   const screen = $('#task-method').value === 'screen';
