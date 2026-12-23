@@ -22,3 +22,17 @@ jobs:
       - name: Check JavaScript syntax
         run: |
           for file in *.js test/*.js; do node --check "$file"; done
+
+  windows-native:
+    name: Windows native helper build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Compile Windows helpers
+        run: npm run prestart
+      - run: npm test
