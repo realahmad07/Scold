@@ -26,7 +26,7 @@ The interaction draws inspiration from [Freefall](https://github.com/walidboulan
 - Connect to an open Word, Excel, or PowerPoint file. Preview text, approve edits in the conversation, and save the file when ready.
 - Copy text to the Windows clipboard or use clipboard text as the starting point for a task.
 - Choose Ask first, Act and report, or Plan only. The configured model makes a fresh decision for every request: answer in chat, use connected tools, or operate the Windows desktop. The selected work method guides the decision but does not restrict it. Screen previews are requested only when desktop state is relevant, and each preview requires approval before sharing. Scold can be steered at checkpoints, paused for manual takeover, and resumed. Potentially sensitive actions are handed back for human handling.
-- Start a new conversation from the chat header or sidebar, restore archived chats and unsent drafts from History, and clear conversations, drafts, recent activity, and saved task checkpoints without removing Spaces, model settings, API keys, or files.
+- Start a new conversation from the sidebar, restore archived chats and unsent drafts from History, and clear conversations, drafts, recent activity, and saved task checkpoints without removing Spaces, model settings, API keys, or files. Open Settings → Local conversation data → Manage history to review or clear that local history.
 - Run scheduled cloud tasks, use Gmail and Calendar connectors, and delegate parallel read-only workers. Control cloud tasks from Google Sheets on a phone.
 
 ## Quick start
@@ -44,7 +44,7 @@ npm install
 npm start
 ~~~
 
-Click the cloud, open **Settings**, and select a provider and model. Enter the provider key when required. A local OpenAI-compatible server can be used without a key when configured for it.
+Click the cloud, open **Settings**, and select a provider and model. For Groq, select **Groq**, paste your `gsk_…` API key into **API key**, and save. Keys are encrypted separately per provider on this PC; leaving the field blank keeps the existing key. A local OpenAI-compatible server can be used without a key when configured for it.
 
 Open **Settings** and expand **Corner companion appearance** to choose an image or restore the built-in cloud. Drag the handle beneath the cloud to move it. The app remembers its position and appearance on this PC.
 
@@ -97,7 +97,7 @@ The agent creates editable artifacts in the conversation. Use **Save file** to c
 
 ## Providers and data
 
-The included adapters support OpenAI, Anthropic, Google Gemini, Groq, OpenRouter and other OpenAI-compatible endpoints, plus local OpenAI-compatible servers such as Ollama. The Groq default is `qwen/qwen3.8-27b`, a vision-capable model suitable for screenshot-based computer tasks; model access and limits depend on your provider.
+The included adapters support OpenAI, Anthropic, Google Gemini, Groq, OpenRouter and other OpenAI-compatible endpoints, plus local OpenAI-compatible servers such as Ollama. Choose **Groq** in Settings to save a Groq API key (stored separately and encrypted by Windows secure storage). Its default model is `qwen/qwen3.8-27b`, which supports text, images and tool use; model access and limits depend on your Groq account. Leave the key field blank to keep the saved key.
 
 Conversation text is sent to the configured provider when planning. Selected file or folder content is shown before it is sent. On-screen control can capture the chosen app window or entire display for local preview and sends each fresh preview only after you approve it. Scold hides its own chat and corner companion during full-display capture/actions so they do not obstruct the target app. Speech recognition runs locally, and its resulting text becomes part of the conversation when you send it. Conversation history and editable artifacts are stored locally in the app.
 
