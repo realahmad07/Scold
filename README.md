@@ -2,7 +2,7 @@
 
 Fluffy Scold is a local-first Windows desktop agent with an animated corner companion and a polished frameless chat workspace. Ask by typing or dictating, keep related work in local Spaces, and delegate browser, file, Office, app-window, or full-display computer tasks while retaining task controls and approval checkpoints.
 
-The interaction draws inspiration from [Freefall](https://github.com/walidboulanouar/freefall), Meta Muse, OpenAI Dots, Skydive, and Claude Cowork. Scold is an independent, local-first Windows desktop agent. Its computer actions run on the connected Windows PC. It does not currently provide a hosted secure VM, cloud tasks that continue while the PC is off, a mobile/WhatsApp client, or a general OAuth connector hub.
+The interaction draws inspiration from [Freefall](https://github.com/walidboulanouar/freefall), Meta Muse, OpenAI Dots, Skydive, and Claude Cowork. Scold is an independent Windows desktop agent with an optional Google Apps Script cloud runner. Windows computer actions require the connected PC. Cloud tasks can use Google services while the PC is off.
 
 ## What it does
 
@@ -25,6 +25,7 @@ The interaction draws inspiration from [Freefall](https://github.com/walidboulan
 - Copy text to the Windows clipboard or use clipboard text as the starting point for a task.
 - Choose Ask first, Act and report, or Plan only. Each display/window screenshot is shown for approval before it is sent to the model. Fluffy can be steered at checkpoints, paused for manual takeover, and resumed. Potentially sensitive actions are handed back for human handling.
 - Start a new conversation or restore an archived one from History.
+- Run scheduled cloud tasks, use Gmail and Calendar connectors, and delegate parallel read-only workers. Control cloud tasks from Google Sheets on a phone.
 
 ## Quick start
 
@@ -112,12 +113,17 @@ npm run dist:win
 
 The installer is written under the project’s dist folder. The build is unsigned unless a distributor supplies a signing setup. Native speech recognition depends on the languages and microphone available on the PC.
 
+## Optional cloud runner
+
+The cloud runner is a separately configured Google Apps Script project. It supports scheduled tasks, Gmail and Calendar actions, parallel workers, and mobile commands through a Google spreadsheet. Follow the [cloud setup and workflows](docs/cloud-agents.md) guide to activate it.
+
 ## Documentation
 
 - [Architecture](docs/architecture.md) explains the processes, modules, and data flow.
 - [Workflows](docs/workflows.md) includes the expanded **Try a task** guide, task modes, file selection, exports, voice, browser automation, and full-desktop control.
 - [Browser automation](docs/browser-automation.md) explains the managed browser profile, supported actions, privacy and safety limits.
 - [Development guide](docs/development.md) covers setup, extension points, and packaging.
+- [Cloud tasks and mobile control](docs/cloud-agents.md) covers setup, scheduling, connectors, and parallel workers.
 - [Competitive review](docs/competitive-review.md) compares Scold with Claude Cowork, OpenAI Skydive, OpenAI Dots and Meta Muse, with a capability-by-capability roadmap.
 
 ## License

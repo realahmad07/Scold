@@ -22,7 +22,13 @@ flowchart LR
   Main --> Exports[Artifact exporters]
   Main --> Voice[Windows voice helper]
   Agent --> History[Local conversation history]
+  Cloud[Google Apps Script runner] --> Sheet[Private Google Sheets task store]
+  Sheet --> Mobile[Google Sheets mobile app]
+  Cloud --> CloudModel[Configured OpenAI-compatible model]
+  Cloud --> Google[Owner-authorized Gmail / Calendar / Drive / Docs]
 ~~~
+
+The optional cloud runner is a separate Apps Script project and execution environment. It shares the Fluffy Scold product but does not connect to Electron's local chat process. The user creates and authorizes the script project, supplies its own model key, and can use its private spreadsheet as a mobile command surface. Google-hosted tasks and Windows desktop tasks therefore have separate queues and histories.
 
 ## Process responsibilities
 
@@ -46,6 +52,8 @@ flowchart LR
 | Voice helper | Uses Windows System.Speech for local dictation and reports interim and final text to the agent. |
 | Sessions | Store a separate conversation per Space and up to ten local archives in renderer storage. |
 | Spaces and activity | Store up to 20 named Spaces with user-written instructions and a 12-item recent-activity list in local renderer storage. Space context is passed to the planner and selected-window analyzer; files are not silently indexed. |
+| Cloud runner | Reads commands from a private Google spreadsheet, schedules recurring jobs, calls an OpenAI-compatible model, and runs owner-authorized Google service connectors while the Windows PC is offline. |
+| Cloud task store | Keeps task state, pending approvals, run history, connector previews and task results in the script owner's spreadsheet. |
 
 ## Request path
 
@@ -56,6 +64,17 @@ flowchart LR
 5. A chosen file or folder is previewed locally. The user can approve the content for the next model request.
 6. Results can trigger another planning round. Tool-based tasks are bounded to 24 planning rounds per segment and can resume from a saved local checkpoint. The active Space's user-authored instructions are included as bounded context.
 7. Artifacts remain editable in the conversation until the user chooses a save destination.
+
+## Optional cloud task path
+
+1. The user installs the files in `cloud/apps-script` into a separate Google Apps Script project, stores the model credentials in that project, and runs its setup function.
+2. Setup creates a spreadsheet and installs a five-minute clock trigger plus an edit trigger. The spreadsheet is the durable queue; commands can be entered from the Google Sheets phone app.
+3. The runner validates the request and persists task state before making a model request. The model can request bounded reads from Gmail, Calendar, Drive or Docs. With the default review policy, connector content remains pending until the user shares it with the model.
+4. Every connector write is recorded as a pending action and waits for a separate approval command. Approved writes execute as the Google account that owns and authorized the script.
+5. The coordinator may launch two to four independent workers. Their model calls run together, workers can request read-only connectors subject to the task sharing policy, and only the coordinator can propose a write.
+6. Results and run history are written to the spreadsheet. Recurring jobs schedule the next occurrence after completion; failed runs pause for review. Google trigger delays and service quotas affect timing.
+
+This runner has no access to Windows apps, local files, screen captures, or the desktop agent's settings. The cloud model configuration is not copied from the desktop application. Spreadsheet editors can issue commands as the script owner, so the spreadsheet and Apps Script project should only be shared with trusted people.
 
 ## Window control path
 

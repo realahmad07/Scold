@@ -133,6 +133,16 @@ YouTube search-and-play ranks visible non-promoted results by title and channel 
 
 See [Browser automation](browser-automation.md) for profile, privacy and compatibility details.
 
+## Cloud tasks and mobile control
+
+Cloud tasks run in a separately authorized Google Apps Script project, so scheduled Gmail and Calendar work can continue while the Windows PC is off. They do not control the Windows desktop. Follow [Cloud tasks and mobile control](cloud-agents.md) to install the runner and configure its model key.
+
+After setup, open the generated private spreadsheet in Google Sheets on your phone and add a row to **Requests**. Enter the goal in **Message**, optionally set a repeat interval and read policy, then enter **start** in **Action** last. The **Tasks** and **Runs** tabs show task state and outcomes. Use new request rows to steer, pause, resume, cancel, or approve connector actions.
+
+Available repeats include once, daily, weekly, and intervals such as every 15m or 2h. Google runs a five-minute trigger, so recurring and queued work can start late. A write to Gmail or Calendar needs an approval on each run. Choose `review` to decide whether connector results are shared with the model; choose `task` to authorize that sharing across that recurring task. Both policies still require approval for writes.
+
+The coordinator can use two to four parallel workers for independent research. Workers can read approved Google sources, but only the coordinator can request a write. The runner, spreadsheet, model key, and task history remain separate from the Windows app. Anyone who can edit the spreadsheet can issue commands as the Google account that authorized the script.
+
 ## Full desktop and app-window control
 
 Choose **Full desktop & app control**, then refresh the target list. The list is grouped into **Displays** and **App windows**. Select **Entire display** to work across one monitor, or choose a specific app window for a narrower target. Multi-monitor systems can select each display separately.
