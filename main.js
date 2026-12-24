@@ -153,6 +153,9 @@ ipcMain.handle('fluffy:settings:save', async (_event, values) => {
   const provider = Object.hasOwn(presets, values.provider) ? values.provider : 'openai';
   const preset = presets[provider];
   const next = { ...current, provider, apiBase: String(values.apiBase || preset.base).trim().replace(/\/+$/, ''), apiMode: values.apiMode === 'chat-completions' ? 'chat-completions' : preset.mode, model: String(values.model || preset.model).trim(), personality: ['adaptive', 'encouraging', 'playful', 'focused'].includes(values.personality) ? values.personality : 'adaptive', speakReplies: values.speakReplies === true };
+  next.roleModels = { ...current.roleModels, [provider]: {
+    fast: String(values.fastModel || '').trim().slice(0, 160), vision: String(values.visionModel || '').trim().slice(0, 160)
+  } };
   const previousAppearance = appearanceSettings(current.companionAppearance);
   next.companionAppearance = appearanceSettings({
     ...previousAppearance, ...values.companionAppearance, customImage: previousAppearance.customImage

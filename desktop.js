@@ -5,6 +5,7 @@ const path = require('node:path');
 const { providerDestination, requestModel } = require('./model-client');
 const DesktopActions = require('./desktop-actions');
 const { resolveDisplayForSource } = require('./desktop-targets');
+const { verifyVisualOutcome, parseDecision } = require('./decision-models');
 
 function desktopExecutable() {
   return app.isPackaged
@@ -219,7 +220,19 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       '\nTask: ' + prompt.slice(0, 8000) + '\nPrevious progress: ' + JSON.stringify(progress) +
       (directions.length ? '\nNew user directions (highest-priority task updates): ' + JSON.stringify(directions) : '') +
       '\nSuggest the next step.';
-    const output = await requestModel(settings, key, instructions, [{ role: 'user', content: message }], capture.image, null, { responseFormat: 'json' });
+    let output = await requestModel(settings, key, instructions, [{ role: 'user', content: message }], capture.image, null, { responseFormat: 'json' });
+    let proposed;
+    try { proposed = parseDecision(output); } catch {}
+    if (proposed?.status === 'done') {
+      try {
+        const verification = await verifyVisualOutcome(settings, key, capture.image, prompt, progress);
+        output = JSON.stringify(verification.complete
+          ? { ...proposed, summary: verification.evidence || proposed.summary }
+          : { status: 'needs_user', actions: [], summary: 'Completion could not be verified from the current image. ' + verification.evidence });
+      } catch (error) {
+        output = JSON.stringify({ status: 'needs_user', actions: [], summary: 'Visual verification unavailable: ' + String(error.message || error).slice(0, 300) });
+      }
+    }
     return {
       output, windowName: capture.name, sourceId: capture.sourceId,
       scope: capture.scope || 'window', displayId: capture.displayId || null,

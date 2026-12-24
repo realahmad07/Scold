@@ -41,6 +41,7 @@ The optional cloud runner is a separate Apps Script project and execution enviro
 | Main process | Owns windows, tray, shortcuts, settings, and the registration of application handlers. |
 | Model adapter | Converts a common conversation request into the selected provider’s format and returns the model’s text. |
 | Planner | Requests a JSON plan, supplies prior approved observations, and returns the next steps to the renderer. |
+| Decision models | A compact pass handles chat and a small set of simple tools. Complex work falls back to the full planner. A separate visual check examines the final screenshot before a desktop completion is reported. Optional model names are stored per provider; blank names use the main model. |
 | Desktop controller | Lists windows, captures a selected preview, asks the model for visible next actions, and sends validated actions to the Windows input helper. |
 | Browser controller | Launches or reconnects to a dedicated Chrome/Edge profile over loopback CDP; navigates, searches, reads page text, clicks semantic controls, types into safe fields, manages tabs and controls media. |
 | Windows input helper | Maps preview coordinates to the selected window and performs pointer, keyboard, typing, and scrolling actions. |
@@ -62,6 +63,7 @@ The optional cloud runner is a separate Apps Script project and execution enviro
 2. Every request goes to the model-led decision planner. It interprets the goal and returns one route: chat reply, connected tools, or Windows desktop control. The work-method setting is guidance rather than a hard gate.
 3. For chat, the renderer displays the model's reply. For connected tools, the planner proposes tool steps and the renderer executes them with the selected approval mode. For desktop work, the renderer asks the user to select a display or app if needed, then obtains a local preview and requests approval before sharing it with the vision model.
 4. The execution loop checks results, updates observations, and asks the model what should happen next. It does not decide from a fixed list of user phrases.
+   The quick decision pass has a 12 second deadline and falls back to the full planner when unavailable or uncertain. It is skipped for verification, prior tool observations and named Space context. The visual verifier runs when the desktop planner proposes completion.
 5. A chosen file or folder is previewed locally. The user can approve the content for the next model request.
 6. Results can trigger another planning round. Tool-based tasks are bounded to 24 planning rounds per segment and can resume from a saved local checkpoint. The active Space's user-authored instructions are included as bounded context.
 7. Artifacts remain editable in the conversation until the user chooses a save destination.

@@ -497,6 +497,8 @@ const providerHelp = {
 };
 function populateProvider(changed = false) {
   const id = $('#provider').value, preset = settings.providers[id];
+  $('#fast-model').value = settings.roleModels?.[id]?.fast || '';
+  $('#vision-model').value = settings.roleModels?.[id]?.vision || '';
   if (!preset) return;
   $('#groq-keys-link').hidden = id !== 'groq';
   const keyInput = $('#api-key');
@@ -584,6 +586,7 @@ $('#settings-form').onsubmit = async event => {
   try {
     await window.fluffy.saveSettings({
       provider: id, model: $('#model').value.trim(), apiBase: $('#api-base').value, apiMode: settings.providers[id].mode,
+      fastModel: $('#fast-model').value, visionModel: $('#vision-model').value,
       apiKey: $('#api-key').value, personality: $('#personality').value, speakReplies: $('#speak-replies').checked,
       companionAppearance: { size: $('#companion-size').value, motion: $('#companion-motion').checked, label: $('#companion-label').checked },
       companionImage: pendingCompanionImage

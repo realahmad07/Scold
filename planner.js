@@ -1,5 +1,6 @@
 const { ipcMain } = require('electron');
 const { requestModel, providerDestination } = require('./model-client');
+const { fastDecision } = require('./decision-models');
 
 const activeRequests = new Map();
 
@@ -82,7 +83,11 @@ function registerPlanner({ readSettings, modelKey }) {
     const controller = new AbortController();
     if (requestKey) activeRequests.set(requestKey, controller);
     try {
-      const output = await requestModel(settings, await modelKey(settings), instructions, [
+      const key = await modelKey(settings);
+      const fast = !payload?.verifyCompletion && !observations.length && !String(workspaceContext).length
+        ? await fastDecision(settings, key, history, input, controller.signal) : null;
+      if (controller.signal.aborted) throw new Error('Request cancelled.');
+      const output = fast || await requestModel(settings, key, instructions, [
         ...history, { role: 'user', content: input }
       ], null, controller.signal, { responseFormat: 'json' });
       return { output, provider: providerDestination(settings) };
