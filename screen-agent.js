@@ -122,6 +122,7 @@ function stopScreenTaskOnNavigation() {
   if (!activeScreenTask) return;
   const task = activeScreenTask;
   task.stopped = true;
+  if (task.captureId) window.fluffy.cancelDesktopAnalysis?.(task.captureId);
   if (!task.busy) finishScreenTask(task, 'Task stopped when you left the agent.');
 }
 
@@ -191,7 +192,10 @@ function pauseForManualControl(task, reason = '', hideAgent = true) {
   task.paused = true;
   task.busy = false;
   saveScreenTaskCheckpoint(task, 'paused');
-  if (task.captureId) window.fluffy.discardDesktopPreview(task.captureId);
+  if (task.captureId) {
+    window.fluffy.cancelDesktopAnalysis?.(task.captureId);
+    window.fluffy.discardDesktopPreview(task.captureId);
+  }
   task.captureId = null;
   const answer = task.answer;
   answer.replaceChildren();
@@ -392,7 +396,7 @@ async function previewScreenRound(task) {
       share.disabled = true;
       task.busy = true;
       share.textContent = 'Analyzing…';
-      stop.onclick = () => { task.stopped = true; stop.disabled = true; stop.textContent = 'Stopping…'; };
+      stop.onclick = () => { task.stopped = true; window.fluffy.cancelDesktopAnalysis?.(capture.captureId); stop.disabled = true; stop.textContent = 'Stopping…'; };
       setAgentMood('analyzing', 'Looking at the selected app…');
       try {
         const directions = task.pendingDirections.slice(0, 8);
@@ -522,6 +526,7 @@ async function previewScreenRound(task) {
       } catch (error) {
         task.busy = false;
         task.captureId = null;
+        if (task.stopped) return finishScreenTask(task, 'Task stopped. Previous progress was kept.');
         if (!task.currentAction && isTransientProviderError(error)) {
           pauseForProviderRetry(task, error);
         } else {

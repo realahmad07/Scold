@@ -168,7 +168,7 @@ function stopAgentRun() {
   if (!activeAgentRun) return;
   const run = activeAgentRun;
   run.stopped = true;
-  try { window.fluffy.cancelAgentTask?.(run.taskId); } catch {}
+  try { window.fluffy.cancelAgentTask?.(run.taskId); run.voicePlan?.cancel?.(); } catch {}
   saveAgentTaskCheckpoint(run, 'paused', run.currentStep || '');
   run.resolveChoice?.(false);
 }
@@ -225,7 +225,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
   const observations = resumeCheckpoint ? (resumeCheckpoint.observations || []).slice(-10) :
     (officeContext ? ['Selected Office file (' + officeContext.kind + '): ' + officeContext.name + '\n' + officeContext.text] : []);
   const run = {
-    stopped: false, resolveChoice: null,
+    stopped: false, resolveChoice: null, voicePlan,
     taskId: resumeCheckpoint?.taskId || (window.crypto?.randomUUID?.() || ('task-' + Date.now() + '-' + Math.random().toString(36).slice(2))),
     prompt: String(text || ''), history: Array.isArray(history) ? history : [], observations, workspaceContext,
     spaceId: resumeCheckpoint?.spaceId || (typeof activeSpaceId === 'string' ? activeSpaceId : 'personal'),
@@ -258,7 +258,9 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       const stage = document.createElement('div'); stage.textContent = 'Planning…'; answer.append(stage);
       answer.append(stop);
       setAgentMood('waiting', 'Waiting for model');
-      const response = round === 0 && voicePlan ? await voicePlan : await window.fluffy.planTask({
+      const prepared = round === 0 && voicePlan ? await voicePlan.catch(() => null) : null;
+      if (run.stopped) break;
+      const response = prepared || await window.fluffy.planTask({
         taskId: run.taskId,
         prompt: text,
         history: run.history,

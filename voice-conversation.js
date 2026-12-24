@@ -34,19 +34,22 @@ function stopVoiceConversation() {
   if (status) { status.hidden = true; status.textContent = ''; }
 }
 function prepareVoicePreview(session, text) {
+  const key = voiceTextKey(text);
+  // Preserve an in-flight preview when the final transcript has the same text.
+  if (session.preview?.key === key) return;
   cancelVoicePreview(session);
-  if (voiceTextKey(text).length < 12 || isSubmittingTask || activeAgentRun || activeScreenTask || typeof pendingOfficeContext !== 'undefined' && pendingOfficeContext) return;
-  session.previewTimer = setTimeout(async () => {
+  if (key.length < 12 || isSubmittingTask || activeAgentRun || activeScreenTask || typeof pendingOfficeContext !== 'undefined' && pendingOfficeContext) return;
+  session.previewTimer = setTimeout(() => {
     if (conversationVoice !== session) return;
     const id = 'voice-preview-' + Date.now() + '-' + Math.random().toString(36).slice(2);
     session.previewId = id;
     const history = $$('#agent-thread > [data-role]').slice(-12).map(node => ({ role: node.dataset.role, content: messageText(node) }));
-    try {
-      const response = await window.fluffy.planTask({ taskId: id, prompt: text, history,
-        workspaceContext: getActiveSpaceContext(), workMethod: $('#task-method').value,
-        taskMode: $('#task-mode').value, selectedDesktopTarget: $('#screen-window-select').value || '' });
-      if (conversationVoice === session && session.previewId === id) session.preview = { key: voiceTextKey(text), response };
-    } catch {} finally { if (session.previewId === id) session.previewId = ''; }
+    const promise = Promise.resolve().then(() => window.fluffy.planTask({ taskId: id, prompt: text, history,
+      workspaceContext: getActiveSpaceContext(), workMethod: $('#task-method').value,
+      taskMode: $('#task-mode').value, selectedDesktopTarget: $('#screen-window-select').value || '' }));
+    promise.cancel = () => window.fluffy.cancelAgentTask(id);
+    promise.catch(() => {});
+    session.preview = { key, promise };
   }, 1000);
 }
 function routeVoiceDirection(text) {
@@ -101,8 +104,12 @@ function receiveConversationVoice(event) {
   session.finalTimer = setTimeout(() => {
     if (conversationVoice !== session) return;
     const request = session.parts.join(' ').trim();
-    const prepared = session.preview && session.preview.key === voiceTextKey(request) ? Promise.resolve(session.preview.response) : null;
-    session.parts = []; cancelVoicePreview(session);
+    const prepared = session.preview?.key === voiceTextKey(request) ? session.preview.promise : null;
+    session.parts = [];
+    if (prepared) {
+      clearTimeout(session.previewTimer);
+      session.previewId = ''; session.preview = null;
+    } else cancelVoicePreview(session);
     status.textContent = 'Listening · speak or type at any time';
     if (!request) return;
     if (routeVoiceDirection(request)) return;
