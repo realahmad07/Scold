@@ -113,6 +113,7 @@ async function requestModel(settings, key, instructions, messages, image = null,
   if (provider !== 'local' && !key) throw new Error('Add an API key for the selected provider in Settings.');
   const root = base.endsWith('/v1') ? base : `${base}/v1`;
   const headers = { 'Content-Type': 'application/json' };
+  const maxOutput = Number.isInteger(options.maxOutputTokens) && options.maxOutputTokens > 0 ? options.maxOutputTokens : null;
   let endpoint, body;
   const turns = [];
   for (const item of messages) {
@@ -134,16 +135,17 @@ async function requestModel(settings, key, instructions, messages, image = null,
       const last = converted.at(-1);
       last.content = [{ type: 'text', text: last.content }, { type: 'image', source: { type: 'base64', media_type: match[1], data: match[2] } }];
     }
-    body = { model, max_tokens: 4096, system: instructions, messages: converted };
+    body = { model, max_tokens: maxOutput || 4096, system: instructions, messages: converted };
   } else if (provider === 'gemini') {
     endpoint = `${base}/models/${encodeURIComponent(model.replace(/^models\//, ''))}:generateContent`;
     headers['x-goog-api-key'] = key;
     const contents = turns.map(item => ({ role: item.role === 'assistant' ? 'model' : 'user', parts: [{ text: item.content }] }));
     if (match) contents.at(-1).parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
     body = { systemInstruction: { parts: [{ text: instructions }] }, contents };
-    if (options.responseFormat === 'json') {
-      body.generationConfig = { responseMimeType: 'application/json' };
-    }
+    if (options.responseFormat === 'json' || maxOutput) body.generationConfig = {
+      ...(options.responseFormat === 'json' ? { responseMimeType: 'application/json' } : {}),
+      ...(maxOutput ? { maxOutputTokens: maxOutput } : {})
+    };
   } else {
     endpoint = mode === 'responses' ? `${root}/responses` : `${root}/chat/completions`;
     if (key) headers.Authorization = `Bearer ${key}`;
@@ -157,6 +159,7 @@ async function requestModel(settings, key, instructions, messages, image = null,
     body = mode === 'responses'
       ? { model, instructions, input: converted }
       : { model, messages: [{ role: 'system', content: instructions }, ...converted] };
+    if (maxOutput) body[mode === 'responses' ? 'max_output_tokens' : 'max_tokens'] = maxOutput;
   }
 
   const response = await fetchWithRetry(endpoint, { method: 'POST', headers, body: JSON.stringify(body) }, signal);
