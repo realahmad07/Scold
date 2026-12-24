@@ -601,7 +601,19 @@ window.fluffy.onStopShortcut(() => {
   setAgentMood('idle', 'Stopped');
   toast('Stop requested.');
 });
+function initializeTaskMode() {
+  const mode = $('#task-mode');
+  if (!mode) return;
+  try {
+    const saved = localStorage.getItem('fluffy-task-mode');
+    if (['act', 'ask', 'plan'].includes(saved)) mode.value = saved;
+  } catch {}
+  mode.addEventListener('change', () => {
+    try { localStorage.setItem('fluffy-task-mode', mode.value); } catch {}
+  });
+}
 loadVoicePreferences();
+initializeTaskMode();
 initializeSessions();
 initializeOfficePicker();
 initializeSpaces();
