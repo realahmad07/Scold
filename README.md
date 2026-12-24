@@ -6,6 +6,8 @@ Fluffy Scold is a local-first Windows desktop agent with an animated corner comp
 
 The interaction draws inspiration from [Freefall](https://github.com/walidboulanouar/freefall), Meta Muse, OpenAI Dots, Skydive, and Claude Cowork. Scold is an independent Windows desktop agent with an optional Google Apps Script cloud runner. Windows computer actions require the connected PC. Cloud tasks can use Google services while the PC is off.
 
+See [performance and decision quality](docs/performance.md) for the Skydive comparison, measured local benchmarks and live-test limitations.
+
 ## What it does
 
 - Open a frameless chat workspace from the animated corner companion, system tray, or global shortcut. Minimize or hide the chat without dismissing the companion; expand the same conversation when you need more space.

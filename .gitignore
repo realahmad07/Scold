@@ -10,3 +10,6 @@ native/FluffyDesktop.exe
 native/FluffyOffice.exe
 .DS_Store
 Thumbs.db
+
+# Local benchmark reports and temporary Electron profiles
+work/
