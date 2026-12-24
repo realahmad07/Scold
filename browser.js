@@ -280,26 +280,37 @@ class BrowserController {
     return result.result?.value;
   }
 
-  async waitForPage(timeoutMs = 12000) {
+  async waitForPage(timeoutMs = 12000, expectedUrl = null) {
     const deadline = Date.now() + timeoutMs;
+    const expected = expectedUrl ? new URL(expectedUrl) : null;
     while (Date.now() < deadline) {
       try {
-        const state = await this.evaluate('document.readyState');
-        if (state === 'interactive' || state === 'complete') return;
+        const page = await this.evaluate('({state:document.readyState,url:location.href})');
+        if (page && (page.state === 'interactive' || page.state === 'complete')) {
+          if (!expected) return;
+          const current = new URL(page.url);
+          const sameHost = current.hostname.replace(/^(www\.|m\.)/, '') === expected.hostname.replace(/^(www\.|m\.)/, '');
+          const sameQuery = ['v', 'search_query'].every(key => !expected.searchParams.has(key) || current.searchParams.get(key) === expected.searchParams.get(key));
+          if (sameHost && current.pathname === expected.pathname && sameQuery) return;
+        }
       } catch {}
-      await sleep(200);
+      await sleep(150);
     }
+    if (expected) throw new Error('The requested YouTube page did not finish opening. Check the browser for a sign-in or consent prompt.');
   }
 
-  async navigate(value, browser = this.browserName) {
+  async navigate(value, browser = this.browserName, options = {}) {
     await this.ensure(browser);
     const url = validateWebUrl(value);
-    await this.connection.send('Page.navigate', { url }, this.sessionId);
-    await this.waitForPage();
-    return this.readPage();
+    const navigation = await this.connection.send('Page.navigate', { url }, this.sessionId);
+    if (navigation.errorText) throw new Error('The browser could not open the page: ' + navigation.errorText);
+    const target = new URL(url);
+    const youtube = /^(?:www\.|m\.)?youtube\.com$/i.test(target.hostname);
+    await this.waitForPage(youtube ? 5000 : 12000, youtube ? url : null);
+    return options.readPage === false ? {} : this.readPage();
   }
 
-  async search(query, site = 'web', browser = this.browserName) {
+  async search(query, site = 'web', browser = this.browserName, options = {}) {
     const term = String(query || '').trim().slice(0, 500);
     if (!term) throw new Error('Enter something to search for.');
     const encoded = encodeURIComponent(term);
@@ -308,7 +319,7 @@ class BrowserController {
       : site === 'bing'
         ? 'https://www.bing.com/search?q=' + encoded
         : 'https://www.google.com/search?q=' + encoded;
-    const page = await this.navigate(url, browser);
+    const page = await this.navigate(url, browser, options);
     return { search: term, site: site === 'youtube' || site === 'bing' ? site : 'web', ...page };
   }
 
@@ -431,26 +442,39 @@ class BrowserController {
     await this.ensure();
     const allowed = ['play', 'pause', 'next', 'previous', 'mute', 'unmute', 'status'];
     if (!allowed.includes(action)) throw new Error('Supported media actions: ' + allowed.join(', '));
+    if (action === 'play') {
+      const playback = await this.evaluate(`(async () => {
+        let previous = null, state = null, attempted = false;
+        for (let attempt = 0; attempt < 10; attempt++) {
+          const video = document.querySelector('video');
+          if (video) {
+            if (video.paused && !attempted) {
+              attempted = true;
+              try { const started = video.play(); if (started) started.catch(() => {}); } catch {}
+            }
+            state = { paused: video.paused, currentTime: video.currentTime, muted: video.muted,
+              ad: !!document.querySelector('.html5-video-player.ad-showing') };
+            if (!state.paused && !state.ad && previous !== null && state.currentTime > previous + 0.1)
+              return { state, verified: true };
+            previous = state.currentTime;
+          }
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+        return { state, verified: false };
+      })()`);
+      return { action, ...playback };
+    }
     const result = await this.evaluate('(() => {' +
       'const video = document.querySelector("video"); const action = ' + JSON.stringify(action) + ';' +
       'const button = word => document.querySelector(".ytp-" + word + "-button") || [...document.querySelectorAll("button[aria-label]")].find(el => (el.getAttribute("aria-label")||"").toLowerCase().startsWith(word));' +
-      'if (action === "play") { if (video && video.paused) { const b = button("play"); if (b) b.click(); else video.play().catch(() => {}); } }' +
-      'else if (action === "pause") { if (video) video.pause(); else button("pause")?.click(); }' +
+      'if (action === "pause") { if (video) video.pause(); else button("pause")?.click(); }' +
       'else if (action === "next") button("next")?.click();' +
       'else if (action === "previous") button("prev")?.click();' +
       'else if (action === "mute" && video) video.muted = true;' +
       'else if (action === "unmute" && video) video.muted = false;' +
       'return {hasMedia:!!video,paused:video?video.paused:null,muted:video?video.muted:null,currentTime:video?Math.round(video.currentTime):null,duration:video&&Number.isFinite(video.duration)?Math.round(video.duration):null};' +
       '})()');
-    if (action !== 'play') return { action, state: result, verified: true };
-    let state = null, previousTime = null, verified = false;
-    for (let attempt = 0; attempt < 8; attempt++) {
-      await sleep(350);
-      state = await this.evaluate('(() => { const v=document.querySelector("video"); const ad=!!document.querySelector(".html5-video-player.ad-showing"); return v ? {paused:v.paused,currentTime:v.currentTime,muted:v.muted,ad} : null; })()');
-      if (state && !state.paused && !state.ad && previousTime !== null && state.currentTime > previousTime + 0.1) { verified = true; break; }
-      previousTime = state?.currentTime ?? null;
-    }
-    return { action, state, verified };
+    return { action, state: result, verified: true };
   }
 
   async youtubePlay(query, browser = this.browserName, request = '') {
@@ -459,18 +483,25 @@ class BrowserController {
     let searchTerm = term;
     let ranked = [];
     for (let searchAttempt = 0; searchAttempt < 2; searchAttempt++) {
-      await this.search(searchTerm, 'youtube', browser);
-      // YouTube hydrates search cards after document.readyState becomes interactive.
-      for (let attempt = 0; attempt < 24; attempt++) {
-        const count = await this.evaluate('document.querySelectorAll("ytd-video-renderer,yt-lockup-view-model").length');
-        if (count > 0) break;
+      await this.search(searchTerm, 'youtube', browser, { readPage: false });
+      // Extract cards as they hydrate, without a separate count or full-page read.
+      const candidateExpression = `(() => {
+        const seen = new Set();
+        return [...document.querySelectorAll('ytd-video-renderer,yt-lockup-view-model')].map(card => {
+          const a = card.querySelector('a#video-title, a.yt-lockup-metadata-view-model__title, a[href^="/watch"][title]');
+          const channel = card.querySelector('#channel-name, .yt-content-metadata-view-model__metadata-row');
+          const ad = !!card.closest('ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer');
+          return { title: (a?.innerText || a?.getAttribute('title') || a?.getAttribute('aria-label') || '').trim(),
+            url: a?.href || '', channel: (channel?.innerText || '').trim(), ad };
+        }).filter(x => x.title && x.url && !x.ad && !seen.has(x.url) && seen.add(x.url)).slice(0, 15);
+      })()`;
+      let pageCandidates = [];
+      const deadline = Date.now() + 4800;
+      do {
+        pageCandidates = await this.evaluate(candidateExpression);
+        if (!Array.isArray(pageCandidates) || pageCandidates.length) break;
         await sleep(200);
-      }
-      const pageCandidates = await this.evaluate('(() => { const seen = new Set(); return [...document.querySelectorAll("ytd-video-renderer,yt-lockup-view-model")].map(card => {' +
-        'const a = card.querySelector("a#video-title, a.yt-lockup-metadata-view-model__title, a[href^=\\\"/watch\\\"][title]"); const channel = card.querySelector("#channel-name, .yt-content-metadata-view-model__metadata-row");' +
-        'const ad = !!card.closest("ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer");' +
-        'return {title:(a?.innerText||a?.getAttribute("title")||a?.getAttribute("aria-label")||"").trim(),url:a?.href||"",channel:(channel?.innerText||"").trim(),ad};' +
-        '}).filter(x => x.title && x.url && !x.ad && !seen.has(x.url) && seen.add(x.url)).slice(0,15); })()');
+      } while (Date.now() < deadline);
       ranked = normalizeYouTubeCandidates(pageCandidates).map(item => ({ ...item, score: scoreYouTubeResult(term, item.title, item.channel) }));
       let decision = { index: -1, searchQuery: '' };
       if (this.selectMediaResult) {
@@ -482,7 +513,7 @@ class BrowserController {
       }
       const best = ranked[decision.index];
       if (best && /^https:\/\/(?:www\.|m\.)?youtube\.com\/watch\?/.test(best.url)) {
-        await this.navigate(best.url);
+        await this.navigate(best.url, browser, { readPage: false });
         let playback = await this.media('play');
         if (!playback.verified) {
           await sleep(400);
