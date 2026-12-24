@@ -73,6 +73,15 @@ function abortableDelay(ms, signal) {
   });
 }
 
+function modelFetch(endpoint, options) {
+  // Electron's network stack uses the Windows system proxy and reuses its session.
+  if (process.versions.electron && process.type === 'browser') {
+    const { app, net } = require('electron');
+    if (app?.isReady() && net?.fetch) return net.fetch(endpoint, { ...options, credentials: 'omit' });
+  }
+  return globalThis.fetch(endpoint, options);
+}
+
 async function fetchWithRetry(endpoint, options, signal) {
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     if (signal?.aborted) throw new Error('Request cancelled.');
@@ -85,7 +94,8 @@ async function fetchWithRetry(endpoint, options, signal) {
       controller.abort();
     }, REQUEST_TIMEOUT_MS);
     try {
-      const response = await fetch(endpoint, { ...options, signal: controller.signal });
+      const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+      const response = await modelFetch(endpoint, { ...options, signal: requestSignal });
       if (response.ok || !RETRYABLE_STATUS.has(response.status) || attempt === MAX_RETRIES) return response;
       const delay = retryDelay(response, attempt);
       try { await response.body?.cancel(); } catch {}
@@ -107,7 +117,7 @@ async function fetchWithRetry(endpoint, options, signal) {
   throw new Error('The model provider could not complete the request.');
 }
 
-async function requestModel(settings, key, instructions, messages, image = null, signal = null, options = {}) {
+async function requestModelCore(settings, key, instructions, messages, image = null, signal = null, options = {}) {
   const { provider, base, mode, model } = providerConfig(settings);
   if (!model) throw new Error('Choose a model in Settings first.');
   if (provider !== 'local' && !key) throw new Error('Add an API key for the selected provider in Settings.');
@@ -171,6 +181,33 @@ async function requestModel(settings, key, instructions, messages, image = null,
     (data.output || []).flatMap(item => item.content || []).filter(item => item.type === 'output_text').map(item => item.text).join('\n');
   if (!output) throw new Error('The model returned no text. Check the model and its input capabilities.');
   return output;
+}
+
+async function requestModel(settings, key, instructions, messages, image = null, signal = null, options = {}) {
+  const deadline = Number(options.deadlineMs);
+  if (!Number.isFinite(deadline) || deadline <= 0) return requestModelCore(settings, key, instructions, messages, image, signal, options);
+  if (signal?.aborted) throw new Error('Request cancelled.');
+  const controller = new AbortController();
+  let expired = false;
+  const abort = () => controller.abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      expired = true;
+      controller.abort();
+      reject(new Error('The model did not respond within ' + Math.round(deadline / 1000) + ' seconds. Retry or choose another model in Settings.'));
+    }, deadline);
+  });
+  try {
+    return await Promise.race([requestModelCore(settings, key, instructions, messages, image, controller.signal, options), timeout]);
+  } catch (error) {
+    if (expired) throw new Error('The model did not respond within ' + Math.round(deadline / 1000) + ' seconds. Retry or choose another model in Settings.');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
+  }
 }
 
 module.exports = { presets, providerConfig, providerDestination, requestModel, formatProviderError, MAX_RETRIES, REQUEST_TIMEOUT_MS };
