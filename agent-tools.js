@@ -231,6 +231,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
     spaceId: resumeCheckpoint?.spaceId || (typeof activeSpaceId === 'string' ? activeSpaceId : 'personal'),
     round: Number(resumeCheckpoint?.round || 0), mode, persistable: !isLocalOfficeCommand(text), currentStep: ''
   };
+  let verifying = false;
+  let lastBatch = new Set();
   if (resumeCheckpoint?.state === 'executing' || resumeCheckpoint?.currentStep) {
     observations.push('RECOVERY NOTE: The app closed or the task was interrupted while the previous step may have been in progress (' + String(resumeCheckpoint.currentStep || 'unknown step') + '). Inspect the current state before repeating anything. Do not repeat an irreversible action; ask the user to verify or approve it when needed.');
   }
@@ -263,6 +265,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         workspaceContext: run.workspaceContext,
         workMethod: $('#task-method')?.value || 'tools',
         taskMode: mode,
+        verifyCompletion: verifying,
         selectedDesktopTarget: $('#screen-window-select')?.value || ''
       });
       if (run.stopped) break;
@@ -287,6 +290,14 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         setAgentMood('happy', 'Reply ready');
         return;
       }
+      if (verifying && plan.steps.some(step => lastBatch.has(JSON.stringify(step)))) {
+        summary.textContent = 'The requested outcome could not be verified. I stopped before repeating the previous action.';
+        clearAgentTaskCheckpoint(run.spaceId);
+        setAgentMood('paused', 'Outcome needs review');
+        return;
+      }
+      lastBatch = new Set();
+      let batchFailed = false;
       const list = document.createElement('ol'); list.className = 'step-list';
       plan.steps.forEach(step => { const item = document.createElement('li'); item.textContent = describeAgentStep(step); list.append(item); });
       stage.append(list);
@@ -300,6 +311,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         saveAgentTaskCheckpoint(run, 'executing', run.currentStep);
         setMoodForTool(step.tool);
         let result;
+        try {
         if (step.tool === 'create_artifact') {
           createArtifactCard(answer, step.args); result = 'Created editable ' + step.args.kind + ' in the conversation.';
         } else if (step.tool === 'write_folder_file' || step.tool === 'create_folder_artifact') {
@@ -375,6 +387,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
             browser_media: 'media', browser_youtube_play: 'youtube_play', browser_tabs: 'tabs'
           };
           const browserArgs = { ...step.args };
+          if (step.tool === 'browser_youtube_play') browserArgs.request = text;
           let inspected = null;
           if (step.tool === 'browser_click') {
             // Inspect the target before clicking so send/submit/purchase/delete controls
@@ -420,13 +433,29 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           result = JSON.stringify(browserResult);
         }
         else result = JSON.stringify(await window.fluffy.openUrl(step.args.url));
+        } catch (error) {
+          list.children[index].classList.remove('running');
+          list.children[index].classList.add('failed');
+          observations.push(describeAgentStep(step) + ' failed: ' + String(error.message || error).slice(0, 1000) + '. The action may have partially completed.');
+          lastBatch.add(JSON.stringify(step));
+          run.currentStep = '';
+          batchFailed = true;
+          saveAgentTaskCheckpoint(run, 'ready');
+          break;
+        }
         list.children[index].classList.remove('running'); list.children[index].classList.add('done');
         observations.push(describeAgentStep(step) + ': ' + result);
+        lastBatch.add(JSON.stringify(step));
         run.currentStep = '';
         saveAgentTaskCheckpoint(run, 'ready');
         setAgentMood('thinking', 'Thinking about the next step');
       }
       stop.remove();
+      if (!run.stopped && (batchFailed || !plan.continue)) {
+        verifying = true;
+        continue;
+      }
+      verifying = false;
       if (run.stopped || !plan.continue) {
         if (run.stopped) {
           const saved = saveAgentTaskCheckpoint(run, 'paused', run.currentStep || '');

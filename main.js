@@ -171,7 +171,16 @@ ipcMain.handle('fluffy:settings:save', async (_event, values) => {
   return { saved: true };
 });
 registerDesktop({ readSettings, modelKey, getWindows: () => ({ agentWindow, companionWindow }) });
-registerBrowser({ getUserDataPath: () => app.getPath('userData') });
+registerBrowser({
+  getUserDataPath: () => app.getPath('userData'),
+  selectMediaResult: async (request, query, candidates) => {
+    const { selectMediaResult } = require('./media-selection');
+    const { requestModel } = require('./model-client');
+    const settings = readSettings(), key = await modelKey(settings);
+    return selectMediaResult(request, query, candidates, (instructions, input) =>
+      requestModel(settings, key, instructions, [{ role: 'user', content: input }], null, null, { responseFormat: 'json' }));
+  }
+});
 registerDocuments(() => agentWindow);
 registerArtifacts(() => agentWindow);
 registerWorkspace({ getChosenFolder });

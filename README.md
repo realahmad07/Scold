@@ -17,7 +17,7 @@ The interaction draws inspiration from [Freefall](https://github.com/walidboulan
 - Run longer adaptive workflows in resumable planning sessions. The model selects the next tool or desktop interaction based on the goal and observed results. Long tasks continue through saved checkpoints; desktop tasks save the goal, target display/window, progress, and pending directions locally. They can resume after an app restart; an interrupted action batch is inspected before the model decides whether to continue.
 - Animate Fluffy's companion differently while researching, reading, writing, waiting for a model, working, or paused; reduced-motion settings are respected.
 - Automate Chrome or Edge through a dedicated browser profile: search the web or YouTube, inspect pages, click visible controls, type into safe fields, manage tabs, and control media.
-- Ask Scold to find and play a named YouTube song; it ranks visible results and reports whether playback was verified.
+- Ask Scold to find and play a named YouTube song. The configured model interprets the request and visible titles, including spelling variants, and can suggest one revised search. Scold reports whether playback was verified.
 - Open installed desktop applications by name using known Windows paths or Start Menu shortcuts.
 - Computer control can target an entire selected display or one app window. It supports pointer actions, typing, scrolling, keyboard shortcuts, and app switching (for example Alt+Tab), then captures a fresh preview for the next decision.
 - Ask the agent to choose a local file or folder, read supported documents, open an app or web page, and work through a multi-step plan.

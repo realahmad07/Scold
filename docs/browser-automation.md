@@ -18,7 +18,7 @@ To use Edge, ask for Edge explicitly or pass browser: "edge" in a browser plan. 
 - Press common browser keys such as Ctrl+L, Ctrl+T, Ctrl+W, Ctrl+Tab, Enter and Escape.
 - List, open and close tabs.
 - Play, pause, mute, unmute, skip or inspect media on supported pages.
-- Search YouTube for a named song/video, rank visible non-promoted results and attempt playback.
+- Search YouTube for a named song or video, select a visible non-promoted result using the configured model, and attempt playback. If no result fits, the model can suggest one revised search. A provider failure leaves the result unselected.
 
 Example requests:
 

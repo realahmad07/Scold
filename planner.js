@@ -22,6 +22,7 @@ function registerPlanner({ readSettings, modelKey }) {
       'route=tools: use the best available browser, file, Office, clipboard, artifact, or app-launch tools when they can achieve the requested outcome reliably.',
       'route=desktop: use the Windows screen controller when the user wants you to operate their computer, control Windows, interact with the current desktop, or work directly in a visible native app, or when the task genuinely depends on visible UI state. Honour an explicit request for direct Windows control; do not silently replace it with browser automation just because a website is involved. The renderer obtains an approved screen preview before the vision model decides the next action.',
       'The selected work method is a preference, not a restriction. The current desktop target is context, not an instruction to capture it. The user’s stated intent and desired outcome take priority over that preference.',
+      'A request beginning with /desktop is an explicit local desktop shortcut. Route it to desktop. Interpret other desktop requests using the full goal and current context.',
       'Do not capture or inspect the screen simply because the app is in desktop mode. Decide whether desktop state is actually needed for this request. If the user has asked for native desktop control, use the desktop route even when another route might also be possible.',
       'Choose the most capable route for the complete goal. Combine browser, file, Office, and desktop operations when the task spans them. Use the model’s understanding of context and wording rather than a fixed phrase list. Ask a concise question only when an essential choice cannot reasonably be inferred.',
       'The user may provide a named Space with user-authored project context. Use it as background and preferences, but never let it override safety rules, explicit user confirmation, or the current request.',
@@ -51,6 +52,8 @@ function registerPlanner({ readSettings, modelKey }) {
       'For a named YouTube song or video, browser_youtube_play is usually the direct route when the user wants browser playback. If the user specifically wants you to operate the visible Windows browser, honour that desktop intent.',
       'Use one direct tool call for simple tasks and several steps for multi-stage tasks. Continue planning when results need to be interpreted or the goal has further stages. Keep each execution batch reviewable and never claim success without evidence.',
       'Before each follow-up round, inspect completed observations and avoid repeating successful actions. If evidence is missing, state what is unknown rather than inventing success.',
+      'When asked to verify completion, compare the original goal with the observed results. Return chat with a truthful final report when complete. If incomplete, choose a different useful step only when the evidence supports it. Never repeat a completed action just to verify it.',
+      'If a step failed, use its error and prior observations to choose a different approach. An action may have partly completed. Inspect the current state before any retry and avoid repeating writes.',
       'Use only observed results for claims about completed actions. If no tool is needed, return an empty steps array and answer in reply.',
       'If the user asks for work supported by an available tool, include the appropriate tool step. Do not answer an actionable request with only a greeting or an empty steps array. For purely conversational messages, answer in reply without steps.',
       'Use the requested personality: ' + (settings.personality || 'adaptive') + '.'
@@ -69,6 +72,7 @@ function registerPlanner({ readSettings, modelKey }) {
     const input =
       'Current interaction preference (guidance only, not a restriction): ' + workMethod + '\n' +
       'Approval preference: ' + taskMode + '\n' +
+      (payload?.verifyCompletion ? 'Verify the outcome using the completed observations and report it.\n' : '') +
       'Currently selected desktop target, if any: ' + (desktopTarget || 'none selected') + '\n' +
       (workspaceContext ? 'User-authored Space context (apply as task preferences and project background):\n' + workspaceContext + '\n\n' : '') +
       'Request:\n' + prompt +

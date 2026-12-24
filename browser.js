@@ -177,6 +177,7 @@ class BrowserController {
     this.process = null;
     this.port = null;
     this.browserName = 'chrome';
+    this.selectMediaResult = options.selectMediaResult;
   }
 
   async connectToPort(port) {
@@ -446,31 +447,43 @@ class BrowserController {
     return { action, state, verified: action === 'play' ? !!state && !state.paused && state.currentTime > 0 : true };
   }
 
-  async youtubePlay(query, browser = this.browserName) {
+  async youtubePlay(query, browser = this.browserName, request = '') {
     const term = String(query || '').trim().slice(0, 300);
     if (!term) throw new Error('Tell Scold which song or video to play.');
-    await this.search(term, 'youtube', browser);
-    // YouTube hydrates search cards after document.readyState becomes interactive.
-    for (let attempt = 0; attempt < 40; attempt++) {
-      const count = await this.evaluate('document.querySelectorAll("ytd-video-renderer").length');
-      if (count > 0) break;
-      await sleep(250);
+    let searchTerm = term;
+    let ranked = [];
+    for (let searchAttempt = 0; searchAttempt < 2; searchAttempt++) {
+      await this.search(searchTerm, 'youtube', browser);
+      // YouTube hydrates search cards after document.readyState becomes interactive.
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const count = await this.evaluate('document.querySelectorAll("ytd-video-renderer,yt-lockup-view-model").length');
+        if (count > 0) break;
+        await sleep(250);
+      }
+      const pageCandidates = await this.evaluate('(() => { const seen = new Set(); return [...document.querySelectorAll("ytd-video-renderer,yt-lockup-view-model")].map(card => {' +
+        'const a = card.querySelector("a#video-title, a.yt-lockup-metadata-view-model__title, a[href^=\\\"/watch\\\"][title]"); const channel = card.querySelector("#channel-name, .yt-content-metadata-view-model__metadata-row");' +
+        'const ad = !!card.closest("ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer");' +
+        'return {title:(a?.innerText||a?.getAttribute("title")||a?.getAttribute("aria-label")||"").trim(),url:a?.href||"",channel:(channel?.innerText||"").trim(),ad};' +
+        '}).filter(x => x.title && x.url && !x.ad && !seen.has(x.url) && seen.add(x.url)).slice(0,15); })()');
+      ranked = normalizeYouTubeCandidates(pageCandidates).map(item => ({ ...item, score: scoreYouTubeResult(term, item.title, item.channel) }));
+      let decision = { index: -1, searchQuery: '' };
+      if (ranked.length && this.selectMediaResult) {
+        try { decision = await this.selectMediaResult(request || term, searchTerm, ranked); }
+        catch { /* Leave uncertain results unselected if the model is unavailable. */ }
+      } else if (ranked.length) {
+        const exact = ranked.map((item, index) => ({ item, index })).filter(({ item }) => item.score === 1);
+        if (exact.length === 1) decision.index = exact[0].index;
+      }
+      const best = ranked[decision.index];
+      if (best && /^https:\/\/(?:www\.|m\.)?youtube\.com\/watch\?/.test(best.url)) {
+        await this.navigate(best.url);
+        const playback = await this.media('play');
+        return { found: true, title: best.title, channel: best.channel, url: best.url, playback };
+      }
+      if (!decision.searchQuery || decision.searchQuery.toLowerCase() === searchTerm.toLowerCase()) break;
+      searchTerm = decision.searchQuery;
     }
-    // Skip promoted cards and choose only a result with a strong artist/title match.
-    const pageCandidates = await this.evaluate('(() => [...document.querySelectorAll("ytd-video-renderer")].map(card => {' +
-      'const a = card.querySelector("a#video-title"); const channel = card.querySelector("#channel-name");' +
-      'const ad = !!card.closest("ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer");' +
-      'return {title:(a?.innerText||a?.getAttribute("aria-label")||"").trim(),url:a?.href||"",channel:(channel?.innerText||"").trim(),ad};' +
-      '}).filter(x => x.title && x.url && !x.ad).slice(0,15))');
-    const ranked = normalizeYouTubeCandidates(pageCandidates).map(item => ({ ...item, score: scoreYouTubeResult(term, item.title, item.channel) }))
-      .sort((a,b) => b.score - a.score);
-    const best = ranked[0];
-    if (!best || best.score < 0.6 || !/youtube\.com\/watch/.test(best.url)) {
-      return { found: false, query: term, candidates: ranked.slice(0, 8).map(({title,channel,url,score}) => ({title,channel,url,score})) };
-    }
-    await this.navigate(best.url);
-    const playback = await this.media('play');
-    return { found: true, title: best.title, channel: best.channel, url: best.url, playback };
+    return { found: false, query: term, candidates: ranked.slice(0, 8).map(({title,channel,url,score}) => ({title,channel,url,score})) };
   }
 
   async tabs(action = 'list', targetId = '') {
@@ -507,7 +520,7 @@ class BrowserController {
     if (type === 'type') return this.type(payload);
     if (type === 'key') return this.pressKey(payload.key, payload.allowSubmit === true);
     if (type === 'media') return this.media(payload.action);
-    if (type === 'youtube_play') return this.youtubePlay(payload.query, payload.browser);
+    if (type === 'youtube_play') return this.youtubePlay(payload.query, payload.browser, payload.request);
     if (type === 'tabs') return this.tabs(payload.action, payload.targetId);
     throw new Error('Unsupported browser operation: ' + type);
   }
@@ -519,7 +532,7 @@ function registerBrowser(options = {}) {
   ipcMain.handle('fluffy:browser:action', async (_event, payload) => {
     if (!controller) {
       const getPath = options.getUserDataPath || (() => process.cwd());
-      controller = new BrowserController({ userDataPath: getPath() });
+      controller = new BrowserController({ userDataPath: getPath(), selectMediaResult: options.selectMediaResult });
     }
     return controller.action(payload);
   });

@@ -112,7 +112,10 @@ function pauseForProviderRetry(task, error) {
 }
 
 function parseLocalScreenCommand(text, previous) {
-  return DesktopActions.parseCommand(text, previous);
+  // Reserve the local grammar for explicit shortcuts. Ordinary requests need
+  // the model to interpret the whole goal and current screen context.
+  const command = String(text || '').trim().match(/^\/desktop\s+([\s\S]+)$/i);
+  return command ? DesktopActions.parseCommand(command[1], previous) : null;
 }
 
 function stopScreenTaskOnNavigation() {
