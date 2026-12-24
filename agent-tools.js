@@ -218,7 +218,7 @@ async function runClipboardWrite(stage, text, mode, run) {
     return 'Copied ' + result.characters + ' characters to the clipboard.';
   } finally { panel.remove(); }
 }
-async function runAgentTask(text, history, answer, mode, officeContext = null, resumeCheckpoint = null) {
+async function runAgentTask(text, history, answer, mode, officeContext = null, resumeCheckpoint = null, voicePlan = null) {
   if (activeAgentRun) { answer.textContent = 'A task is already running. Stop it before starting another.'; return; }
   delete answer.dataset.private;
   const workspaceContext = resumeCheckpoint?.workspaceContext || (typeof getActiveSpaceContext === 'function' ? getActiveSpaceContext() : '');
@@ -257,7 +257,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       const stage = document.createElement('div'); stage.textContent = 'Planning…'; answer.append(stage);
       answer.append(stop);
       setAgentMood('waiting', 'Waiting for model');
-      const response = await window.fluffy.planTask({
+      const response = round === 0 && voicePlan ? await voicePlan : await window.fluffy.planTask({
         taskId: run.taskId,
         prompt: text,
         history: run.history,
@@ -449,6 +449,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         run.currentStep = '';
         saveAgentTaskCheckpoint(run, 'ready');
         setAgentMood('thinking', 'Thinking about the next step');
+        if (typeof voiceProgress === 'function') voiceProgress('Step completed: ' + describeAgentStep(step));
       }
       stop.remove();
       if (!run.stopped && (batchFailed || !plan.continue)) {

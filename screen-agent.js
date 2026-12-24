@@ -258,6 +258,7 @@ function finishScreenTask(task, message, mood = 'idle') {
     task.answer.append(list);
   }
   setAgentMood(mood, mood === 'sad' ? 'I got stuck, let’s fix it' : 'Ready when you need me');
+  if (typeof voiceConversationActive === 'function' && voiceConversationActive()) speakAgentReply(message, true);
   persistAgentThread();
 }
 
@@ -443,6 +444,7 @@ async function previewScreenRound(task) {
             sourceId: result.sourceId, width: result.width, height: result.height, actions: plan.actions
           });
           task.progress.push(`${summary.textContent} ${plan.actions.map(describeScreenAction).join('; ')}`);
+          if (typeof voiceProgress === 'function') voiceProgress(summary.textContent);
           task.sessionSteps += plan.actions.length;
           task.currentAction = '';
           task.busy = false;

@@ -1,0 +1,125 @@
+// Continuous local speech recognition. Interim plans are read-only and are
+// reused only when the final utterance matches the text that was planned.
+let conversationVoice = null;
+let queuedVoiceDirection = '';
+let spokenVoiceText = '';
+let lastVoiceProgress = 0;
+let voiceListenerInstalled = false;
+const voiceTextKey = text => String(text || '').toLowerCase().replace(/[\s.,!?]+/g, ' ').trim();
+function voiceConversationActive() { return !!conversationVoice; }
+function trackSpokenText(utterance) {
+  spokenVoiceText = voiceTextKey(utterance.text);
+  utterance.onend = utterance.onerror = () => { setTimeout(() => { spokenVoiceText = ''; }, 600); };
+}
+function voiceProgress(text) {
+  if (!conversationVoice || window.speechSynthesis?.speaking || Date.now() - lastVoiceProgress < 15000) return;
+  lastVoiceProgress = Date.now();
+  speakAgentReply(String(text).slice(0, 160), true);
+}
+function cancelVoicePreview(session) {
+  clearTimeout(session.previewTimer);
+  if (session.previewId) window.fluffy.cancelAgentTask(session.previewId);
+  session.previewId = ''; session.preview = null;
+}
+function stopVoiceConversation() {
+  const session = conversationVoice;
+  if (!session) return;
+  conversationVoice = null;
+  clearTimeout(session.finalTimer); cancelVoicePreview(session);
+  window.fluffy.stopVoice(session.id).catch(() => {});
+  window.speechSynthesis?.cancel();
+  const button = document.querySelector('#voice-conversation');
+  const status = document.querySelector('#voice-conversation-status');
+  if (button) { button.textContent = 'Start voice conversation'; button.setAttribute('aria-pressed', 'false'); }
+  if (status) { status.hidden = true; status.textContent = ''; }
+}
+function prepareVoicePreview(session, text) {
+  cancelVoicePreview(session);
+  if (voiceTextKey(text).length < 12 || isSubmittingTask || activeAgentRun || activeScreenTask || typeof pendingOfficeContext !== 'undefined' && pendingOfficeContext) return;
+  session.previewTimer = setTimeout(async () => {
+    if (conversationVoice !== session) return;
+    const id = 'voice-preview-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    session.previewId = id;
+    const history = $$('#agent-thread > [data-role]').slice(-12).map(node => ({ role: node.dataset.role, content: messageText(node) }));
+    try {
+      const response = await window.fluffy.planTask({ taskId: id, prompt: text, history,
+        workspaceContext: getActiveSpaceContext(), workMethod: $('#task-method').value,
+        taskMode: $('#task-mode').value, selectedDesktopTarget: $('#screen-window-select').value || '' });
+      if (conversationVoice === session && session.previewId === id) session.preview = { key: voiceTextKey(text), response };
+    } catch {} finally { if (session.previewId === id) session.previewId = ''; }
+  }, 1000);
+}
+function routeVoiceDirection(text) {
+  const direction = String(text || '').trim();
+  if (!direction) return false;
+  if (/^(stop|cancel|stop task|stop working)$/i.test(direction.replace(/[.!]$/, ''))) {
+    stopAgentRun();
+    stopScreenTaskOnNavigation();
+    return true;
+  }
+  if (activeScreenTask) {
+    activeScreenTask.pendingDirections.push(direction);
+    activeScreenTask.pendingDirections = activeScreenTask.pendingDirections.slice(-8);
+    saveScreenTaskCheckpoint(activeScreenTask, 'ready');
+    toast('Direction queued for the next desktop step.');
+    return true;
+  }
+  if (activeAgentRun || isSubmittingTask) {
+    const original = activeAgentRun?.prompt || '';
+    queuedVoiceDirection = original ? original + '\nNew direction: ' + direction : direction;
+    stopAgentRun();
+    return true;
+  }
+  return false;
+}
+function drainVoiceDirection() {
+  if (!queuedVoiceDirection || isSubmittingTask || activeAgentRun || activeScreenTask) return;
+  const next = queuedVoiceDirection; queuedVoiceDirection = '';
+  setTimeout(() => { void sendTask(next); }, 0);
+}
+function receiveConversationVoice(event) {
+  const session = conversationVoice;
+  if (!session || event.id !== session.id) return;
+  const status = $('#voice-conversation-status');
+  if (event.type === 'ready') { status.textContent = 'Listening · speak or type at any time'; return; }
+  if (event.type === 'error' || event.type === 'ended') {
+    stopVoiceConversation();
+    if (event.type === 'error') toast(event.message || 'Voice recognition stopped.');
+    return;
+  }
+  if (!['partial', 'final'].includes(event.type)) return;
+  const text = String(event.text || '').trim(), key = voiceTextKey(text);
+  // Local speakers can be picked up by the microphone. Ignore matching echo.
+  if (!key || (spokenVoiceText && (spokenVoiceText.includes(key) || key.includes(spokenVoiceText)))) return;
+  if (window.speechSynthesis?.speaking) window.speechSynthesis.cancel();
+  const combined = [...session.parts, text].join(' ').trim();
+  status.textContent = 'Listening · ' + combined;
+  if (event.type === 'partial') { prepareVoicePreview(session, combined); return; }
+  session.parts.push(text);
+  prepareVoicePreview(session, session.parts.join(' '));
+  clearTimeout(session.finalTimer);
+  session.finalTimer = setTimeout(() => {
+    if (conversationVoice !== session) return;
+    const request = session.parts.join(' ').trim();
+    const prepared = session.preview && session.preview.key === voiceTextKey(request) ? Promise.resolve(session.preview.response) : null;
+    session.parts = []; cancelVoicePreview(session);
+    status.textContent = 'Listening · speak or type at any time';
+    if (!request) return;
+    if (routeVoiceDirection(request)) return;
+    void sendTask(request, prepared);
+  }, 850);
+}
+function toggleVoiceConversation() {
+  if (conversationVoice) return stopVoiceConversation();
+  stopActiveDictation();
+  if (!voiceListenerInstalled) { window.fluffy.onVoiceEvent(receiveConversationVoice); voiceListenerInstalled = true; }
+  const id = 'conversation-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+  conversationVoice = { id, parts: [], previewId: '', preview: null };
+  const button = $('#voice-conversation'), status = $('#voice-conversation-status');
+  button.textContent = 'Stop voice conversation'; button.setAttribute('aria-pressed', 'true');
+  status.hidden = false; status.textContent = 'Starting continuous voice…';
+  window.fluffy.startVoice({ id, language: navigator.language || 'en-US' }).catch(error => {
+    if (conversationVoice?.id !== id) return;
+    stopVoiceConversation(); toast(error.message || 'Voice conversation could not start.');
+  });
+}

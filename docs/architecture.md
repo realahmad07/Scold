@@ -50,6 +50,7 @@ The optional cloud runner is a separate Apps Script project and execution enviro
 | Windows Office helper | Uses the desktop Office object models to read and modify the selected Word, Excel, or PowerPoint file. |
 | Artifact exporters | Turn editable conversation artifacts into Word, PDF, text, Markdown, PowerPoint, or Excel files. |
 | Voice helper | Uses Windows System.Speech for local dictation and reports interim and final text to the agent. |
+| Voice conversation | Debounces final speech into requests, optionally prepares a read-only plan from stable interim text, and routes spoken directions to the active task. Local speech synthesis reads replies and throttled progress. |
 | Sessions | Store a separate conversation per Space and up to ten local archives in renderer storage. |
 | Spaces and activity | Store up to 20 named Spaces with user-written instructions and a 12-item recent-activity list in local renderer storage. Space context is passed to the planner and selected-window analyzer; files are not silently indexed. |
 | Cloud runner | Reads commands from a private Google spreadsheet, schedules recurring jobs, calls an OpenAI-compatible model, and runs owner-authorized Google service connectors while the Windows PC is offline. |

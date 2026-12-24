@@ -327,7 +327,7 @@ function initializeChatChrome() {
 // Bind frameless window controls before the rest of startup initialization.
 initializeWindowControls();
 
-async function sendTask(text) {
+async function sendTask(text, voicePlan = null) {
   if (isSubmittingTask || activeAgentRun || activeScreenTask) {
     toast('Finish or stop the current task first.');
     return false;
@@ -347,13 +347,14 @@ async function sendTask(text) {
 
     const mode = $('#task-mode').value;
     const officeContext = await takeOfficeContext(isLocalOfficeCommand(text));
-    await runAgentTask(text, history, answer, mode, officeContext);
+    await runAgentTask(text, history, answer, mode, officeContext, null, voicePlan);
   } catch (error) {
     if (answer) answer.textContent = error.message || 'The request could not be completed.';
     try { setAgentMood('sad', 'Needs attention'); } catch {}
   } finally {
     isSubmittingTask = false;
     persistAgentThread();
+    if (typeof drainVoiceDirection === 'function') drainVoiceDirection();
   }
   return true;
 }
@@ -443,6 +444,9 @@ $('#agent-form').addEventListener('submit', event => {
   const text = input.value.trim();
   if (!text) return;
   if (isSubmittingTask || activeAgentRun || activeScreenTask) {
+    if (typeof routeVoiceDirection === 'function' && voiceConversationActive() && routeVoiceDirection(text)) {
+      input.value = ''; saveComposerDraft(''); return;
+    }
     toast('Finish or stop the current task first. Your draft has been kept.');
     return;
   }
@@ -453,6 +457,7 @@ $('#agent-form').addEventListener('submit', event => {
   saveComposerDraft('');
 });
 $('#mic').onclick = event => toggleLocalDictation(event.currentTarget, $('#agent-input'));
+$('#voice-conversation').onclick = toggleVoiceConversation;
 $('#read-reply').onclick = readLastAgentReply;
 // The frameless chat controls are wired in initializeChatChrome().
 const dialog = $('#settings-dialog');

@@ -6,6 +6,7 @@ async function loadVoicePreferences() {
 }
 
 function speakAgentReply(text, force = false) {
+  if (typeof voiceConversationActive === 'function' && voiceConversationActive()) force = true;
   if ((!speakReplies && !force) || !text) return;
   const synthesis = window.speechSynthesis;
   const voice = synthesis?.getVoices().find(item => item.localService && item.lang.toLowerCase().startsWith((navigator.language || 'en').slice(0, 2).toLowerCase()));
@@ -13,6 +14,7 @@ function speakAgentReply(text, force = false) {
   synthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(String(text).slice(0, 8000));
   utterance.voice = voice;
+  if (typeof trackSpokenText === 'function') trackSpokenText(utterance);
   synthesis.speak(utterance);
 }
 
@@ -69,6 +71,7 @@ function receiveLocalVoice(event) {
 
 function toggleLocalDictation(button, target) {
   if (!button || !target) return;
+  if (typeof stopVoiceConversation === 'function') stopVoiceConversation();
   if (activeLocalDictation?.button === button) { finishLocalDictation(); return; }
   finishLocalDictation();
   if (!window.fluffy?.startVoice) {
