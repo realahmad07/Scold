@@ -38,6 +38,6 @@ Only HTTP and HTTPS URLs are accepted. Browser debugging is bound to loopback. S
 
 ## Current limits
 
-Browser automation depends on Chrome or Edge being installed. Pages that require CAPTCHA, unsupported authentication flows, DRM playback, custom controls or unusual browser APIs may need the user to take over. Some sites change their DOM frequently. YouTube playback is reported as verified only when the page exposes a playing video with advancing playback time.
+Browser automation depends on Chrome or Edge being installed. Pages that require CAPTCHA, unsupported authentication flows, DRM playback, custom controls or unusual browser APIs may need the user to take over. Some sites change their DOM frequently. YouTube playback is reported as verified only when the page exposes a playing video with advancing playback time and no visible ad. Scold makes one additional playback attempt when the first check fails. The model can suggest one corrected search when results are empty or unrelated.
 
 Scold is a local Windows application: the browser and task stop being actively controlled when Scold is not running. This release does not provide a hosted VM, mobile or WhatsApp client, or cloud execution between sessions. App connectors, scheduled tasks and longer-running goal tracking can be added through the modular tool architecture later.

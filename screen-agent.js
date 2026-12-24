@@ -302,6 +302,9 @@ async function previewScreenRound(task) {
       ? await window.fluffy.captureDesktopScreen(task.displayId)
       : await window.fluffy.captureDesktopWindow(task.sourceId);
     task.captureId = capture.captureId;
+    task.unchanged = !!task.lastImage && task.lastImage === capture.image;
+    if (task.unchanged) task.progress.push('The previous action produced no visible screen change. Choose a different approach and inspect the current image.');
+    else task.lastImage = null;
     if (task.stopped) return finishScreenTask(task, 'Task stopped.');
     if (task.progress.length) window.fluffy.showAgentWindow();
     const answer = task.answer;
@@ -395,6 +398,13 @@ async function previewScreenRound(task) {
           return previewScreenRound(task);
         }
         const plan = readScreenPlan(result.output, capture);
+        const signature = JSON.stringify(plan.actions);
+        if (task.unchanged && plan.actions.length && signature === task.lastActionSignature) {
+          if ((task.recoveryAttempts || 0) >= 2) return pauseForManualControl(task, 'The screen did not change after repeated attempts. Review the current app before continuing.', false);
+          task.recoveryAttempts = (task.recoveryAttempts || 0) + 1;
+          task.progress.push('Skipped a repeated action on an unchanged screen. Replan with a different visible target.');
+          return previewScreenRound(task);
+        }
         answer.replaceChildren();
         const summary = document.createElement('p');
         summary.textContent = String(plan.summary || 'Here is the next step.');
@@ -445,16 +455,29 @@ async function previewScreenRound(task) {
           task.busy = true;
           answer.textContent = 'Running the proposed steps…';
           task.currentAction = plan.actions.map(describeScreenAction).join('; ');
+          task.lastImage = capture.image;
+          task.lastActionSignature = signature;
           saveScreenTaskCheckpoint(task, 'executing');
           const stopRunning = document.createElement('button');
           stopRunning.type = 'button'; stopRunning.textContent = 'Stop after this step';
           stopRunning.onclick = () => { task.stopped = true; stopRunning.disabled = true; stopRunning.textContent = 'Stopping…'; };
           answer.append(stopRunning);
           setAgentMood('working', task.fullDesktop ? 'Working across the full screen…' : 'Working in the selected app…');
-          await window.fluffy.executeDesktopActions({
-            fullDesktop: task.fullDesktop, displayId: task.displayId,
-            sourceId: result.sourceId, width: result.width, height: result.height, actions: plan.actions
-          });
+          try {
+            await window.fluffy.executeDesktopActions({
+              fullDesktop: task.fullDesktop, displayId: task.displayId,
+              sourceId: result.sourceId, width: result.width, height: result.height, actions: plan.actions
+            });
+          } catch (error) {
+            task.busy = false;
+            if (task.stopped) return finishScreenTask(task, 'Task stopped.');
+            if ((task.recoveryAttempts || 0) >= 2) throw error;
+            task.recoveryAttempts = (task.recoveryAttempts || 0) + 1;
+            task.progress.push('Action failed and may have partially completed: ' + String(error.message || error).slice(0, 300) + '. Inspect the fresh screen before choosing another action.');
+            task.currentAction = '';
+            saveScreenTaskCheckpoint(task, 'ready');
+            return previewScreenRound(task);
+          }
           task.progress.push(`${summary.textContent} ${plan.actions.map(describeScreenAction).join('; ')}`);
           if (typeof voiceProgress === 'function') voiceProgress(summary.textContent);
           task.sessionSteps += plan.actions.length;

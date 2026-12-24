@@ -226,9 +226,16 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     if (proposed?.status === 'done') {
       try {
         const verification = await verifyVisualOutcome(settings, key, capture.image, prompt, progress);
-        output = JSON.stringify(verification.complete
-          ? { ...proposed, summary: verification.evidence || proposed.summary }
-          : { status: 'needs_user', actions: [], summary: 'Completion could not be verified from the current image. ' + verification.evidence });
+        if (verification.complete) {
+          output = JSON.stringify({ ...proposed, summary: verification.evidence || proposed.summary });
+        } else {
+          const retryMessage = message + '\nThe visual check found the goal incomplete: ' + verification.evidence + '. Replan using the current image.';
+          output = await requestModel(settings, key, instructions, [{ role: 'user', content: retryMessage }], capture.image, null, { responseFormat: 'json' });
+          let revised;
+          try { revised = parseDecision(output); } catch {}
+          if (!revised || revised.status === 'done') output = JSON.stringify({ status: 'needs_user', actions: [],
+            summary: 'Completion could not be verified from the current image. ' + verification.evidence });
+        }
       } catch (error) {
         output = JSON.stringify({ status: 'needs_user', actions: [], summary: 'Visual verification unavailable: ' + String(error.message || error).slice(0, 300) });
       }

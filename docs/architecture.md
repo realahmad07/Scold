@@ -66,6 +66,7 @@ The optional cloud runner is a separate Apps Script project and execution enviro
    The quick decision pass has a 12 second deadline and falls back to the full planner when unavailable or uncertain. It is skipped for verification, prior tool observations and named Space context. The visual verifier runs when the desktop planner proposes completion.
 5. A chosen file or folder is previewed locally. The user can approve the content for the next model request.
 6. Results can trigger another planning round. Tool-based tasks are bounded to 24 planning rounds per segment and can resume from a saved local checkpoint. The active Space's user-authored instructions are included as bounded context.
+   Failed steps and unverified media playback trigger a bounded recovery pass. Desktop recovery captures a fresh image after a failed batch and avoids repeating an identical action on an unchanged image. A visual check that finds an incomplete result asks the planner to reconsider once.
 7. Artifacts remain editable in the conversation until the user chooses a save destination.
 
 ## Optional cloud task path

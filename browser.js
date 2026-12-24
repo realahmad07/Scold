@@ -442,9 +442,15 @@ class BrowserController {
       'else if (action === "unmute" && video) video.muted = false;' +
       'return {hasMedia:!!video,paused:video?video.paused:null,muted:video?video.muted:null,currentTime:video?Math.round(video.currentTime):null,duration:video&&Number.isFinite(video.duration)?Math.round(video.duration):null};' +
       '})()');
-    if (action === 'play') await sleep(900);
-    const state = action === 'play' ? await this.evaluate('(() => { const v=document.querySelector("video"); return v ? {paused:v.paused,currentTime:Math.round(v.currentTime),muted:v.muted} : null; })()') : result;
-    return { action, state, verified: action === 'play' ? !!state && !state.paused && state.currentTime > 0 : true };
+    if (action !== 'play') return { action, state: result, verified: true };
+    let state = null, previousTime = null, verified = false;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      await sleep(350);
+      state = await this.evaluate('(() => { const v=document.querySelector("video"); const ad=!!document.querySelector(".html5-video-player.ad-showing"); return v ? {paused:v.paused,currentTime:v.currentTime,muted:v.muted,ad} : null; })()');
+      if (state && !state.paused && !state.ad && previousTime !== null && state.currentTime > previousTime + 0.1) { verified = true; break; }
+      previousTime = state?.currentTime ?? null;
+    }
+    return { action, state, verified };
   }
 
   async youtubePlay(query, browser = this.browserName, request = '') {
@@ -455,10 +461,10 @@ class BrowserController {
     for (let searchAttempt = 0; searchAttempt < 2; searchAttempt++) {
       await this.search(searchTerm, 'youtube', browser);
       // YouTube hydrates search cards after document.readyState becomes interactive.
-      for (let attempt = 0; attempt < 40; attempt++) {
+      for (let attempt = 0; attempt < 24; attempt++) {
         const count = await this.evaluate('document.querySelectorAll("ytd-video-renderer,yt-lockup-view-model").length');
         if (count > 0) break;
-        await sleep(250);
+        await sleep(200);
       }
       const pageCandidates = await this.evaluate('(() => { const seen = new Set(); return [...document.querySelectorAll("ytd-video-renderer,yt-lockup-view-model")].map(card => {' +
         'const a = card.querySelector("a#video-title, a.yt-lockup-metadata-view-model__title, a[href^=\\\"/watch\\\"][title]"); const channel = card.querySelector("#channel-name, .yt-content-metadata-view-model__metadata-row");' +
@@ -467,7 +473,7 @@ class BrowserController {
         '}).filter(x => x.title && x.url && !x.ad && !seen.has(x.url) && seen.add(x.url)).slice(0,15); })()');
       ranked = normalizeYouTubeCandidates(pageCandidates).map(item => ({ ...item, score: scoreYouTubeResult(term, item.title, item.channel) }));
       let decision = { index: -1, searchQuery: '' };
-      if (ranked.length && this.selectMediaResult) {
+      if (this.selectMediaResult) {
         try { decision = await this.selectMediaResult(request || term, searchTerm, ranked); }
         catch { /* Leave uncertain results unselected if the model is unavailable. */ }
       } else if (ranked.length) {
@@ -477,7 +483,11 @@ class BrowserController {
       const best = ranked[decision.index];
       if (best && /^https:\/\/(?:www\.|m\.)?youtube\.com\/watch\?/.test(best.url)) {
         await this.navigate(best.url);
-        const playback = await this.media('play');
+        let playback = await this.media('play');
+        if (!playback.verified) {
+          await sleep(400);
+          playback = await this.media('play');
+        }
         return { found: true, title: best.title, channel: best.channel, url: best.url, playback };
       }
       if (!decision.searchQuery || decision.searchQuery.toLowerCase() === searchTerm.toLowerCase()) break;

@@ -233,6 +233,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
   };
   let verifying = false;
   let lastBatch = new Set();
+  let recoveryRounds = 0;
   if (resumeCheckpoint?.state === 'executing' || resumeCheckpoint?.currentStep) {
     observations.push('RECOVERY NOTE: The app closed or the task was interrupted while the previous step may have been in progress (' + String(resumeCheckpoint.currentStep || 'unknown step') + '). Inspect the current state before repeating anything. Do not repeat an irreversible action; ask the user to verify or approve it when needed.');
   }
@@ -417,6 +418,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           const browserResult = await window.fluffy.browserAction({
             type: actionByTool[step.tool], ...browserArgs
           });
+          if ((step.tool === 'browser_youtube_play' && (!browserResult.found || !browserResult.playback?.verified)) ||
+              (step.tool === 'browser_media' && browserArgs.action === 'play' && !browserResult.verified)) batchFailed = true;
           // Page text can contain private information. Review it locally before
           // forwarding the observation to the configured model for another round.
           if (['browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_tabs'].includes(step.tool)) {
@@ -443,15 +446,23 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           saveAgentTaskCheckpoint(run, 'ready');
           break;
         }
-        list.children[index].classList.remove('running'); list.children[index].classList.add('done');
+        list.children[index].classList.remove('running'); list.children[index].classList.add(batchFailed ? 'failed' : 'done');
         observations.push(describeAgentStep(step) + ': ' + result);
         lastBatch.add(JSON.stringify(step));
         run.currentStep = '';
         saveAgentTaskCheckpoint(run, 'ready');
         setAgentMood('thinking', 'Thinking about the next step');
-        if (typeof voiceProgress === 'function') voiceProgress('Step completed: ' + describeAgentStep(step));
+        if (!batchFailed && typeof voiceProgress === 'function') voiceProgress('Step completed: ' + describeAgentStep(step));
+        if (batchFailed) break;
       }
       stop.remove();
+      if (batchFailed && ++recoveryRounds > 2) {
+        const saved = saveAgentTaskCheckpoint(run, 'ready');
+        answer.append(document.createTextNode(' I could not verify the outcome after two recovery attempts.'));
+        addResumeTaskControl(answer, saved, 'Review and continue');
+        setAgentMood('paused', 'Outcome needs review');
+        return;
+      }
       if (!run.stopped && (batchFailed || !plan.continue)) {
         verifying = true;
         continue;
