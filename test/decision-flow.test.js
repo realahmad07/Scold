@@ -10,7 +10,7 @@ const agentTools = fs.readFileSync(path.join(__dirname, '..', 'agent-tools.js'),
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 
 test('every user prompt enters the model-led task runner without local keyword routing', () => {
-  const send = app.match(/async function sendTask\(text\) \{[\s\S]*?\n\}/)?.[0] || '';
+  const send = app.match(/async function sendTask\(text(?:, voicePlan = null)?\) \{[\s\S]*?\n\}/)?.[0] || '';
   assert.match(send, /runAgentTask\(text, history, answer, mode/);
   assert.doesNotMatch(send, /ScoldTaskRouting|classifyTaskIntent|routeTask\(/);
   assert.doesNotMatch(html, /task-routing\.js/);
@@ -31,4 +31,24 @@ test('desktop route obtains a selected target before starting the screen agent',
   assert.match(startDesktop, /if \(!select\.value\)/);
   assert.match(startDesktop, /Start desktop task/);
   assert.match(startDesktop, /analyzeScreenTask\(text/);
+});
+
+test('only distinct configured models trigger extra decision passes', () => {
+  const { hasSeparateModel } = require('../decision-models');
+  const settings = { provider: 'gemini', roleModels: { gemini: { fast: 'gemini-3.8-flash', vision: 'other' } } };
+  assert.equal(hasSeparateModel(settings, 'fast'), false);
+  assert.equal(hasSeparateModel(settings, 'vision'), true);
+});
+
+test('clear media matches skip the model only for an unambiguous requested version', async () => {
+  const { selectMediaResult } = require('../media-selection');
+  const candidates = [{ title: 'Kya Baat Aa Official Video', channel: 'Karan Aujla' }];
+  const query = 'Kya Baat Aa';
+  let calls = 0;
+  const ask = async () => { calls++; return '{"index":-1,"confidence":"low","searchQuery":""}'; };
+  assert.equal((await selectMediaResult('Play Kya Baat Aa', query, candidates, ask)).index, 0);
+  assert.equal(calls, 0);
+  await selectMediaResult('Play Kya Baat Aa live', query, candidates, ask);
+  await selectMediaResult('Play Kya Baat Aa', query, [...candidates, ...candidates], ask);
+  assert.equal(calls, 2);
 });

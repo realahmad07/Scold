@@ -54,7 +54,7 @@ function harness(seed = {}) {
 test('busy submit leaves the composer text and saved draft untouched',()=>{
   const submit=app.match(/\$\('#agent-form'\)\.addEventListener\('submit',[\s\S]*?\n\}\);/)?.[0]||'';
   const guard=submit.indexOf('if (isSubmittingTask || activeAgentRun || activeScreenTask)');
-  const clear=submit.indexOf("input.value = ''");
+  const clear=submit.lastIndexOf("input.value = ''");
   const send=submit.indexOf('void sendTask(text)');
   assert.ok(guard>=0 && guard<send && send<clear);
   assert.match(submit,/Your draft has been kept/);
@@ -66,7 +66,7 @@ test('typed messages are draft-saved and thread changes persist before model com
   assert.match(app,/function restoreComposerDraft\(value\)/);
   assert.match(app,/saveComposerDraft\(input\.value\)/);
   assert.match(app,/new MutationObserver\(scheduleThreadPersistence\)/);
-  const send=app.match(/async function sendTask\(text\) \{[\s\S]*?\n\}/)?.[0]||'';
+  const send=app.match(/async function sendTask\(text(?:, voicePlan = null)?\) \{[\s\S]*?\n\}/)?.[0]||'';
   assert.ok(send.indexOf('persistAgentThread()')<send.indexOf('await runAgentTask'));
 });
 

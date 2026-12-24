@@ -15,15 +15,16 @@ The interaction draws inspiration from [Freefall](https://github.com/walidboulan
 - Dictate locally with an installed Windows speech recognizer and optionally hear replies through a local voice.
 - Start **Voice conversation** from the task settings menu for continuous listening, spoken progress and replies, and spoken stop or redirect commands. Type in the same conversation at any time. Stable interim transcripts may be sent to the configured model for planning. Actions wait for the final utterance.
 - Choose OpenAI, Anthropic, Gemini, Groq, an OpenAI-compatible endpoint, or a local model. Gemini and Groq API keys are encrypted by the Windows app. Transient provider errors use bounded backoff; Gemini high-demand responses offer a fresh-preview retry without repeating desktop actions.
-- Scold uses a compact decision pass for simple requests, the full planner for complex work, and a separate visual check before reporting a desktop task complete. In Settings, optionally choose fast decision and vision verifier models from the same provider. Blank fields use the main model.
+- Scold plans directly with the main model by default. In Settings, optionally choose a distinct fast decision model and a distinct vision verifier from the same provider. The desktop planner cites visible evidence of completion; a configured separate verifier checks it independently.
 - Run longer adaptive workflows in resumable planning sessions. The model selects the next tool or desktop interaction based on the goal and observed results. Long tasks continue through saved checkpoints; desktop tasks save the goal, target display/window, progress, and pending directions locally. They can resume after an app restart; an interrupted action batch is inspected before the model decides whether to continue.
 - Scold can replan after a failed step or an unchanged desktop image. It limits recovery attempts and stops before repeating the same action on an unchanged screen. YouTube searches can retry a corrected query and playback is checked for advancing time.
 - Animate Fluffy's companion differently while researching, reading, writing, waiting for a model, working, or paused; reduced-motion settings are respected.
 - Automate Chrome or Edge through a dedicated browser profile: search the web or YouTube, inspect pages, click visible controls, type into safe fields, manage tabs, and control media.
+- Completed desktop tasks include expandable timing for capture, analysis and actions, excluding your review time.
 - Ask Scold to find and play a named YouTube song. The configured model interprets the request and visible titles, including spelling variants, and can suggest one revised search. Scold reports whether playback was verified.
 - Open installed desktop applications by name using known Windows paths or Start Menu shortcuts.
 - Computer control can target an entire selected display or one app window. It supports pointer actions, typing, scrolling, keyboard shortcuts, and app switching (for example Alt+Tab), then captures a fresh preview for the next decision.
-- Desktop previews include Windows accessibility labels and control bounds when available. Scold can use these labels to locate a search box or result, and falls back to screenshot coordinates when the app does not expose a usable label. Expand **Accessibility labels included with preview** to inspect the labels before sharing.
+- Desktop previews gather Windows accessibility labels and control bounds alongside the screenshot. Labels may be partial when Windows responds slowly. Scold can use these labels to locate a search box or result, and falls back to screenshot coordinates when the app does not expose a usable label. Expand **Accessibility labels included with preview** to inspect the labels before sharing.
 - Ask the agent to choose a local file or folder, read supported documents, open an app or web page, and work through a multi-step plan.
 - Create editable documents, presentations, and spreadsheets in the conversation. Save them as Word, PDF, text, Markdown, PowerPoint, or Excel files as appropriate.
 - Choose a working folder and ask the agent to create files there. It can also propose replacements for text, Markdown, CSV, and JSON files for your approval.
@@ -50,7 +51,7 @@ npm start
 
 Click the cloud, open **Settings**, and select a provider and model. For Groq, select **Groq**, paste your `gsk_…` API key into **API key**, and save. Keys are encrypted separately per provider on this PC; leaving the field blank keeps the existing key. A local OpenAI-compatible server can be used without a key when configured for it.
 
-The optional fast decision and vision verifier model names must be available through the selected provider. The vision verifier must accept images. A faster model can reduce latency, but complex requests may need both the quick pass and the full planner. Actual speed depends on the provider and workload.
+The optional fast decision and vision verifier model names must be available through the selected provider. The vision verifier must accept images. A distinct faster model can reduce latency, but complex requests may need both the quick pass and the full planner. The quick pass has a 3.5 second deadline. Actual speed depends on the provider, workload and Windows response time.
 
 Open **Settings** and expand **Corner companion appearance** to choose an image or restore the built-in cloud. Drag the handle beneath the cloud to move it. The app remembers its position and appearance on this PC.
 
