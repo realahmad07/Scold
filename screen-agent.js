@@ -263,6 +263,16 @@ function finishScreenTask(task, message, mood = 'idle') {
     }
     task.answer.append(list);
   }
+  if (task.timings?.rounds) {
+    const details = document.createElement('details');
+    const heading = document.createElement('summary');
+    heading.textContent = 'Task timing';
+    const metrics = document.createElement('p');
+    const t = task.timings;
+    metrics.textContent = `${t.rounds} preview(s) / capture ${(t.captureMs / 1000).toFixed(1)}s / analysis ${(t.analysisMs / 1000).toFixed(1)}s / actions ${(t.actionMs / 1000).toFixed(1)}s. Excludes time waiting for your review.`;
+    details.append(heading, metrics);
+    task.answer.append(details);
+  }
   setAgentMood(mood, mood === 'sad' ? 'I got stuck, let’s fix it' : 'Ready when you need me');
   if (typeof voiceConversationActive === 'function' && voiceConversationActive()) speakAgentReply(message, true);
   persistAgentThread();
@@ -301,6 +311,9 @@ async function previewScreenRound(task) {
     const capture = task.fullDesktop
       ? await window.fluffy.captureDesktopScreen(task.displayId)
       : await window.fluffy.captureDesktopWindow(task.sourceId);
+    task.timings ||= { rounds: 0, captureMs: 0, analysisMs: 0, actionMs: 0 };
+    task.timings.rounds++;
+    task.timings.captureMs += Number(capture.timings?.captureMs) || 0;
     task.captureId = capture.captureId;
     task.unchanged = !!task.lastImage && task.lastImage === capture.image;
     if (task.unchanged) task.progress.push('The previous action produced no visible screen change. Choose a different approach and inspect the current image.');
@@ -388,6 +401,7 @@ async function previewScreenRound(task) {
           directions,
           workspaceContext: typeof getActiveSpaceContext === 'function' ? getActiveSpaceContext() : ''
         });
+        task.timings.analysisMs += Number(result.timings?.analysisMs) || 0;
         task.pendingDirections.splice(0, directions.length);
         task.captureId = null;
         task.busy = false;
@@ -463,6 +477,7 @@ async function previewScreenRound(task) {
           stopRunning.onclick = () => { task.stopped = true; stopRunning.disabled = true; stopRunning.textContent = 'Stopping…'; };
           answer.append(stopRunning);
           setAgentMood('working', task.fullDesktop ? 'Working across the full screen…' : 'Working in the selected app…');
+          const actionStarted = performance.now();
           try {
             await window.fluffy.executeDesktopActions({
               fullDesktop: task.fullDesktop, displayId: task.displayId,
@@ -477,6 +492,8 @@ async function previewScreenRound(task) {
             task.currentAction = '';
             saveScreenTaskCheckpoint(task, 'ready');
             return previewScreenRound(task);
+          } finally {
+            task.timings.actionMs += Math.round(performance.now() - actionStarted);
           }
           task.progress.push(`${summary.textContent} ${plan.actions.map(describeScreenAction).join('; ')}`);
           if (typeof voiceProgress === 'function') voiceProgress(summary.textContent);

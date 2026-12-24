@@ -334,14 +334,23 @@ internal static class FluffyDesktop
         if (root == null) throw new InvalidOperationException("No accessibility tree available.");
         List<ElementHint> hints = new List<ElementHint>();
         Queue<AutomationElement> pending = new Queue<AutomationElement>();
-        pending.Enqueue(root);
+        Console.OutputEncoding = new UTF8Encoding(false);
+        CacheRequest cache = new CacheRequest();
+        cache.TreeScope = TreeScope.Element;
+        cache.Add(AutomationElement.NameProperty);
+        cache.Add(AutomationElement.BoundingRectangleProperty);
+        cache.Add(AutomationElement.IsOffscreenProperty);
+        cache.Add(AutomationElement.IsPasswordProperty);
+        cache.Add(AutomationElement.ControlTypeProperty);
+        pending.Enqueue(root.GetUpdatedCache(cache));
+        JavaScriptSerializer serializer = new JavaScriptSerializer();
         TreeWalker walker = TreeWalker.ControlViewWalker;
-        for (int visited = 0; pending.Count > 0 && visited < 250 && hints.Count < 80; visited++)
+        for (int visited = 0; pending.Count > 0 && visited < 160 && hints.Count < 60; visited++)
         {
             AutomationElement element = pending.Dequeue();
             try
             {
-                AutomationElement.AutomationElementInformation info = element.Current;
+                AutomationElement.AutomationElementInformation info = element.Cached;
                 System.Windows.Rect bounds = info.BoundingRectangle;
                 string name = (info.Name ?? "").Trim();
                 if (!info.IsOffscreen && !info.IsPassword && name.Length > 0 && !bounds.IsEmpty &&
@@ -353,18 +362,20 @@ internal static class FluffyDesktop
                     int h = Math.Max(1, (int)Math.Ceiling(bounds.Height * imageHeight / (frame.Bottom - frame.Top)));
                     hints.Add(new ElementHint { id = hints.Count, name = name.Length > 160 ? name.Substring(0, 160) : name,
                         role = info.ControlType.ProgrammaticName.Replace("ControlType.", ""), x = x, y = y, width = w, height = h });
+                    // Stream useful labels immediately so a slow tree can return a partial result.
+                    Console.WriteLine(serializer.Serialize(hints[hints.Count - 1]));
+                    Console.Out.Flush();
                 }
-                AutomationElement child = walker.GetFirstChild(element);
+                AutomationElement child = walker.GetFirstChild(element, cache);
                 for (int count = 0; child != null && count < 100 && pending.Count < 250; count++)
                 {
                     pending.Enqueue(child);
-                    child = walker.GetNextSibling(child);
+                    child = walker.GetNextSibling(child, cache);
                 }
             }
             catch (ElementNotAvailableException) { }
             catch (InvalidOperationException) { }
         }
-        Console.WriteLine(new JavaScriptSerializer().Serialize(hints));
     }
     private static void CaptureWindow(string value)
     {
