@@ -66,6 +66,22 @@ function captureWithHelper(handle) {
     });
   });
 }
+function elementsWithHelper(args) {
+  return new Promise(resolve => {
+    const child = spawn(desktopExecutable(), args.map(String), { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let output = '', done = false;
+    const finish = value => { if (done) return; done = true; clearTimeout(timer); resolve(value); };
+    const timer = setTimeout(() => { child.kill(); finish([]); }, 1800);
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', chunk => { output += chunk; if (output.length > 100000) { child.kill(); finish([]); } });
+    child.once('error', () => finish([]));
+    child.once('close', code => {
+      if (code !== 0) return finish([]);
+      try { const data = JSON.parse(output); finish(Array.isArray(data) ? data.slice(0, 80) : []); }
+      catch { finish([]); }
+    });
+  });
+}
 
 module.exports = function registerDesktop({ readSettings, modelKey, getWindows = () => ({}) }) {
   const captures = new Map();
@@ -132,16 +148,19 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       if (!display || !hasWindowDetail(thumbnail)) throw new Error('Windows could not provide a usable preview of that display.');
       const { width, height } = thumbnail.getSize();
       const captureId = randomUUID(), image = thumbnail.toDataURL();
+      const b = display.bounds, scale = Number(display.scaleFactor) || 1;
+      const elements = await elementsWithHelper(['--elements-screen', Math.round(b.x * scale), Math.round(b.y * scale),
+        Math.round(b.width * scale), Math.round(b.height * scale), width, height]);
       captures.set(captureId, {
         scope: 'screen', name: 'Entire display (full screen)', displayId: String(display.id),
-        displayBounds: { ...display.bounds }, sourceId: source.id, image, width, height, createdAt: Date.now()
+        displayBounds: { ...display.bounds }, sourceId: source.id, image, width, height, elements, createdAt: Date.now()
       });
       for (const [id, capture] of captures) if (Date.now() - capture.createdAt > 5 * 60000) captures.delete(id);
       let provider = 'your configured AI provider';
       try { provider = providerDestination(readSettings()) || provider; } catch {}
       return {
         captureId, scope: 'screen', name: 'Entire display (full screen)', displayId: String(display.id),
-        displayBounds: { ...display.bounds }, sourceId: source.id, image, width, height, provider
+        displayBounds: { ...display.bounds }, sourceId: source.id, image, width, height, elements, provider
       };
     });
   });
@@ -157,11 +176,13 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     const { width, height } = thumbnail.getSize();
     const image = thumbnail.toDataURL();
     const captureId = randomUUID();
-    captures.set(captureId, { name: source.name, sourceId: source.id, image, width, height, createdAt: Date.now() });
+    const handle = source.id.match(/^window:(\d+):/);
+    const elements = handle ? await elementsWithHelper(['--elements-window', handle[1], width, height]) : [];
+    captures.set(captureId, { name: source.name, sourceId: source.id, image, width, height, elements, createdAt: Date.now() });
     for (const [id, capture] of captures) if (Date.now() - capture.createdAt > 5 * 60000) captures.delete(id);
     let provider = 'your configured AI provider';
     try { provider = providerDestination(readSettings()) || provider; } catch {}
-    return { captureId, name: source.name, sourceId: source.id, image, width, height, provider };
+    return { captureId, name: source.name, sourceId: source.id, image, width, height, elements, provider };
   });
   ipcMain.handle('fluffy:desktop:analyze-window', async (_event, payload) => {
     const id = String(payload?.captureId || ''), capture = captures.get(id);
@@ -176,6 +197,8 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
         : 'You are a Windows desktop agent. Work only in the selected app window using the visible screenshot and previous progress.',
       'Return JSON only with {"summary":"brief next step","status":"continue|done|needs_user","actions":[]}.',
       'For continue, propose at most three small actions based on visible controls. Coordinates are integer screenshot pixels.',
+      'When an accessibility label matches the intended target, use {"type":"click","elementId":0} or double_click/right_click with its listed id. Otherwise use screenshot coordinates. Labels can be incomplete; compare them with the image.',
+      'After a change of window, dialog or page, take a fresh observation before choosing another target. Interpret ordinal descriptions using the visible order in the screenshot.',
       'Action shapes are {"type":"click|double_click|right_click","x":0,"y":0}, {"type":"drag","x":0,"y":0,"toX":0,"toY":0},',
       '{"type":"type","text":"..."}, {"type":"key","key":"..."}, or {"type":"scroll","direction":"up|down|left|right","amount":1,"x":0,"y":0}.',
       'Scroll coordinates are optional. Choose keys from ' + DesktopActions.keys.join(', ') + '.',
@@ -192,6 +215,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     const workspaceContext = String(payload?.workspaceContext || '').trim().slice(0, 6000);
     const message = (workspaceContext ? 'User-authored Space context:\n' + workspaceContext + '\n' : '') +
       'Target: ' + capture.name + ' (' + (capture.scope || 'window') + ')\nScreenshot size: ' + capture.width + ' by ' + capture.height +
+      '\nVisible accessibility labels and bounds: ' + JSON.stringify(capture.elements || []) +
       '\nTask: ' + prompt.slice(0, 8000) + '\nPrevious progress: ' + JSON.stringify(progress) +
       (directions.length ? '\nNew user directions (highest-priority task updates): ' + JSON.stringify(directions) : '') +
       '\nSuggest the next step.';

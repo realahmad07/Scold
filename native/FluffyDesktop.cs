@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
+using System.Windows.Automation;
 
 public sealed class DesktopJob
 {
@@ -32,6 +33,17 @@ public sealed class DesktopAction
     public string key { get; set; }
     public string direction { get; set; }
     public int amount { get; set; }
+}
+
+public sealed class ElementHint
+{
+    public int id { get; set; }
+    public string name { get; set; }
+    public string role { get; set; }
+    public int x { get; set; }
+    public int y { get; set; }
+    public int width { get; set; }
+    public int height { get; set; }
 }
 
 internal static class FluffyDesktop
@@ -314,6 +326,46 @@ internal static class FluffyDesktop
             }
         return false;
     }
+    private static void ListElements(IntPtr window, Rect frame, int imageWidth, int imageHeight)
+    {
+        if (window == IntPtr.Zero || frame.Right <= frame.Left || frame.Bottom <= frame.Top || imageWidth < 1 || imageHeight < 1)
+            throw new InvalidOperationException("No usable window for accessibility labels.");
+        AutomationElement root = AutomationElement.FromHandle(window);
+        if (root == null) throw new InvalidOperationException("No accessibility tree available.");
+        List<ElementHint> hints = new List<ElementHint>();
+        Queue<AutomationElement> pending = new Queue<AutomationElement>();
+        pending.Enqueue(root);
+        TreeWalker walker = TreeWalker.ControlViewWalker;
+        for (int visited = 0; pending.Count > 0 && visited < 250 && hints.Count < 80; visited++)
+        {
+            AutomationElement element = pending.Dequeue();
+            try
+            {
+                AutomationElement.AutomationElementInformation info = element.Current;
+                System.Windows.Rect bounds = info.BoundingRectangle;
+                string name = (info.Name ?? "").Trim();
+                if (!info.IsOffscreen && !info.IsPassword && name.Length > 0 && !bounds.IsEmpty &&
+                    bounds.Left >= frame.Left && bounds.Top >= frame.Top && bounds.Right <= frame.Right && bounds.Bottom <= frame.Bottom)
+                {
+                    int x = (int)Math.Floor((bounds.Left - frame.Left) * imageWidth / (frame.Right - frame.Left));
+                    int y = (int)Math.Floor((bounds.Top - frame.Top) * imageHeight / (frame.Bottom - frame.Top));
+                    int w = Math.Max(1, (int)Math.Ceiling(bounds.Width * imageWidth / (frame.Right - frame.Left)));
+                    int h = Math.Max(1, (int)Math.Ceiling(bounds.Height * imageHeight / (frame.Bottom - frame.Top)));
+                    hints.Add(new ElementHint { id = hints.Count, name = name.Length > 160 ? name.Substring(0, 160) : name,
+                        role = info.ControlType.ProgrammaticName.Replace("ControlType.", ""), x = x, y = y, width = w, height = h });
+                }
+                AutomationElement child = walker.GetFirstChild(element);
+                for (int count = 0; child != null && count < 100 && pending.Count < 250; count++)
+                {
+                    pending.Enqueue(child);
+                    child = walker.GetNextSibling(child);
+                }
+            }
+            catch (ElementNotAvailableException) { }
+            catch (InvalidOperationException) { }
+        }
+        Console.WriteLine(new JavaScriptSerializer().Serialize(hints));
+    }
     private static void CaptureWindow(string value)
     {
         long handle;
@@ -365,11 +417,25 @@ internal static class FluffyDesktop
     }
     private static int Main(string[] args)
     {
+        Console.OutputEncoding = new UTF8Encoding(false);
         Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
         try
         {
             try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
             if (args.Length == 2 && args[0] == "--capture") { CaptureWindow(args[1]); return 0; }
+            if (args.Length == 4 && args[0] == "--elements-window")
+            {
+                target = new IntPtr(Int64.Parse(args[1]));
+                ListElements(target, Bounds(), Int32.Parse(args[2]), Int32.Parse(args[3]));
+                return 0;
+            }
+            if (args.Length == 7 && args[0] == "--elements-screen")
+            {
+                int left = Int32.Parse(args[1]), top = Int32.Parse(args[2]);
+                Rect frame = new Rect { Left = left, Top = top, Right = checked(left + Int32.Parse(args[3])), Bottom = checked(top + Int32.Parse(args[4])) };
+                ListElements(GetForegroundWindow(), frame, Int32.Parse(args[5]), Int32.Parse(args[6]));
+                return 0;
+            }
             Console.SetIn(new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)));
             Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
             JavaScriptSerializer serializer = new JavaScriptSerializer();

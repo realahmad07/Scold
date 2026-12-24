@@ -133,6 +133,12 @@ function readScreenPlan(raw, capture) {
   }
   if (plan.actions.length > 3) throw new Error('The model proposed too many steps. Try again.');
   if (plan.actions.length && plan.status === 'continue') {
+    plan.actions = plan.actions.map(action => {
+      if (!['click', 'double_click', 'right_click'].includes(action.type) || !Number.isInteger(action.elementId)) return action;
+      const element = (capture.elements || []).find(item => item.id === action.elementId);
+      if (!element) throw new Error('The selected accessibility target is no longer available.');
+      return { type: action.type, x: Math.floor(element.x + element.width / 2), y: Math.floor(element.y + element.height / 2) };
+    });
     plan.actions = DesktopActions.validateActions(plan.actions, capture.width, capture.height, 3);
   } else if (plan.status !== 'continue' && plan.actions.length) {
     throw new Error('The model returned an inconsistent action plan. Try again.');
@@ -335,6 +341,12 @@ async function previewScreenRound(task) {
     takeover.onclick = () => pauseForManualControl(task);
     controls.append(share, stop, takeover);
     answer.append(notice, image, controls);
+    if (capture.elements?.length && !localActions) {
+      const labels = document.createElement('details');
+      const heading = document.createElement('summary'); heading.textContent = 'Accessibility labels included with preview';
+      const content = document.createElement('pre'); content.textContent = capture.elements.map(item => `${item.id}: ${item.role} · ${item.name}`).join('\n');
+      labels.append(heading, content); answer.append(labels);
+    }
     addScreenSteeringControls(answer, task);
     stop.onclick = () => {
       task.stopped = true;

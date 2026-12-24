@@ -14,9 +14,10 @@ const speech = fs.existsSync(speechRoot)
 if (!compiler || !speech) throw new Error('Windows .NET Framework and System.Speech are required to build the native helpers.');
 const native = path.join(__dirname, 'native');
 fs.mkdirSync(native, { recursive: true });
+const wpf = path.join(path.dirname(compiler), 'WPF');
 for (const [name, references] of [
   ['FluffyVoice', [speech]],
-  ['FluffyDesktop', ['System.Web.Extensions.dll', 'System.Drawing.dll']],
+  ['FluffyDesktop', ['System.Web.Extensions.dll', 'System.Drawing.dll', path.join(wpf, 'UIAutomationClient.dll'), path.join(wpf, 'UIAutomationTypes.dll'), path.join(wpf, 'WindowsBase.dll')]],
   ['FluffyOffice', ['System.Web.Extensions.dll', 'Microsoft.CSharp.dll']]
 ]) {
   execFileSync(compiler, [
