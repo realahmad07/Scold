@@ -8,6 +8,8 @@ Desktop tasks can wait through visible loading states with three bounded refresh
 
 Focused tests cover loading cancellation, ambiguous workflow controls and missing first-action measurements. These checks use simulated conditions. Clean-machine installs, diverse app testing and matched competitor runs still require separate environments.
 
+The Windows NSIS build from commit `bce1a78` passed the strengthened package check, including byte comparison of the listed application files against source. The unsigned installer was 147,702,629 bytes with SHA-256 `0768BC2A1F3957AFB1F4BFEF9463EFB66E07AF232D7C65DD87BBD201355467C9`. It was built under the local `work/package-check-final-20261225` folder and was not installed. This verifies packaging on this PC only.
+
 ### Latest targeted check
 
 The matched Office helper run was stopped early at the user's request to skip similar tests. **54 of 240** cases completed and all 54 saved outputs passed independent verification on this PC. Median / p95 first edit acknowledgement was 6.965 / 9.644 seconds, and completion was 9.882 / 13.713 seconds. These measurements exclude model planning and app startup and include concurrent checks. Unattempted and interrupted cases are not successes.
