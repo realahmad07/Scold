@@ -137,7 +137,7 @@ Replace bracketed values with your own topic, app, text, or file. For desktop wo
 | Skill replay | Run `/skill SkillName` and supply the requested field values. |
 | Office command | After selecting an open Word file, use `/office append Follow up on Friday.` |
 | Cloud schedule | After deploying the cloud runner, schedule a recurring Google Workspace task. |
-| Meeting monitor | Start the calendar monitor to detect upcoming Teams, Zoom and Meet links. Joining and live audio are not implemented. |
+| Meeting monitor | Start the calendar monitor, then select **Open meeting** during its join window to launch a Teams, Zoom or Meet link. Scold does not yet join or speak as an AI participant. |
 | Recovery | Resume a paused task and let Scold inspect the current state before continuing. |
 | Plan only | Choose **Plan only** to inspect a proposed workflow without running its actions. |
 

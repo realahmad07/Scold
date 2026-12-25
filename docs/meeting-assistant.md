@@ -10,7 +10,7 @@ Open **Agent memory and tasks → Meeting calendar monitor** and select **Start 
 
 The Outlook token needs calendar read permission such as `Calendars.Read`. Microsoft documents the [calendarView endpoint and permissions](https://learn.microsoft.com/en-us/graph/api/user-list-calendarview). The Google token needs calendar event and calendar list read access. Discovery is limited to 30 calendars per provider. Hidden calendars are excluded.
 
-The monitor cannot join a meeting, listen to meeting audio or speak into it. The interface marks the join window as unavailable. Windows dictation handles the local microphone. Browser speech synthesis reads replies on the PC. A calling adapter still needs a platform identity and a verified media connection.
+During the 60-second pre-start window and while the meeting is in progress, select **Open meeting** to launch its validated Teams, Zoom or Meet URL in the registered desktop app or browser. Scold releases the URL only after that explicit click; access codes are not included in calendar results or displayed in the UI. This opens the meeting for the user to join. It does not confirm attendance, join as an AI participant, listen to meeting audio or speak into the call. A calling adapter still needs a platform identity and a verified media connection.
 
 ## Platform integration requirements
 

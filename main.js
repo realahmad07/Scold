@@ -46,7 +46,7 @@ const providerKeys = new ProviderKeys(app.getPath('userData'), safeStorage, pres
 const agentState = registerAgentState(dataPath('agent-state.json'));
 const plugins = loadBundledPlugins();
 registerPlugins(ipcMain, plugins);
-const getConnectorNames = registerConnectors(app.getPath('userData'));
+const getConnectorNames = registerConnectors(app.getPath('userData'), url => shell.openExternal(url));
 const modelClient = require('./model-client');
 modelClient.setModelObserver(metric => agentState.recordMetric(metric));
 modelClient.setFallbackKeyProvider(provider => providerKeys.read(provider));

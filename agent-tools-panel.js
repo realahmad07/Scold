@@ -86,6 +86,10 @@
     for (const meeting of result.meetings) {
       const row = document.createElement('p');
       row.textContent = new Date(meeting.startsAt).toLocaleString() + ' · ' + meeting.title + ' · ' + meeting.provider + ' · ' + meeting.state;
+      if (meeting.joinAvailable) row.append(' ', button('Open meeting', async () => {
+        const result = await window.fluffy.meetings('open', meeting.id);
+        status(result.opened ? 'Opened the ' + result.provider + ' meeting. Scold has not joined or spoken in the call.' : 'Meeting could not be opened.');
+      }));
       list.append(row);
     }
   }

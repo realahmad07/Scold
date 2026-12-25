@@ -41,7 +41,7 @@ test('monitor isolates provider failures, hides join URLs and stops without reta
     fetchPage: async provider => { if (provider === 'gcalendar') throw Error('unavailable'); return { value: [event] }; } });
   const result = await monitor.start();
   assert.equal(result.running, true); assert.equal(result.meetings.length, 1);
-  assert.match(result.meetings[0].state, /attendance unavailable/);
+  assert.match(result.meetings[0].state, /AI call handling unavailable/);
   assert.equal(JSON.stringify(result).includes('private'), false); assert.equal(result.errors.length, 1);
   assert.deepEqual(monitor.stop().meetings, []);
 });

@@ -102,9 +102,9 @@ test('connector IPC uses the encrypted token and reports HTTP errors without tok
   }
 });
 
-test('meeting monitor IPC discovers calendars and returns only meeting summaries', async () => {
+test('meeting monitor keeps join links private until a due meeting is opened explicitly', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'scold-meetings-test-'));
-  const originalFetch = global.fetch, calls = [];
+  const originalFetch = global.fetch, calls = [], opened = [];
   const now = Date.now();
   global.fetch = async (url, options) => {
     calls.push({ url, options });
@@ -115,13 +115,18 @@ test('meeting monitor IPC discovers calendars and returns only meeting summaries
     return { ok: true, json: async () => data };
   };
   try {
-    connectors.registerConnectors(directory);
+    connectors.registerConnectors(directory, async url => opened.push(url));
     await handlers.get('fluffy:connectors:save')({}, 'gcalendar', 'fixture-token');
     const result = await handlers.get('fluffy:meetings:start')();
     assert.equal(result.meetings.length, 1); assert.equal(result.meetings[0].provider, 'google-meet');
     assert.equal(JSON.stringify(result).includes('hidden'), false);
+    assert.equal(result.meetings[0].joinAvailable, true);
+    const openedResult = await handlers.get('fluffy:meetings:open')({}, result.meetings[0].id);
+    assert.equal(openedResult.opened, true); assert.equal(opened[0], 'https://meet.google.com/abc-defg-hij?secret=hidden');
+    await assert.rejects(handlers.get('fluffy:meetings:open')({}, 'unknown'), /not in its join window/);
     assert.equal(calls.length, 3); assert.ok(calls.every(call => call.options.headers.Authorization === 'Bearer fixture-token'));
     assert.equal(handlers.get('fluffy:meetings:stop')().running, false);
+    await assert.rejects(handlers.get('fluffy:meetings:open')({}, result.meetings[0].id), /not in its join window/);
   } finally {
     handlers.get('fluffy:meetings:stop')?.(); global.fetch = originalFetch;
     fs.rmSync(directory, { recursive: true, force: true });

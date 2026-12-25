@@ -66,7 +66,7 @@ function connectorRequest(name, action, args = {}) {
       'Dropbox-API-Arg': JSON.stringify({ path: '/' + filename, mode: 'add', autorename: false }) } };
   throw new Error('Unsupported connector operation.');
 }
-function registerConnectors(directory) {
+function registerConnectors(directory, openExternal = async () => {}) {
   const keys = new ProviderKeys(directory, safeStorage, registry);
   const monitor = new MeetingMonitor({ configured: name => keys.configured(name), discover: discoverMeetingCalendars,
     fetchPage: async (name, request, signal) => {
@@ -81,6 +81,14 @@ function registerConnectors(directory) {
   ipcMain.handle('fluffy:meetings:start', () => monitor.start());
   ipcMain.handle('fluffy:meetings:stop', () => monitor.stop());
   ipcMain.handle('fluffy:meetings:refresh', () => monitor.refresh());
+  ipcMain.handle('fluffy:meetings:open', async (_event, id) => {
+    const meeting = monitor.getJoinTarget(id);
+    if (!meeting) throw new Error('This meeting is not in its join window. Refresh the calendar and try again.');
+    const { meetingProvider } = require('./meeting-candidates');
+    if (meetingProvider(meeting.joinUrl) !== meeting.provider) throw new Error('This meeting link is not supported.');
+    await openExternal(meeting.joinUrl);
+    return { opened: true, provider: meeting.provider };
+  });
   ipcMain.handle('fluffy:connectors:list', () => names.filter(name => keys.configured(name)));
   ipcMain.handle('fluffy:connectors:save', async (_event, name, token) => { await keys.save(name, token); return true; });
   ipcMain.handle('fluffy:connectors:run', async (_event, name, action, args) => {

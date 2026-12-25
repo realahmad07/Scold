@@ -1,17 +1,20 @@
 'use strict';
+const { randomUUID } = require('node:crypto');
 const { meetingCandidates, isMeetingJoinDue } = require('./meeting-candidates');
 const { readMeetingCalendar } = require('./meeting-calendar');
 
 class MeetingMonitor {
   constructor({ configured, fetchPage, discover, now = Date.now, intervalMs = 60000 }) {
     Object.assign(this, { configured, fetchPage, discover, now, intervalMs });
-    this.running = false; this.rows = []; this.errors = []; this.generation = 0; this.calendarCache = new Map();
+    this.running = false; this.rows = []; this.errors = []; this.generation = 0; this.calendarCache = new Map(); this.joinTargets = new Map();
   }
   status() {
     const now = this.now();
     return { running: this.running, checkedAt: this.checkedAt || null, errors: [...this.errors],
-      meetings: this.rows.filter(row => Date.parse(row.endsAt) > now).map(row => ({ ...row,
-        state: isMeetingJoinDue(row, now) ? 'Join window open · attendance unavailable' : 'Upcoming' })) };
+      meetings: this.rows.filter(row => Date.parse(row.endsAt) > now).map(row => ({
+        id: row.id, title: row.title, provider: row.provider, startsAt: row.startsAt, endsAt: row.endsAt,
+        joinAvailable: isMeetingJoinDue(row, now),
+        state: isMeetingJoinDue(row, now) ? 'Join window open · AI call handling unavailable' : 'Upcoming' })) };
   }
   async refresh() {
     if (!this.running) return this.status();
@@ -19,7 +22,7 @@ class MeetingMonitor {
     const generation = this.generation, controller = this.controller = new AbortController();
     const operation = (async () => {
       const providers = ['gcalendar', 'outlook'].filter(name => this.configured(name));
-      const now = this.now(), rows = [], errors = [], seen = new Set();
+      const now = this.now(), rows = [], joinTargets = new Map(), errors = [], seen = new Set();
       if (!providers.length) errors.push('Configure Google Calendar or Outlook first.');
       await Promise.all(providers.map(async provider => {
         try {
@@ -48,7 +51,9 @@ class MeetingMonitor {
                   if (seen.has(identity)) continue;
                   seen.add(identity);
                   // Join URLs may contain access codes and stay out of UI and persisted state.
-                  rows.push({ title, provider: platform, startsAt, endsAt });
+                  const id = randomUUID();
+                  joinTargets.set(id, { provider: platform, startsAt, endsAt, joinUrl });
+                  rows.push({ id, title, provider: platform, startsAt, endsAt });
                 }
               } catch { failures++; }
             }
@@ -61,7 +66,7 @@ class MeetingMonitor {
       }));
       if (this.running && this.generation === generation) {
         this.rows = rows.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
-        this.errors = errors; this.checkedAt = new Date(now).toISOString();
+        this.joinTargets = joinTargets; this.errors = errors; this.checkedAt = new Date(now).toISOString();
       }
       return this.status();
     })();
@@ -79,8 +84,13 @@ class MeetingMonitor {
   }
   stop() {
     this.running = false; this.generation++; clearInterval(this.timer); this.controller?.abort();
-    this.pending = null; this.rows = []; this.errors = []; this.checkedAt = null; this.calendarCache.clear();
+    this.pending = null; this.rows = []; this.joinTargets.clear(); this.errors = []; this.checkedAt = null; this.calendarCache.clear();
     return this.status();
+  }
+  getJoinTarget(id) {
+    const meeting = this.joinTargets.get(String(id || ''));
+    if (!this.running || !meeting || !isMeetingJoinDue(meeting, this.now())) return null;
+    return meeting;
   }
 }
 module.exports = { MeetingMonitor };
