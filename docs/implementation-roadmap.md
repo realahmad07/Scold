@@ -14,9 +14,9 @@ This roadmap follows the requested order: core agent items 1–10, intelligence 
 | 6 | Independent cloud computer | Setup required | Apps Script queue and read-only Chromium worker source are included. The Apps Script web app and an always-on Node/Chromium host must be configured separately. It cannot operate Windows apps. |
 | 7 | Autonomous task recovery | Implemented | Read-only transient failures can retry within bounds. Uncertain writes are inspected before retry, with durable task checkpoints. |
 | 8 | Natural-language understanding | Partial | Context, saved corrections, spelling recovery and deterministic simple routes reduce avoidable planning. Accuracy still depends on model and task. |
-| 9 | Parallel task execution | Partial | A dependency-aware worker can run two to six independent read-only analyses. It does not let independent agents make arbitrary writes. |
-| 10 | Long-running task management | Partial | Checkpoints can resume tool and desktop work. Cross-task dependency scheduling remains limited to the analysis DAG and cloud recurrence. |
-| 19 | Adaptive model selection | Partial | A separately configured fast model can handle simple decisions; the main model handles complex work and recovery. The user configures model names. |
+| 9 | Parallel task execution | Implemented | Two to six analysis or read-only browser workers can run with dependencies and up to three concurrent workers. |
+| 10 | Long-running task management | Implemented | The task panel lists local tool and desktop checkpoints and their states. Cross-task dependencies use the worker graph and cloud recurrence. |
+| 19 | Adaptive model selection | Implemented | Optional fast and complex-task models handle simple decisions and recovery respectively. The main model remains the default. |
 | 20 | Model latency benchmarking | Partial | Request latency, provider, task type, success and retries are kept locally. Task success and price are not yet measured reliably. |
 | 21 | Streaming responses | Partial | Compatible Groq streams can surface chat text while arriving. Structured plans wait for a complete valid response; other providers may return complete responses only. |
 | 22 | Decision caching | Partial | Short-lived context-keyed cache applies only to read-only browser search and navigation plans. |
@@ -26,15 +26,15 @@ This roadmap follows the requested order: core agent items 1–10, intelligence 
 | 12 | Windows accessibility support | Partial | Visible enabled controls include names, roles, bounds, Automation IDs and help text. UIA behavior varies by application. |
 | 13 | Cross-application workflows | Partial | Browser, files, Office, connectors and desktop actions are available to the planner. App-specific flows still need their connector or visible UI. |
 | 14 | Live task timeline | Partial | Current action, progress, checkpoint state and errors appear in task cards. A unified event timeline across every service is not present. |
-| 15 | Screen highlighting | Partial | Screen plans display numbered target markers and action labels. Markers are available only where the preview has a target coordinate. |
-| 16 | Workflow recording | Partial | A separate managed Chrome window records navigation and clicks; typed text is excluded. It does not record arbitrary native apps. |
+| 15 | Screen highlighting | Implemented | Screen plans show markers and the desktop cursor overlay displays a temporary target and action label. |
+| 16 | Workflow recording | Partial | Managed Chrome records navigation, clicks and field positions for parameterized replay. Typed values are excluded. Native app demonstrations are not recorded. |
 | 17 | Reusable skills | Implemented | Skills can be saved, invoked by name and imported or exported as validated JSON. |
-| 18 | Broader application integrations | Partial | Local Office, PDF, file workflows and six token-based service connectors are present. Each service requires user credentials and API permissions. |
+| 18 | Broader application integrations | Partial | Local Office, PDF, file workflows and nine token-based service connectors are present. Each service requires user credentials and API permissions. |
 | 25 | Personalized writing | Implemented | A user-editable writing preference is included in bounded model context. |
 | 26 | Event-triggered tasks | Setup required | Optional Apps Script watches can poll Gmail and Drive changes and create tasks. Google authorization, deployment and trigger timing are external. |
-| 27 | More connectors | Partial | Outlook, OneDrive, Teams, Slack, Notion and Dropbox support bounded operations. Users supply and renew their own access tokens; there is no OAuth sign-in flow yet. |
+| 27 | More connectors | Partial | Gmail drafts, Calendar events and Drive text files complement Outlook, OneDrive, Teams, Slack, Notion and Dropbox. Users supply and renew tokens and can test connections in the panel. |
 | 28 | Advanced scheduling | Partial | Cloud recurrence supports intervals and daily local-time rules with an IANA timezone. Trigger delays, conditional schedules and extensive missed-run policies remain limited. |
-| 29 | Proactive assistance | Not implemented | Local suggestion storage exists, but Scold does not yet generate or present activity-based suggestions. |
+| 29 | Proactive assistance | Implemented | Optional connected-activity checks propose tasks while Scold is open. Users start or dismiss suggestions. |
 | 30 | Live artifacts | Partial | Documents, slides and spreadsheets can be edited and previewed in conversation. Fully interactive in-thread Office editing is not present. |
 | 31 | Automatic regression testing | Implemented | Windows CI runs the existing automated suite and compiles native helpers on pushes and pull requests. |
 | 32 | Task success metrics | Partial | Provider request success, latency and retries are measured. Whole-task success and reliable per-task cost accounting are not. |

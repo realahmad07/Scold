@@ -69,12 +69,14 @@ The coordinator can delegate two to four independent subtasks. Each worker has i
 
 ## Optional cloud computer worker
 
-`computer.run` uses a separate Apps Script queue and a Node worker. The Apps Script runner can continue waiting for the result while the Windows PC is off. The worker supports only bounded public web navigation, search, page reading and ordinary link clicks. It cannot access the user's everyday browser profile, private Windows apps, local files, or desktop.
+`computer.run` uses a separate Apps Script queue and a Node worker. The Apps Script runner can continue waiting for the result while the Windows PC is off. The worker supports bounded public web navigation, search, page reading, ordinary link clicks and workspace history. It cannot access the user's everyday browser profile, private Windows apps, local files, or desktop.
 
 1. Finish the Apps Script setup above. Deploy the script as a web app with access allowed to the worker. The endpoint requires a shared token in every request.
 2. Create a long random token and save it in Apps Script project properties as `SCOLD_COMPUTER_TOKEN`. Save the same value as the worker environment variable `SCOLD_CLOUD_TOKEN`.
 3. Configure `SCOLD_CLOUD_ENDPOINT` to the deployed `/exec` URL and `SCOLD_CHROMIUM_PATH` to a Chromium executable on the worker host.
 4. On a machine with Node.js 22 or newer, install the Scold project's locked dependencies and run `node cloud/computer-worker.js` as a supervised long-running process.
+
+The optional `SCOLD_WORKSPACE_DIR` environment variable selects the worker's persistent workspace directory. The default is `.scold-cloud/workspaces` under the worker account's home directory. A named workspace retains its managed browser profile, the last 50 results and up to 100 notes. Use the same workspace name in `computer.run` to continue it. The `history` step reads saved results and notes. The `note` step saves text to that workspace.
 
 The worker polls every ten seconds, handles one job at a time, and returns a bounded text result. Jobs fail if they are not claimed within 30 minutes or finish within 10 minutes. The Apps Script endpoint must use HTTPS, and the token must remain private. The user or operator supplies the host, Chromium installation, service supervision and network access. No cloud computer is hosted by this repository.
 

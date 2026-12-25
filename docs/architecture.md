@@ -1,5 +1,7 @@
 # Architecture
 
+See [Agent decisions and verification](agent-execution.md) for the observation loop, independent checks, interruption behavior and current limitations.
+
 Fluffy Scold is an Electron application with two visible windows. A small, animated, always-on-top companion sits in the desktop corner and opens a frameless chat workspace. The chat contains local Spaces, recent activity, task controls and settings. It can be hidden or minimized while the companion remains available; expanding resizes the same conversation.
 
 ~~~mermaid
