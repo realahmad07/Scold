@@ -873,7 +873,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
     }
   } finally {
     stop.remove();
-    const status = run.stopped ? 'paused' : run.outcome || 'failed';
+    const status = run.stopped ? 'paused' : run.outcome ||
+      (run.stateMachine.state === 'completed' ? 'completed' : 'failed');
     try { await window.fluffy.agentState?.('save', 'taskMetrics', { id: run.taskId, status,
       kind: run.outcome === 'delegated' ? 'desktop' : 'tools', elapsedMs: Date.now() - run.startedAt, firstActionMs: run.firstActionMs, retries: run.retries }); } catch {}
     if (activeAgentRun === run) activeAgentRun = null;

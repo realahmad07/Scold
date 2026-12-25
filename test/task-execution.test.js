@@ -14,7 +14,7 @@ function element() {
   };
 }
 function harness(plans, browserResult = {}) {
-  const calls = { plans: [], artifacts: [], browser: [], apps: [], checkpoints: [], replies: [], cancelled: [] };
+  const calls = { plans: [], artifacts: [], browser: [], apps: [], checkpoints: [], replies: [], cancelled: [], metrics: [] };
   const context = vm.createContext({
     ScoldTaskStateMachine: require('../task-state-machine'),
     setTimeout,
@@ -27,6 +27,9 @@ function harness(plans, browserResult = {}) {
         return { output: JSON.stringify(plan), provider: 'test' };
       },
       cancelAgentTask: id => calls.cancelled.push(id),
+      agentState: async (action, collection, value) => {
+        if (action === 'save' && collection === 'taskMetrics') calls.metrics.push(value);
+      },
       browserAction: async action => { calls.browser.push(action); return browserResult; },
       openApp: async name => { calls.apps.push(name); return { opened: name }; }
     } },
@@ -57,6 +60,16 @@ test('a completed artifact needs one planning call', async () => {
     assert.equal(h.calls.artifacts.length, 1);
     assert.ok(h.calls.checkpoints.includes('cleared'));
   }
+});
+
+test('completed task state is recorded as completed in benchmark metrics', async () => {
+  const h = harness([plan([{ tool: 'create_artifact', args: {
+    kind: 'document', title: 'Verified notes', body: 'A useful summary.'
+  } }])]);
+  await h.run();
+  assert.equal(h.calls.metrics.length, 1);
+  assert.equal(h.calls.metrics[0].status, 'completed');
+  assert.equal(h.calls.metrics[0].kind, 'tools');
 });
 
 test('verified playback ends immediately, unverified playback replans', async () => {
