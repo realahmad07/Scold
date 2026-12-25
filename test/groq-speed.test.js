@@ -120,6 +120,12 @@ test('invalid tool arguments and inconsistent routes are rejected', () => {
   assert.throws(() => validatePlan('{"route":"tools","reply":"Research","steps":[{"tool":"research_sources","args":{"query":"gardens"}}]}'),
     /research_sources needs queries: an array of one to three nonempty strings/);
 });
+test('planner accepts one valid JSON object wrapped in prose and rejects ambiguous outputs', () => {
+  const plan = { route:'chat', reply:'Ready.', steps:[], continue:false };
+  assert.deepEqual(validatePlan('Here is the result:\n' + JSON.stringify(plan) + '\nDone.'), plan);
+  assert.throws(() => validatePlan(JSON.stringify(plan) + '\n' + JSON.stringify(plan)), /single complete JSON object/);
+  assert.throws(() => validatePlan('The example is {not JSON} and there is no plan.'), /single complete JSON object/);
+});
 test('Groq repairs a malformed plan once using low reasoning before returning', async () => {
   const handlers = planner(), original = global.fetch, bodies = [];
   global.fetch = async (_url, options) => {

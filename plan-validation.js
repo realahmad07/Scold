@@ -94,12 +94,42 @@ function planIssue(plan) {
   if (plan.continue != null && typeof plan.continue !== 'boolean') return 'continue must be a boolean';
   return '';
 }
+function singleJsonObject(text) {
+  const found = [];
+  let start = -1, depth = 0, quoted = false, escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') quoted = false;
+      continue;
+    }
+    if (char === '"') { quoted = true; continue; }
+    if (char === '{') {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (char === '}' && depth > 0) {
+      depth--;
+      if (depth === 0) found.push(text.slice(start, i + 1));
+      if (found.length > 1) return null;
+    }
+  }
+  return depth === 0 && found.length === 1 ? found[0] : null;
+}
 function validatePlan(raw) {
+  const textValue = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   let plan;
-  try { plan = JSON.parse(String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); }
-  catch { throw new Error('Invalid task plan: return one complete JSON object without surrounding commentary.'); }
+  try { plan = JSON.parse(textValue); }
+  catch {
+    const candidate = singleJsonObject(textValue);
+    if (candidate) {
+      try { plan = JSON.parse(candidate); } catch {}
+    }
+    if (!plan) throw new Error('Invalid task plan: no single complete JSON object was found.');
+  }
   const issue = planIssue(plan);
   if (issue) throw new Error('Invalid task plan: ' + issue + '.');
   return plan;
 }
-module.exports = { validatePlan, validStep, planIssue };
+module.exports = { validatePlan, validStep, planIssue, singleJsonObject };

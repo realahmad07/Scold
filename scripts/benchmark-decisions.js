@@ -49,7 +49,7 @@ async function run() {
   try {
     for (const item of tasks) {
       const start=performance.now(), before=metrics.length;
-      let correct=false, error=null, actualPlan=null, failureCode=null;
+      let correct=false, error=null, actualPlan=null, failureCode=null, validationIssue=null;
       try {
         const result=await plan({sender:{id:1}},{taskId:item.id,prompt:item.prompt,workMethod:'tools',taskMode:'act',
           ...(item.route==='desktop'?{selectedDesktopTarget:'BenchmarkApp'}:{})});
@@ -58,11 +58,12 @@ async function run() {
       } catch(e) {
         failureCode=String(e.code || e.name || 'Error').slice(0,80);
         const message=String(e.message || '');
+        if (e.code==='MODEL_PLAN_INVALID') validationIssue=message.slice(0,240);
         error=e.code==='MODEL_PLAN_INVALID'?'invalid-plan':/429|quota|capacity|503/i.test(message)?'provider-busy'
           :/timeout|respond within|cancel/i.test(message)?'timeout':'request-or-plan-failed';
       }
       const calls=metrics.slice(before);
-      rows.push({id:item.id,correct,error,failureCode,plan:actualPlan,ms:Math.round(performance.now()-start),
+      rows.push({id:item.id,correct,error,failureCode,validationIssue,plan:actualPlan,ms:Math.round(performance.now()-start),
         calls:calls.reduce((n,m)=>n+(m.calls || 1),0),retries:calls.reduce((n,m)=>n+(m.retries || 0),0),
         requestRounds:calls.length,requestDetails:calls.map(m=>({provider:m.provider,ms:m.ms,success:m.success,calls:m.calls,
           inputTokens:m.inputTokens || 0,outputTokens:m.outputTokens || 0,httpStatuses:m.httpStatuses || [],
