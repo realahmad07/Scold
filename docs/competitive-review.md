@@ -21,7 +21,7 @@ Scold's differentiator should be **transparent, Windows-native control with user
 | Computer target | Selected Windows display or app window; no hosted Windows desktop | Mac or Windows desktop | Own cloud computer plus optional connected local computer(s) | Persistent Secure VM; direct computer use currently documented for Mac | Mac and Windows computer use |
 | Visual control | Approved screenshots followed by validated action batches; strict background mode supports standard native controls | Real-time screen/video interaction | Cloud computer and local computer interaction | Browser VM and Mac app control | Computer use when connectors/tools are unavailable |
 | Cross-app work | Yes, on the selected display; Alt+Tab and keyboard/pointer actions | Across desktop apps | Cloud apps plus permitted local apps | Connected apps, VM and Mac apps | Installed apps and local files |
-| User steering | Queue directions at checkpoints; take control; return and re-inspect | Steer live while it is acting; take over immediately | Keep chatting, update tasks, Take over/Return control | Intervene in persistent VM/browser; use connector/app approvals | Continue or redirect Cowork tasks |
+| User steering | Queue directions at checkpoints; take control; return and re-inspect | Steer live while it is acting; manual mouse or typing may pause it, but some actions may continue | Keep chatting, update tasks, Take over/Return control | Intervene in persistent VM/browser; use connector/app approvals | Continue or redirect Cowork tasks |
 | Task recovery | Local checkpoints and inspect-before-resume after app restart | Interactive session; not a separate persistent cloud VM | Cloud tasks continue when own PC is off; local tasks need connected PC | Persistent Secure VM | Scheduled tasks can run in cloud |
 | Task scheduling | Optional separately configured Apps Script cloud tasks | Not a scheduler | Recurring/scheduled tasks and event-based workflows | Long-term goals and proactive tasks | Scheduled recurring tasks |
 | Connected services | Managed browser, local tools and Office; manual-token connectors plus optional Gmail/Calendar cloud actions | ChatGPT apps/connectors available separately | Plugins/apps such as Gmail, Drive, GitHub | Connectors, including Gmail, Calendar and partners | Connectors and skills |
@@ -54,7 +54,7 @@ Use structured tools first; use full-display vision when the task crosses apps, 
 
 **Strengths**
 - Live computer interaction by voice or text, with real-time screen awareness.
-- User can steer, interrupt, take over and return control while the task is active.
+- User can guide it while it is working. OpenAI says moving the mouse or typing may pause Skydive, but some actions may continue; the current Help Center does not promise that every in-flight action stops immediately.
 - It can point to controls, display text, add annotations and draw directly on screen.
 - Official OpenAI material announced Windows desktop availability on December 18, 2026.
 

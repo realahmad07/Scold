@@ -81,7 +81,9 @@ test('clear Windows app launches route without a model request', async () => {
     for (const [prompt, expected] of [
       ['Open Notepad on Windows.', 'notepad'],
       ['Please launch Calculator in this PC!', 'calculator'],
-      ['Start Google Chrome.', 'google chrome']
+      ['Start Google Chrome.', 'google chrome'],
+      ['Please launch Settings on Windows.', 'settings'],
+      ['Start Paint.NET on Windows.', 'paint.net']
     ]) {
       const result = await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, { prompt });
       const plan = JSON.parse(result.output);
@@ -205,8 +207,11 @@ test('planner guidance keeps URL opening from expanding into an unrequested page
     assert.match(instructions, /Use read_folder_file to return file contents/);
     assert.match(instructions, /ask one clarification in chat with no tool steps/);
     assert.match(instructions, /research_sources\(\{queries:\[\.\.\.\]\}\)/);
+    assert.match(instructions, /This tool already searches and reads source pages; do not append browser_read_page to the same research plan/);
+    assert.match(instructions, /Set continue=true so the next planning turn can synthesize its returned sources/);
     assert.match(instructions, /create_artifact\(\{kind:"document",title,body\}\)/);
     assert.match(instructions, /For requests to create an editable document, spreadsheet, or presentation, use create_artifact/);
+    assert.match(instructions, /create_artifact creates and saves the requested new file; do not add save_office_document/);
     assert.match(instructions, /Use research_sources only when the user asks for research or source gathering/);
     assert.match(instructions, /gcalendar \{title,start,end\}/);
     assert.match(instructions, /Clipboard access is independent of desktop targeting/);
