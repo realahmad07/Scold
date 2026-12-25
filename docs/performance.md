@@ -292,7 +292,7 @@ The latest offline suite passed 196/196 and the scripted planner regression set 
 
 ## Latest saved-key evaluation and benchmark reporting
 
-The replacement Groq key saved in Scold's Electron profile passed a minimal JSON request in 418 ms. Synthetic planning cases are paced at 30 seconds; the pacing delay is excluded from task latency. Current planner instructions passed 26/26 held-out cases in disjoint slices at offsets 33, 40, 48 and 56, with no HTTP 429s or retries.
+The replacement Groq key saved in Scold's Electron profile passed a minimal JSON request in 418 ms. Synthetic planning cases are paced at 30 seconds; the pacing delay is excluded from task latency. Across eight disjoint slices, 54 of 55 attempts that were not blocked by provider capacity produced correct plans. One three-slide plan was rejected before execution and passed on a targeted rerun. A later slice stopped after five correct plans and one HTTP 429; its final two cases were not run. A targeted retry of the calendar case also received HTTP 429, so this key did not remove the current account or model rate limit.
 
 | Case block | Correct / completed | Median / p95 decision latency | Request rounds |
 | --- | ---: | ---: | ---: |
@@ -301,6 +301,9 @@ The replacement Groq key saved in Scold's Electron profile passed a minimal JSON
 | offset 56, eight cases | 8/8 | 267 / 939 ms | 9 |
 | offset 33, two cases | 2/2 | 503 / 529 ms | 2 |
 | offset 64, eight cases | 7/7 completed; one plan rejected | 316 / 1,111 ms on completed plans | 9 |
+| offset 72, eight cases | 8/8 | 374 / 866 ms | 10 |
+| offset 80, eight cases | 8/8 | 294 / 480 ms | 7 |
+| offset 88, six of eight attempted | 5/5 completed; one provider 429 | 266 / 665 ms across attempts | 7 |
 
 The offset-16 block passed 8/8 on a paced repeat (336 ms median / 1,373 ms p95). An earlier run of the same slice had one transient planner failure; `desktop-02` then passed in a one-request targeted rerun. Offset 24 first scored 7/8 because the model asked for a selected desktop before reading the clipboard. After clarifying the clipboard route, `clipboard-02` passed in 467 ms and later clipboard cases passed in the new slices. A British Library search/research pair and the clipboard case passed after making the search-versus-navigation guidance explicit (483 ms, 503 ms and 467 ms respectively). The revised British Library topic and current instructions passed together in the offset-33 repeat. These results are planning and argument-selection checks only. They did not read private clipboard data, browse the web or execute desktop actions.
 

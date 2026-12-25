@@ -7,9 +7,22 @@
 3. Select **Finish recording** in Scold. Review the recorded JSON, give the skill a name and save it.
 4. Run `/skill Name`. Scold asks for each field parameter. You can also provide a JSON object, for example `/skill Name -- {"field_1":"example"}`.
 
-Replay uses the managed browser, checks the visible target before each click and requests approval for sensitive controls. Ask mode reviews each step. Plan mode makes no changes. A changed page can invalidate a selector. Stop, inspect the page and edit or record the skill again if needed. Recordings cover managed Chrome, not arbitrary Windows applications. Navigation query strings and fragments are removed from recordings.
+Replay uses the managed browser, checks the visible target before each click and requests approval for sensitive controls. Ask mode reviews each step. Plan mode makes no changes. A changed page can invalidate a selector. Stop, inspect the page and edit or record the skill again if needed. Browser recordings cover managed Chrome; Windows workflows use the separate guided accessibility-control builder below. Navigation query strings and fragments are removed from recordings.
 
 Skills can be exported and imported from the same panel. Successful replays add an editable workflow memory without storing parameter values. Explicit messages beginning with “Remember”, “I prefer” or “Correction:” also create editable memory records. Review or remove records in the memory panel.
+
+## Build a Windows workflow
+
+Windows workflows use named accessibility controls in one selected app window. The recorder is a guided step builder: you choose each control and add a click or parameterized field. It does not capture arbitrary mouse gestures, keystrokes, or text values.
+
+1. Open **Agent memory and tasks**, expand **Record a Windows workflow**, and select **List windows**.
+2. Choose the app window, select **Inspect controls**, and review the locally listed control names and roles.
+3. Demonstrate the next step in the app, then select **Inspect controls** again to refresh the accessibility tree. Choose the control and select **Add click** or **Add field**. For fields, enter a parameter name such as `customer_name`; typed values are never recorded.
+4. Repeat for each step. After the final action, inspect the app again and choose **Set final indicator** on a control that should appear only when the workflow succeeds.
+5. Review the generated JSON and workflow instructions, name the skill, and select **Save skill**. Export the skill from the same panel to share or back it up.
+6. Run `/skill SkillName`. Scold asks for missing field values, asks you to select the app window, and shows a local preview before execution. The selected window uses strict background controls and stops if a control cannot be operated safely without activating the app.
+
+Recorded steps store control names, roles, optional automation IDs, and parameter names. They do not store field contents. Replays refresh accessibility data before actions and reject controls that are missing or ambiguous. A completion indicator verifies success only if it was absent from the initial preview and appears afterward. Controls without stable accessibility names, custom drawing surfaces, and WPF controls without native child handles may need the standard desktop workflow instead; strict mode fails closed on unsupported controls.
 
 ## Other capabilities
 
