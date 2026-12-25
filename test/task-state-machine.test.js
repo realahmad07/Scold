@@ -21,3 +21,10 @@ test('task state machine rejects impossible transitions and terminal task reuse'
   assert.throws(() => task.transition('planning'), /Invalid task transition/);
   assert.throws(() => new TaskStateMachine('unknown'), /Unknown task state/);
 });
+
+test('approval and interruption transitions stay explicit', () => {
+  const task = new TaskStateMachine();
+  task.transition('thinking'); task.transition('planning'); task.transition('waiting_for_approval');
+  task.transition('executing'); task.transition('interrupted'); task.transition('paused');
+  assert.equal(task.state, 'paused');
+});

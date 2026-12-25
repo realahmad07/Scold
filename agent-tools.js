@@ -215,7 +215,11 @@ function setMoodForTool(tool) {
 function stopAgentRun() {
   if (!activeAgentRun) return;
   const run = activeAgentRun;
+  if (run.transitionPhase && !['completed', 'failed', 'paused', 'interrupted'].includes(run.stateMachine?.state))
+    run.transitionPhase('interrupted', 'Stop or redirect received');
   run.stopped = true;
+  if (run.transitionPhase && !['completed', 'failed', 'paused'].includes(run.stateMachine?.state))
+    run.transitionPhase('paused', 'Cancelling pending work');
   try { window.fluffy.cancelAgentTask?.(run.taskId); run.voicePlan?.cancel?.(); } catch {}
   run.workerController?.abort();
   for (const id of run.workerIds || []) window.fluffy.cancelAgentTask(id);
@@ -386,6 +390,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
     const event = run.stateMachine.transition(state, detail);
     if (!event.unchanged) record('State: ' + state.replaceAll('_', ' ') + (detail ? ' · ' + detail : ''));
   };
+  run.transitionPhase = setPhase;
   record('Task started');
   setPhase('thinking', 'Understanding the request');
   try {
@@ -513,7 +518,14 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       plan.steps.forEach(step => { const item = document.createElement('li'); item.textContent = describeAgentStep(step); list.append(item); });
       stage.append(list);
       if (mode === 'plan') { clearAgentTaskCheckpoint(run.spaceId); summary.textContent += ' · Plan only. Nothing was run.'; setPhase('completed', 'Plan prepared; no actions executed'); return; }
-      if (mode === 'ask' && !await chooseRunAction(stage, 'Run these steps', run)) break;
+      if (mode === 'ask') {
+        setPhase('waiting_for_approval', 'Waiting for approval to run these steps');
+        if (!await chooseRunAction(stage, 'Run these steps', run)) {
+          if (!run.stopped) setPhase('paused', 'Approval was declined');
+          break;
+        }
+        setPhase('executing', 'Approval received');
+      }
       answer.append(stop);
       for (const [index, step] of plan.steps.entries()) {
         if (run.stopped) break;
