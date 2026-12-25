@@ -22,6 +22,8 @@ For installed Microsoft Office, run `npm run benchmark:office -- --live --runs=2
 
 For matched product testing, [the Office comparison corpus](comparison-benchmarks.md) generates up to 240 synthetic tasks and verifies saved outputs independently. Real competitor runs and additional PCs still require access to those products and machines.
 
+The latest local run generated all 240 corpus inputs. A separate live Scold Office helper run completed six operations across Word, Excel and PowerPoint, with all six saved packages independently verified. It covered two cases per app on one PC and excluded model planning. Timing was collected while other checks were running, so it is unsuitable for a competitor speed claim.
+
 A fresh 12-case strict WPF attempt stopped at the first case because the text control had no native background handle. An exploratory UI Automation value-set attempt activated the fixture, so that change was discarded. Strict mode continues to stop on such controls. The 12-case WPF run did not pass.
 
 Scold now identifies strict background support in the accessibility snapshot. A WPF preflight stopped before any action helper call. Three WinForms rechecks covering ordinary, reviewed and attachment cases passed 12 of 12 with zero target activations. These fixtures cover one PC and do not establish support for other applications. Some runs overlapped packaging, so their timings are unsuitable for a speed comparison.
