@@ -6,6 +6,9 @@ let spokenVoiceText = '';
 let lastVoiceProgress = 0;
 let voiceListenerInstalled = false;
 const voiceTextKey = text => String(text || '').toLowerCase().replace(/[\s.,!?]+/g, ' ').trim();
+function isVoiceStopCommand(text) {
+  return /^(?:please )?(?:stop|cancel|pause)(?: (?:the |this )?task| working| now)?(?: please)?$/.test(voiceTextKey(text));
+}
 function voiceConversationActive() { return !!conversationVoice; }
 function trackSpokenText(utterance) {
   spokenVoiceText = voiceTextKey(utterance.text);
@@ -55,21 +58,28 @@ function prepareVoicePreview(session, text) {
 function routeVoiceDirection(text) {
   const direction = String(text || '').trim();
   if (!direction) return false;
-  if (/^(stop|cancel|stop task|stop working)$/i.test(direction.replace(/[.!]$/, ''))) {
+  if (isVoiceStopCommand(direction)) {
+    queuedVoiceDirection = '';
+    if (isSubmittingTask && !activeAgentRun && !activeScreenTask) submissionCancelled = true;
     stopAgentRun();
-    stopScreenTaskOnNavigation();
+    stopScreenTaskOnNavigation('Task stopped by your request.');
     return true;
   }
   if (activeScreenTask) {
     activeScreenTask.pendingDirections.push(direction);
     activeScreenTask.pendingDirections = activeScreenTask.pendingDirections.slice(-8);
     saveScreenTaskCheckpoint(activeScreenTask, 'ready');
+    if (activeScreenTask.busy && activeScreenTask.captureId) {
+      window.fluffy.cancelDesktopAnalysis?.(activeScreenTask.captureId);
+    }
     toast('Direction queued for the next desktop step.');
     return true;
   }
   if (activeAgentRun || isSubmittingTask) {
-    const original = activeAgentRun?.prompt || '';
-    queuedVoiceDirection = original ? original + '\nNew direction: ' + direction : direction;
+    const original = activeAgentRun?.prompt || (isSubmittingTask ? submittingPrompt : '');
+    queuedVoiceDirection = original ? original + '\nNew direction: ' + direction +
+      '\nContinue from the current state. Do not repeat completed actions. Verify any interrupted step before acting.' : direction;
+    if (isSubmittingTask && !activeAgentRun) submissionCancelled = true;
     stopAgentRun();
     return true;
   }
@@ -94,7 +104,32 @@ function receiveConversationVoice(event) {
   const text = String(event.text || '').trim(), key = voiceTextKey(text);
   // Local speakers can be picked up by the microphone. Ignore matching echo.
   if (!key || (spokenVoiceText && (spokenVoiceText.includes(key) || key.includes(spokenVoiceText)))) return;
+  // Repeated partial stop recognition is enough to stop safely. A single
+  // partial can still change as the recognizer finishes the utterance.
+  if (event.type === 'partial') {
+    const repeatedStop = session.lastPartialStop === key && isVoiceStopCommand(text);
+    session.lastPartialStop = isVoiceStopCommand(text) ? key : '';
+    if (repeatedStop) {
+      clearTimeout(session.finalTimer); cancelVoicePreview(session); session.parts = [];
+      routeVoiceDirection(text); return;
+    }
+  } else session.lastPartialStop = '';
   if (window.speechSynthesis?.speaking) window.speechSynthesis.cancel();
+  // A final stop command should interrupt work without waiting for the normal
+  // sentence-completion delay. Partial recognition can still change.
+  if (event.type === 'final' && isVoiceStopCommand(text)) {
+    clearTimeout(session.finalTimer);
+    cancelVoicePreview(session);
+    session.parts = [];
+    status.textContent = 'Listening · Task stopped';
+    routeVoiceDirection(text);
+    return;
+  }
+  if (event.type === 'final' && (activeAgentRun || activeScreenTask || isSubmittingTask)) {
+    clearTimeout(session.finalTimer); cancelVoicePreview(session); session.parts = [];
+    status.textContent = 'Listening · Direction received';
+    routeVoiceDirection(text); return;
+  }
   const combined = [...session.parts, text].join(' ').trim();
   status.textContent = 'Listening · ' + combined;
   if (event.type === 'partial') { prepareVoicePreview(session, combined); return; }

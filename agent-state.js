@@ -1,0 +1,81 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { ipcMain } = require('electron');
+const { renameSyncWithRetry } = require('./rename-retry');
+
+const cleanText = (value, max) => String(value || '').trim().slice(0, max);
+class AgentState {
+  constructor(file) {
+    this.file = file;
+    this.data = { memory: [], jobs: [], metrics: [], skills: [], schedules: [], preferences: {}, suggestions: [] };
+    try { Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (error) {
+      if (error.code !== 'ENOENT') throw new Error('Could not read agent state. The existing file was preserved.');
+    }
+  }
+  save() {
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    const temporary = this.file + '.tmp';
+    fs.writeFileSync(temporary, JSON.stringify(this.data, null, 2), 'utf8');
+    renameSyncWithRetry(temporary, this.file);
+  }
+  put(collection, item, max = 100) {
+    if (!Array.isArray(this.data[collection])) throw new Error('Unknown collection.');
+    const id = cleanText(item.id, 100) || randomUUID();
+    const value = { ...item, id, updatedAt: Date.now() };
+    this.data[collection] = [value, ...this.data[collection].filter(row => row.id !== id)].slice(0, max);
+    this.save();
+    return value;
+  }
+  remove(collection, id) {
+    if (!['memory', 'jobs', 'skills', 'schedules', 'suggestions'].includes(collection)) throw new Error('Unknown collection.');
+    this.data[collection] = this.data[collection].filter(row => row.id !== id);
+    this.save();
+  }
+  context() {
+    const memory = this.data.memory.filter(row => row.enabled !== false).slice(0, 30).map(row => cleanText(row.text, 600));
+    const writing = cleanText(this.data.preferences.writing, 2000);
+    return [memory.length ? 'User-managed memory:\n' + memory.join('\n') : '', writing ? 'Writing preferences:\n' + writing : ''].filter(Boolean).join('\n\n');
+  }
+}
+function registerAgentState(file) {
+  const state = new AgentState(file);
+  ipcMain.handle('fluffy:state:list', () => structuredClone(state.data));
+  ipcMain.handle('fluffy:state:save', (_event, collection, item) => {
+    if (!item || typeof item !== 'object') throw new Error('Invalid item.');
+    if (collection === 'memory') {
+      const text = cleanText(item.text, 600);
+      if (!text) throw new Error('Enter a memory.');
+      return state.put('memory', { id: item.id, text, enabled: item.enabled !== false }, 50);
+    }
+    if (collection === 'skills') {
+      const name = cleanText(item.name, 80), prompt = cleanText(item.prompt, 4000);
+      if (!name || !prompt) throw new Error('A skill needs a name and instructions.');
+      return state.put('skills', { id: item.id, name, prompt }, 50);
+    }
+    if (collection === 'jobs') {
+      const prompt = cleanText(item.prompt, 16000);
+      if (!prompt) throw new Error('A task needs a goal.');
+      return state.put('jobs', { id: item.id, prompt, state: cleanText(item.state, 30),
+        currentStep: cleanText(item.currentStep, 240), spaceId: cleanText(item.spaceId, 100),
+        mode: cleanText(item.mode, 20), workspaceContext: cleanText(item.workspaceContext, 6000),
+        history: (Array.isArray(item.history) ? item.history : []).slice(-12).map(row => ({
+          role: row.role === 'assistant' ? 'assistant' : 'user', content: cleanText(row.content, 4000) })),
+        round: Number(item.round) || 0, observations: (item.observations || []).slice(-10).map(x => cleanText(x, 2000)) }, 100);
+    }
+    if (collection === 'metrics') return state.put('metrics', {
+      provider: cleanText(item.provider, 60), task: cleanText(item.task, 50),
+      ms: Math.max(0, Number(item.ms) || 0), success: item.success === true,
+      retries: Math.max(0, Number(item.retries) || 0), cost: item.cost == null ? null : Math.max(0, Number(item.cost) || 0)
+    }, 500);
+    if (collection === 'preferences') {
+      state.data.preferences.writing = cleanText(item.writing, 2000); state.save(); return state.data.preferences;
+    }
+    throw new Error('Unknown collection.');
+  });
+  ipcMain.handle('fluffy:state:remove', (_event, collection, id) => state.remove(collection, id));
+  return state;
+}
+module.exports = { AgentState, registerAgentState };

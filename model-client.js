@@ -6,6 +6,11 @@ const presets = {
   compatible: { base: 'https://openrouter.ai/api/v1', mode: 'chat-completions', model: '' },
   local: { base: 'http://127.0.0.1:11434/v1', mode: 'chat-completions', model: '' }
 };
+const { readModelStream } = require('./model-stream');
+let modelObserver = null;
+let fallbackKeyProvider = null;
+function setModelObserver(observer) { modelObserver = observer; }
+function setFallbackKeyProvider(provider) { fallbackKeyProvider = provider; }
 
 const MAX_RETRIES = 2;
 const REQUEST_TIMEOUT_MS = 90000;
@@ -39,16 +44,32 @@ function retryDelay(response, attempt) {
   return Math.round(base * (0.8 + Math.random() * 0.4));
 }
 
+async function shortGroqRateLimitDelay(response) {
+  let wait = null;
+  const header = response.headers?.get?.('retry-after');
+  if (header && /^\d+(\.\d+)?$/.test(header)) wait = Number(header) * 1000;
+  if (wait == null && typeof response.clone === 'function') {
+    const data = await response.clone().json().catch(() => ({}));
+    const message = String(data?.error?.message || '');
+    const limit = Number(message.match(/\bLimit\s+(\d+)/i)?.[1]);
+    const requested = Number(message.match(/\bRequested\s+(\d+)/i)?.[1]);
+    if (limit && requested > limit) return null;
+    const retry = message.match(/try again in ([\d.]+)(ms|s)\b/i);
+    if (retry) wait = Number(retry[1]) * (retry[2].toLowerCase() === 's' ? 1000 : 1);
+  }
+  return Number.isFinite(wait) && wait >= 0 && wait <= 6000 ? Math.ceil(wait) + 100 : null;
+}
+
 function formatProviderError(provider, status, data = {}) {
   const message = String(data?.error?.message || data?.message || '').trim();
   const detail = message || 'The provider did not return an explanation.';
   const normalized = detail.toLowerCase();
   const name = provider === 'gemini' ? 'Gemini' : String(provider || 'AI provider');
   if (status === 503 || /currently experiencing high demand|model is overloaded|temporarily overloaded/.test(normalized)) {
-    return name + ' is temporarily at capacity (HTTP 503). Scold retried the request, but the provider is still busy. This is a temporary service-capacity issue, not an invalid-API-key error. No desktop actions were run. Retry with a fresh preview in a moment, or choose another available model/provider in Settings.';
+    return name + ' is temporarily at capacity (HTTP 503). The request did not complete. Check the current task progress before retrying with a fresh preview or choosing another provider in Settings.';
   }
   if (status === 429) {
-    return name + ' returned HTTP 429 (rate or quota limit). Check the provider usage and rate limits, then retry. No desktop actions were run. Provider message: ' + detail;
+    return name + ' returned HTTP 429 (rate or quota limit). Check the current task progress and provider usage before retrying. Provider message: ' + detail;
   }
   if (status === 401 || status === 403) {
     return name + ' rejected the API key or its permissions (HTTP ' + status + '). Check the key and project access in Settings. ' + detail;
@@ -82,8 +103,10 @@ function modelFetch(endpoint, options) {
   return globalThis.fetch(endpoint, options);
 }
 
-async function fetchWithRetry(endpoint, options, signal) {
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+async function fetchWithRetry(endpoint, options, signal, interactiveGroq = false, onAttempt = null) {
+  const retries = interactiveGroq ? 1 : MAX_RETRIES;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    onAttempt?.(attempt);
     if (signal?.aborted) throw new Error('Request cancelled.');
     const controller = new AbortController();
     const forwardAbort = () => controller.abort();
@@ -96,19 +119,25 @@ async function fetchWithRetry(endpoint, options, signal) {
     try {
       const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       const response = await modelFetch(endpoint, { ...options, signal: requestSignal });
-      if (response.ok || !RETRYABLE_STATUS.has(response.status) || attempt === MAX_RETRIES) return response;
-      const delay = retryDelay(response, attempt);
+      if (response.ok || !RETRYABLE_STATUS.has(response.status) || attempt === retries) return response;
+      let delay = retryDelay(response, attempt);
+      // Retry one short, explicitly reported wait. Longer or unknown waits are
+      // surfaced immediately and cancellation also interrupts the wait.
+      if (interactiveGroq && response.status === 429) {
+        delay = await shortGroqRateLimitDelay(response);
+        if (delay == null) return response;
+      }
       try { await response.body?.cancel(); } catch {}
       await abortableDelay(delay, signal);
     } catch (error) {
       if (signal?.aborted) throw new Error('Request cancelled.');
-      if (timedOut && attempt === MAX_RETRIES) {
+      if (timedOut && attempt === retries) {
         throw new Error('The model provider timed out after 90 seconds. Retry the task or switch providers.');
       }
-      if (!timedOut && attempt === MAX_RETRIES) {
+      if (!timedOut && attempt === retries) {
         throw new Error('Could not reach the model provider: ' + (error.message || 'network error'));
       }
-      await abortableDelay(Math.min(8000, 1000 * (2 ** attempt)), signal);
+      await abortableDelay(interactiveGroq ? 500 : Math.min(8000, 1000 * (2 ** attempt)), signal);
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', forwardAbort);
@@ -123,7 +152,10 @@ async function requestModelCore(settings, key, instructions, messages, image = n
   if (provider !== 'local' && !key) throw new Error('Add an API key for the selected provider in Settings.');
   const root = base.endsWith('/v1') ? base : `${base}/v1`;
   const headers = { 'Content-Type': 'application/json' };
-  const maxOutput = Number.isInteger(options.maxOutputTokens) && options.maxOutputTokens > 0 ? options.maxOutputTokens : null;
+  // Qwen's Groq on-demand tier can reserve the requested output budget against
+  // its output-token rate limit. Bound calls that do not need a larger reply.
+  const maxOutput = Number.isInteger(options.maxOutputTokens) && options.maxOutputTokens > 0
+    ? options.maxOutputTokens : provider === 'groq' ? 512 : null;
   let endpoint, body;
   const turns = [];
   for (const item of messages) {
@@ -170,11 +202,44 @@ async function requestModelCore(settings, key, instructions, messages, image = n
       ? { model, instructions, input: converted }
       : { model, messages: [{ role: 'system', content: instructions }, ...converted] };
     if (maxOutput) body[mode === 'responses' ? 'max_output_tokens' : 'max_tokens'] = maxOutput;
+    if (provider === 'groq' && mode === 'chat-completions') {
+      if (options.responseFormat === 'json') body.response_format = { type: 'json_object' };
+      // These options belong to Qwen 3.8. Other Groq models have different controls.
+      if (model === 'qwen/qwen3.8-27b' && ['none', 'low', 'medium', 'high'].includes(options.reasoningEffort)) {
+        body.reasoning_effort = options.reasoningEffort;
+        body.reasoning_format = 'hidden';
+      }
+    }
   }
 
-  const response = await fetchWithRetry(endpoint, { method: 'POST', headers, body: JSON.stringify(body) }, signal);
+  const streaming = typeof options.onDelta === 'function' && !['anthropic', 'gemini'].includes(provider);
+  if (streaming) body.stream = true;
+  const priorAttempts = options._attemptCount || 0;
+  const response = await fetchWithRetry(endpoint, { method: 'POST', headers, body: JSON.stringify(body) }, signal, provider === 'groq', attempt => {
+    options._attemptCount = priorAttempts + attempt + 1;
+  });
+  if (streaming && response.ok && response.body?.getReader) {
+    try { return await readModelStream(response.body, options.onDelta); }
+    catch (error) {
+      // Streaming is an optional display optimization. Retry once without it
+      // before any plan is executed, while honoring cancellation and deadlines.
+      if (provider === 'groq' && error.code === 'MODEL_STREAM_ERROR' && !signal?.aborted) {
+        const retryOptions = { ...options, onDelta: undefined };
+        try { return await requestModelCore(settings, key, instructions, messages, image, signal, retryOptions); }
+        finally { options._attemptCount = retryOptions._attemptCount; }
+      }
+      throw error;
+    }
+  }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(formatProviderError(provider, response.status, data));
+  if (!response.ok) {
+    const error = new Error(formatProviderError(provider, response.status, data));
+    if (provider === 'groq' && response.status === 400 &&
+        (data?.error?.code === 'json_validate_failed' || /failed to validate json/i.test(String(data?.error?.message || '')))) {
+      error.code = 'MODEL_JSON_INVALID';
+    }
+    throw error;
+  }
   const output = data.output_text || data.choices?.[0]?.message?.content ||
     (data.content || []).filter(item => item.type === 'text').map(item => item.text).join('\n') ||
     (data.candidates?.[0]?.content?.parts || []).filter(item => !item.thought).map(item => item.text || '').join('\n') ||
@@ -184,6 +249,35 @@ async function requestModelCore(settings, key, instructions, messages, image = n
 }
 
 async function requestModel(settings, key, instructions, messages, image = null, signal = null, options = {}) {
+  const started = Date.now();
+  let success = false;
+  try {
+    try {
+      const result = await requestModelWithDeadline(settings, key, instructions, messages, image, signal, options);
+      success = true;
+      return result;
+    } catch (error) {
+      const target = String(settings.fallbackProvider || '');
+      const eligible = target && target !== settings.provider && fallbackKeyProvider &&
+        /HTTP (?:408|429|500|502|503|504)|could not reach the model provider|provider timed out|model did not respond within/i.test(error.message || '') &&
+        error.message !== 'Request cancelled.' && !signal?.aborted;
+      if (!eligible) throw error;
+      const next = presets[target];
+      if (!next) throw error;
+      const fallback = { ...settings, provider: target, model: next.model, apiBase: next.base, apiMode: next.mode };
+      const fallbackKey = await fallbackKeyProvider(target);
+      const result = await requestModelWithDeadline(fallback, fallbackKey, instructions, messages, image, signal,
+        { ...options, responseFormat: target === 'groq' ? undefined : options.responseFormat, _attemptCount: 0 });
+      success = true;
+      options.onProviderFallback?.(target);
+      return result;
+    }
+  } finally {
+    try { modelObserver?.({ provider: settings.provider, task: options.task || 'model', ms: Date.now() - started,
+      success, retries: Math.max(0, (options._attemptCount || 1) - 1), cost: null }); } catch {}
+  }
+}
+async function requestModelWithDeadline(settings, key, instructions, messages, image = null, signal = null, options = {}) {
   const deadline = Number(options.deadlineMs);
   if (!Number.isFinite(deadline) || deadline <= 0) return requestModelCore(settings, key, instructions, messages, image, signal, options);
   if (signal?.aborted) throw new Error('Request cancelled.');
@@ -210,4 +304,5 @@ async function requestModel(settings, key, instructions, messages, image = null,
   }
 }
 
-module.exports = { presets, providerConfig, providerDestination, requestModel, formatProviderError, MAX_RETRIES, REQUEST_TIMEOUT_MS };
+module.exports = { presets, providerConfig, providerDestination, requestModel, setModelObserver, setFallbackKeyProvider,
+  formatProviderError, MAX_RETRIES, REQUEST_TIMEOUT_MS };

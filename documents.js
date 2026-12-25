@@ -1,17 +1,33 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const mammoth = require('mammoth');
-const ExcelJS = require('exceljs');
 const { ipcMain, dialog, shell, app } = require('electron');
 
 let pdfLibrary;
-const readable = ['txt', 'md', 'csv', 'json', 'docx', 'pdf', 'xlsx'];
+const readable = ['txt', 'md', 'csv', 'json', 'docx', 'pdf', 'xlsx', 'pptx'];
 let chosenFolder = null;
 async function extractDocumentText(buffer, extension) {
   const ext = extension.toLowerCase().replace(/^\./, '');
   if (['txt', 'md', 'csv', 'json'].includes(ext)) return buffer.toString('utf8').slice(0, 160000);
-  if (ext === 'docx') return String((await mammoth.extractRawText({ buffer })).value || '').slice(0, 160000);
+  if (ext === 'docx') {
+    const mammoth = require('mammoth');
+    return String((await mammoth.extractRawText({ buffer })).value || '').slice(0, 160000);
+  }
+  if (ext === 'pptx') {
+    const JSZip = require('jszip');
+    const zip = await JSZip.loadAsync(buffer);
+    const slides = Object.keys(zip.files).filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+      .sort((a, b) => Number(a.match(/(\d+)\.xml/)[1]) - Number(b.match(/(\d+)\.xml/)[1])).slice(0, 100);
+    const decode = text => text.replace(/&(?:amp|lt|gt|quot|apos);/g, entity =>
+      ({ '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" })[entity]);
+    const content = [];
+    for (const [index, name] of slides.entries()) {
+      const xml = await zip.file(name).async('string');
+      content.push('Slide ' + (index + 1) + '\n' + [...xml.matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g)].map(m => decode(m[1])).join('\n'));
+    }
+    return content.join('\n\n').slice(0, 160000);
+  }
   if (ext === 'xlsx') {
+    const ExcelJS = require('exceljs');
     const book = new ExcelJS.Workbook(); await book.xlsx.load(buffer);
     const lines = [];
     book.eachSheet(sheet => {

@@ -3,7 +3,10 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 let toastTimer;
 let threadPersistenceTimer = null;
 let storageWarningShown = false;
+let lastPersistedThread = null;
 let isSubmittingTask = false;
+let submissionCancelled = false;
+let submittingPrompt = '';
 function toast(message) {
   const element = $('#toast'); element.textContent = message; element.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => element.classList.remove('show'), 3000);
@@ -65,7 +68,13 @@ function readComposerDraft() {
 function persistAgentThread() {
   const messages = snapshotThread();
   try {
-    localStorage.setItem(conversationStorageKey(), JSON.stringify(messages));
+    const spaceId = String(activeSpaceId || 'personal');
+    const fingerprint = spaceId + '\n' + JSON.stringify(messages);
+    if (fingerprint !== lastPersistedThread) {
+      if (messages.length) chatStorage('setConversation', spaceId, messages);
+      else chatStorage('deleteConversation', spaceId);
+      lastPersistedThread = fingerprint;
+    }
     storageWarningShown = false;
     return true;
   } catch (error) {
@@ -81,7 +90,7 @@ function scheduleThreadPersistence() {
   threadPersistenceTimer = setTimeout(() => {
     threadPersistenceTimer = null;
     persistAgentThread();
-  }, 80);
+  }, 250);
 }
 function initializeThreadPersistence() {
   const thread = $('#agent-thread');
@@ -97,13 +106,7 @@ function initializeThreadPersistence() {
 function restoreThread() {
   let messages = [];
   try {
-    let stored = localStorage.getItem(conversationStorageKey());
-    // Migrate the pre-Spaces conversation into the Personal Space once.
-    if (stored === null && activeSpaceId === 'personal') {
-      stored = localStorage.getItem('fluffy-conversation');
-      if (stored !== null) localStorage.setItem(conversationStorageKey(), stored);
-    }
-    messages = JSON.parse(stored || '[]');
+    messages = chatStorage('getConversation', String(activeSpaceId || 'personal')) || [];
   } catch {}
   if (!Array.isArray(messages) || !messages.length) $('#welcome-panel')?.classList.remove('hidden');
   else {
@@ -198,19 +201,25 @@ function initializeSpaces() {
       const target = spaces.find(item => item.id === editingId);
       if (target) { target.name = name; target.instructions = instructions; target.description = instructions.slice(0, 110); }
     } else {
+      persistAgentThread();
       const id = 'space-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
       spaces.push({ id, name, instructions, description: instructions.slice(0, 110) });
       activeSpaceId = id;
     }
     saveSpaces();
+    if (!editingId) {
+      $('#agent-thread').replaceChildren();
+      restoreThread();
+      restoreComposerDraft();
+    }
     dialog.close();
     toast('Space saved on this device.');
   };
   $('#space-delete').onclick = () => {
     const id = dialog.dataset.editingId;
     if (!id || id === 'personal') return;
+    try { chatStorage('deleteConversation', id); } catch (error) { return toast(error.message); }
     spaces = spaces.filter(item => item.id !== id);
-    try { localStorage.removeItem('fluffy-conversation:' + id); } catch {}
     activeSpaceId = 'personal';
     saveSpaces();
     $('#agent-thread').replaceChildren();
@@ -328,11 +337,28 @@ function initializeChatChrome() {
 initializeWindowControls();
 
 async function sendTask(text, voicePlan = null) {
+  text = String(text || '').trim();
+  const localCommand = globalThis.ScoldLocalCommands?.parseLocalCommand(text);
+  if (localCommand && !isSubmittingTask && !activeAgentRun && !activeScreenTask) {
+    addMessage('user', text);
+    const answer = addMessage('assistant', 'Running locally…');
+    try {
+      const result = localCommand.type === 'clipboard' ? await window.fluffy.readClipboard()
+        : localCommand.type === 'open' ? 'Opened ' + (await window.fluffy.openApp(localCommand.name)).opened + '.'
+          : localCommand.text;
+      answer.textContent = result || 'The local command completed.';
+      setAgentMood('happy', 'Local command complete');
+    } catch (error) { answer.textContent = error.message || 'The local command failed.'; setAgentMood('sad', 'Needs attention'); }
+    persistAgentThread();
+    return true;
+  }
   if (isSubmittingTask || activeAgentRun || activeScreenTask) {
     toast('Finish or stop the current task first.');
     return false;
   }
   isSubmittingTask = true;
+  submissionCancelled = false;
+  submittingPrompt = text;
   let answer = null;
   try {
     const history = $$('#agent-thread > [data-role]').slice(-12).map(node => ({
@@ -347,12 +373,18 @@ async function sendTask(text, voicePlan = null) {
 
     const mode = $('#task-mode').value;
     const officeContext = await takeOfficeContext(isLocalOfficeCommand(text));
+    if (submissionCancelled) {
+      answer.textContent = 'Task stopped before planning.';
+      setAgentMood('paused', 'Task stopped');
+      return false;
+    }
     await runAgentTask(text, history, answer, mode, officeContext, null, voicePlan);
   } catch (error) {
     if (answer) answer.textContent = error.message || 'The request could not be completed.';
     try { setAgentMood('sad', 'Needs attention'); } catch {}
   } finally {
     isSubmittingTask = false;
+    submittingPrompt = '';
     persistAgentThread();
     if (typeof drainVoiceDirection === 'function') drainVoiceDirection();
   }
@@ -367,6 +399,10 @@ async function startDesktopRoute(text, answer, mode, decisionSummary = '') {
   panel.hidden = false;
 
   if (!select.value) await refreshWindows();
+  if (isSubmittingTask && submissionCancelled) {
+    answer.textContent = 'Task stopped before desktop control started.';
+    return;
+  }
   if (!select.value) {
     answer.replaceChildren();
     const note = document.createElement('p');
@@ -462,6 +498,30 @@ $('#read-reply').onclick = readLastAgentReply;
 // The frameless chat controls are wired in initializeChatChrome().
 const dialog = $('#settings-dialog');
 let settings, pendingCompanionImage;
+let keyEditingProvider = '';
+const keySaves = new Map();
+function flushProviderKey() {
+  const provider = keyEditingProvider, input = $('#api-key'), key = input.value.trim();
+  if (!provider || provider === 'local' || !key) return Promise.resolve();
+  const existing = keySaves.get(provider);
+  if (existing?.key === key) return existing.promise;
+  const promise = window.fluffy.saveProviderKey(provider, key).then(() => {
+    if (settings && !settings.configuredProviders.includes(provider)) settings.configuredProviders.push(provider);
+    if (keyEditingProvider === provider && input.value.trim() === key) {
+      $('#key-status').textContent = 'API key saved on this PC. Save settings to activate provider or model changes.';
+    }
+  }).catch(error => {
+    $('#settings-error').textContent = 'Could not save API key: ' + error.message;
+    throw error;
+  }).finally(() => {
+    if (keySaves.get(provider)?.promise === promise) keySaves.delete(provider);
+  });
+  keySaves.set(provider, { key, promise });
+  return promise;
+}
+function saveKeyInBackground() {
+  flushProviderKey().catch(error => toast('Could not save API key: ' + error.message));
+}
 const REQUIRED_PROVIDER_PRESETS = {
   groq: {
     base: 'https://api.groq.com/openai/v1',
@@ -497,6 +557,7 @@ const providerHelp = {
 };
 function populateProvider(changed = false) {
   const id = $('#provider').value, preset = settings.providers[id];
+  keyEditingProvider = id;
   $('#fast-model').value = settings.roleModels?.[id]?.fast || '';
   $('#vision-model').value = settings.roleModels?.[id]?.vision || '';
   if (!preset) return;
@@ -540,7 +601,10 @@ $('#settings-open').onclick = async () => {
     $('#companion-motion').checked = appearance.motion;
     $('#companion-label').checked = appearance.label;
     $('#provider').replaceChildren(...Object.keys(settings.providers).map(id => new Option(providerLabels[id] || id, id)));
+    $('#fallback-provider').replaceChildren(new Option('No fallback', ''),
+      ...Object.keys(settings.providers).filter(id => id !== 'local').map(id => new Option(providerLabels[id] || id, id)));
     $('#provider').value = settings.provider; $('#model').value = settings.model; $('#api-base').value = settings.apiBase;
+    $('#fallback-provider').value = settings.fallbackProvider || '';
     $('#api-key').value = ''; $('#api-key').type = 'password'; $('#api-key-toggle').textContent = 'Show'; $('#api-key-toggle').setAttribute('aria-pressed', 'false'); $('#personality').value = settings.personality; $('#speak-replies').checked = speakReplies;
     $('#settings-error').textContent = ''; populateProvider(); dialog.showModal();
   } catch (error) { toast(error.message); }
@@ -562,7 +626,17 @@ $('#companion-image-default').onclick = () => {
   pendingCompanionImage = null; $('#companion-preview').src = 'assets/fluffy-cloud.gif';
   $('#settings-error').textContent = '';
 };
-$('#provider').onchange = () => populateProvider(true);
+$('#provider').onchange = () => {
+  saveKeyInBackground();
+  populateProvider(true);
+};
+$('#api-key').addEventListener('input', event => {
+  if ($('#api-key').value.trim()) {
+    $('#key-status').textContent = 'API key will be saved on this PC.';
+    if (event.inputType === 'insertFromPaste') saveKeyInBackground();
+  }
+});
+$('#api-key').addEventListener('blur', saveKeyInBackground);
 $('#api-key-toggle').onclick = () => {
   const input = $('#api-key'), reveal = input.type === 'password';
   input.type = reveal ? 'text' : 'password';
@@ -571,11 +645,19 @@ $('#api-key-toggle').onclick = () => {
   $('#api-key-toggle').setAttribute('aria-label', reveal ? 'Hide API key' : 'Show API key');
   input.focus();
 };
-$('#settings-history-open').onclick = () => {
+$('#settings-history-open').onclick = async () => {
+  try { await flushProviderKey(); } catch { return; }
   dialog.close();
   $('#history-open').click();
 };
-$('#settings-close').onclick = () => dialog.close();
+$('#settings-close').onclick = () => {
+  dialog.close();
+  saveKeyInBackground();
+};
+dialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  flushProviderKey().then(() => dialog.close()).catch(() => {});
+});
 $('#settings-form').onsubmit = async event => {
   event.preventDefault();
   const id = $('#provider').value;
@@ -584,8 +666,11 @@ $('#settings-form').onsubmit = async event => {
   saveButton.textContent = 'Saving…';
   $('#settings-error').textContent = '';
   try {
+    await flushProviderKey();
+    $('#api-key').value = '';
     await window.fluffy.saveSettings({
-      provider: id, model: $('#model').value.trim(), apiBase: $('#api-base').value, apiMode: settings.providers[id].mode,
+      provider: id, fallbackProvider: $('#fallback-provider').value,
+      model: $('#model').value.trim(), apiBase: $('#api-base').value, apiMode: settings.providers[id].mode,
       fastModel: $('#fast-model').value, visionModel: $('#vision-model').value,
       apiKey: $('#api-key').value, personality: $('#personality').value, speakReplies: $('#speak-replies').checked,
       companionAppearance: { size: $('#companion-size').value, motion: $('#companion-motion').checked, label: $('#companion-label').checked },
@@ -602,8 +687,25 @@ $('#settings-form').onsubmit = async event => {
   }
 };
 window.fluffy.onAssistantFocus(() => $('#agent-input').focus());
+window.fluffy.onUpdateStatus?.(update => {
+  $('#update-status').textContent = update.text || 'Update status changed.';
+  $('#update-download').hidden = !update.available;
+  $('#update-install').hidden = !update.downloaded;
+});
+$('#update-check').onclick = async () => {
+  $('#update-check').disabled = true;
+  try { const result = await window.fluffy.checkForUpdate(); $('#update-status').textContent = result.text; }
+  catch (error) { $('#update-status').textContent = error.message; }
+  finally { $('#update-check').disabled = false; }
+};
+$('#update-download').onclick = async () => {
+  try { await window.fluffy.downloadUpdate(); $('#update-status').textContent = 'Update download started.'; }
+  catch (error) { $('#update-status').textContent = error.message; }
+};
+$('#update-install').onclick = () => window.fluffy.installUpdate();
 window.fluffy.onVoiceShortcut(() => { $('#agent-input').focus(); toggleLocalDictation($('#mic'), $('#agent-input')); });
 window.fluffy.onStopShortcut(() => {
+  if (isSubmittingTask && !activeAgentRun && !activeScreenTask) submissionCancelled = true;
   stopAgentRun();
   stopScreenTaskOnNavigation();
   setAgentMood('idle', 'Stopped');
@@ -622,6 +724,7 @@ function initializeTaskMode() {
 }
 loadVoicePreferences();
 initializeTaskMode();
+initializeChatStorage();
 initializeSessions();
 initializeOfficePicker();
 initializeSpaces();

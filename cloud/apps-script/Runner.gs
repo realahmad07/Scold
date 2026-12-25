@@ -91,7 +91,7 @@ function scoldFinish(book, task, outcome, result) {
   if (task.interval && outcome !== 'cancelled') {
     var due = task.nextDue || Date.now();
     due += Math.max(1, Math.floor((Date.now() - due) / task.interval) + 1) * task.interval;
-    task.nextDue = due;
+    task.nextDue = task.calendarRule ? scoldNextCalendar(task.calendarRule, Date.now()) : due;
     task.status = outcome === 'completed' ? 'scheduled' : 'paused';
     task.pausedFrom = outcome === 'completed' ? null : 'scheduled';
   } else {
@@ -102,13 +102,14 @@ function scoldFinish(book, task, outcome, result) {
 function scoldStart(id, row) {
   var goal = scoldRequired(row[2], 'Task message', 4000);
   var repeat = String(row[3] || 'once').trim().toLowerCase();
-  var interval = scoldInterval(repeat);
+  var calendarRule = scoldCalendarRule(repeat);
+  var interval = calendarRule ? 86400000 : scoldInterval(repeat);
   var start = row[4] instanceof Date ? row[4].getTime() :
     row[4] ? scoldDate(row[4], 'Start UTC').getTime() : Date.now();
   var policy = String(row[5] || 'review').trim().toLowerCase();
   if (['review', 'task'].indexOf(policy) < 0) throw new Error('Read policy must be review or task.');
   var task = {
-    id: id, goal: goal, repeat: repeat, interval: interval, nextDue: start,
+    id: id, goal: goal, repeat: repeat, interval: interval, calendarRule: calendarRule, nextDue: start,
     readPolicy: policy, status: 'scheduled', active: false, run: 0, directions: [],
     notes: [], pending: null, lastResult: '', lastCommandRow: 0
   };
@@ -124,7 +125,7 @@ function scoldCommand(book, store, id, action, message, rowNumber) {
   var pending = task.pending;
   if (action === 'status') return task.status;
   if (action === 'pause') {
-    if (['ready', 'scheduled', 'awaiting_share', 'awaiting_approval', 'approved', 'needs_review'].indexOf(task.status) < 0)
+    if (['ready', 'scheduled', 'awaiting_share', 'awaiting_approval', 'awaiting_computer', 'approved', 'needs_review'].indexOf(task.status) < 0)
       throw new Error('This task cannot be paused.');
     task.pausedFrom = task.status; task.status = 'paused';
   } else if (action === 'resume') {
@@ -231,6 +232,12 @@ function scoldExecuteApproved(book, store, task) {
 }
 
 function scoldAdvance(book, store, task) {
+  if (task.status === 'awaiting_computer') {
+    var computerResult = scoldComputerResult(book, task.computerJob);
+    if (!computerResult || computerResult.status === 'queued' || computerResult.status === 'running') return;
+    scoldNote(task, 'Cloud computer result: ' + scoldText(computerResult.result, 10000));
+    task.computerJob = null; task.status = 'ready'; return store.save(task);
+  }
   if (task.status === 'scheduled' && task.nextDue <= Date.now()) {
     scoldBegin(task); store.save(task);
   }
@@ -256,7 +263,10 @@ function scoldAdvance(book, store, task) {
       if (!spec || typeof args !== 'object' || Array.isArray(args) || JSON.stringify(args).length > 16000)
         throw new Error('Invalid connector request.');
       var pending = { id: Utilities.getUuid().slice(0, 12), kind: spec.kind, tool: decision.tool, args: args };
-      if (spec.kind === 'write') {
+      if (decision.tool === 'computer.run') {
+        task.computerJob = scoldComputerQueue(book, args.steps);
+        task.status = 'awaiting_computer';
+      } else if (spec.kind === 'write') {
         task.pending = pending; task.status = 'awaiting_approval';
       } else {
         try {
@@ -291,6 +301,7 @@ function scoldTick() {
   var started = Date.now();
   try {
     var book = scoldBook(), store = scoldStore(book);
+    if (typeof scoldWatchTick === 'function') scoldWatchTick(book, store);
     Object.keys(store.tasks).forEach(function(id) {
       var task = store.tasks[id];
       if (task.status === 'executing') {
@@ -304,7 +315,7 @@ function scoldTick() {
       scoldRequests(book, store);
       var now = Date.now();
       var ready = Object.keys(store.tasks).map(function(id) { return store.tasks[id]; }).filter(function(task) {
-        return task.status === 'approved' ||
+        return task.status === 'approved' || task.status === 'awaiting_computer' ||
           (task.status === 'scheduled' && task.nextDue <= now) ||
           (task.status === 'ready' && !(task.nextAttempt > now));
       }).sort(function(a, b) { return (a.lastAdvanced || 0) - (b.lastAdvanced || 0); });

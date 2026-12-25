@@ -27,12 +27,9 @@ test('Clear all chats has an explicit in-app confirmation and preserves Spaces',
   assert.match(html, /id="clear-history-confirmation"/);
   assert.match(html, /id="clear-chats-confirm"/);
   assert.doesNotMatch(clear, /window\.confirm/);
-  assert.match(clear, /fluffy-conversation:/);
-  assert.match(clear, /fluffy-draft:/);
-  assert.match(clear, /fluffy-task-checkpoint:/);
-  assert.match(clear, /fluffy-screen-task:/);
-  assert.match(clear, /fluffy-archives/);
-  assert.match(clear, /fluffy-activity/);
+  assert.match(clear, /chatStorage\('clearChats'\)/);
+  assert.match(clear, /legacyChatKeys\(\)/);
+  assert.doesNotMatch(clear, /fluffy-draft:|fluffy-task-checkpoint:|fluffy-screen-task:|fluffy-activity/);
   assert.doesNotMatch(clear, /removeItem\('fluffy-spaces'\)/);
 });
 

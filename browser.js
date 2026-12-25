@@ -7,6 +7,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const net = require('node:net');
 const { spawn } = require('node:child_process');
+const { BrowserSessions } = require('./browser-sessions');
 let ipcMain;
 try { ({ ipcMain } = require('electron')); } catch { ipcMain = null; }
 
@@ -64,6 +65,7 @@ class CdpConnection {
     this.socket = null;
     this.sequence = 0;
     this.pending = new Map();
+    this.events = new Set();
   }
 
   async connect() {
@@ -81,7 +83,7 @@ class CdpConnection {
     this.socket.addEventListener('message', event => {
       let message;
       try { message = JSON.parse(String(event.data)); } catch { return; }
-      if (!message.id) return;
+      if (!message.id) { for (const listener of this.events) listener(message); return; }
       const pending = this.pending.get(message.id);
       if (!pending) return;
       this.pending.delete(message.id);
@@ -120,6 +122,7 @@ class CdpConnection {
     try { this.socket?.close(); } catch {}
     this.socket = null;
   }
+  onEvent(listener) { this.events.add(listener); return () => this.events.delete(listener); }
 }
 
 function normalizeKey(value) {
@@ -177,7 +180,11 @@ class BrowserController {
     this.process = null;
     this.port = null;
     this.browserName = 'chrome';
+    this.background = options.background === true;
+    this.executable = options.executable || null;
     this.selectMediaResult = options.selectMediaResult;
+    this.lastProbe = 0;
+    this.pageCache = null;
   }
 
   async connectToPort(port) {
@@ -226,16 +233,18 @@ class BrowserController {
       this.browserName = browser;
     }
     if (this.connection && this.sessionId) {
+      if (this.connection.socket?.readyState === 1 && Date.now() - this.lastProbe < 500) return;
       try {
         await this.connection.send('Runtime.evaluate', { expression: '1', returnByValue: true }, this.sessionId);
+        this.lastProbe = Date.now();
         return;
       } catch { this.connection.close(); this.connection = null; this.sessionId = null; }
     }
-    const profile = path.join(this.userDataPath, 'browser-profile-' + this.browserName);
+    const profile = path.join(this.userDataPath, 'browser-profile-' + (this.background ? 'background-' : '') + this.browserName);
     await fs.mkdir(profile, { recursive: true });
     if (await this.connectExistingProfile(profile)) return;
 
-    const executable = await resolveBrowserExecutable(this.browserName);
+    const executable = this.executable || await resolveBrowserExecutable(this.browserName);
     this.port = await reservePort();
     this.process = this.spawnImpl(executable, [
       '--remote-debugging-address=127.0.0.1',
@@ -244,9 +253,9 @@ class BrowserController {
       '--user-data-dir=' + profile,
       '--no-first-run',
       '--no-default-browser-check',
-      '--new-window',
+      ...(this.background ? ['--headless=new', '--disable-background-timer-throttling'] : ['--new-window']),
       'about:blank'
-    ], { detached: true, windowsHide: false, stdio: 'ignore' });
+    ], { detached: true, windowsHide: this.background, stdio: 'ignore' });
     this.process.unref?.();
 
     let ready = false;
@@ -264,6 +273,8 @@ class BrowserController {
     const attached = await this.connection.send('Target.attachToTarget', { targetId, flatten: true });
     this.targetId = targetId;
     this.sessionId = attached.sessionId;
+    this.lastProbe = 0;
+    this.pageCache = null;
     await this.connection.send('Page.enable', {}, this.sessionId);
     await this.connection.send('Runtime.enable', {}, this.sessionId);
     return this.targetId;
@@ -290,13 +301,13 @@ class BrowserController {
           if (!expected) return;
           const current = new URL(page.url);
           const sameHost = current.hostname.replace(/^(www\.|m\.)/, '') === expected.hostname.replace(/^(www\.|m\.)/, '');
-          const sameQuery = ['v', 'search_query'].every(key => !expected.searchParams.has(key) || current.searchParams.get(key) === expected.searchParams.get(key));
-          if (sameHost && current.pathname === expected.pathname && sameQuery) return;
+          const sameQuery = [...expected.searchParams].every(([key, value]) => current.searchParams.getAll(key).includes(value));
+          if (sameHost && current.pathname === expected.pathname && sameQuery && (!expected.hash || current.hash === expected.hash)) return;
         }
       } catch {}
       await sleep(150);
     }
-    if (expected) throw new Error('The requested YouTube page did not finish opening. Check the browser for a sign-in or consent prompt.');
+    if (expected) throw new Error('The requested page did not finish opening. Check the browser for a sign-in or consent prompt.');
   }
 
   async navigate(value, browser = this.browserName, options = {}) {
@@ -325,16 +336,21 @@ class BrowserController {
 
   async readPage() {
     await this.ensure();
+    if (this.pageCache && Date.now() - this.pageCache.at < 250) return this.pageCache.page;
     const page = await this.evaluate('(() => {' +
       'const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));' +
       'const links = [...document.querySelectorAll("a[href]")].filter(visible).map(a => ({' +
       'text: (a.innerText || a.getAttribute("aria-label") || a.title || "").trim().replace(/\\s+/g, " ").slice(0, 160),' +
       'url: a.href' +
       '})).filter(x => x.text && /^https?:/.test(x.url)).slice(0, 35);' +
-      'return {title: document.title || "", url: location.href, readyState: document.readyState,' +
+      'const headings = [...document.querySelectorAll("h1,h2,h3,h4,h5,h6")].filter(visible)' +
+      '.map(h => (h.innerText || "").trim().replace(/\\s+/g, " ").slice(0, 300)).filter(Boolean).slice(0, 30);' +
+      'return {title: document.title || "", url: location.href, readyState: document.readyState, headings,' +
       'text: (document.body?.innerText || "").slice(0, ' + MAX_PAGE_TEXT + '), links};' +
       '})()');
-    return page || { title: '', url: '', text: '', links: [] };
+    const result = page || { title: '', url: '', text: '', links: [] };
+    this.pageCache = { at: Date.now(), page: result };
+    return result;
   }
 
   async inspectClick(args = {}) {
@@ -359,6 +375,7 @@ class BrowserController {
   }
 
   async click(args = {}) {
+    this.pageCache = null;
     const target = await this.inspectClick(args);
     // Bind the user's approval to the exact visible control inspected above.
     if (args.expectedLabel && args.expectedLabel !== target.label) {
@@ -383,8 +400,11 @@ class BrowserController {
       '})()';
     const result = await this.evaluate(script);
     if (!result?.ok) throw new Error(result?.message || 'The browser could not click that control.');
-    await this.waitForPage(5000);
-    return { clicked: target.label, url: target.href || (await this.readPage()).url, page: await this.readPage() };
+    this.pageCache = null;
+    if (target.href) await this.waitForPage(5000, target.href);
+    else await sleep(50);
+    const page = await this.readPage();
+    return { clicked: target.label, url: page.url, page };
   }
 
   async inspectKey(value) {
@@ -399,6 +419,7 @@ class BrowserController {
 
   async type(args = {}) {
     await this.ensure();
+    this.pageCache = null;
     const text = String(args.text || '');
     if (!text || text.length > 4000 || text.includes('\0')) throw new Error('Enter up to 4,000 characters of ordinary text.');
     const selector = String(args.selector || '').trim().slice(0, 300);
@@ -418,11 +439,13 @@ class BrowserController {
       await this.connection.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Control', code: 'ControlLeft' }, this.sessionId);
     }
     await this.connection.send('Input.insertText', { text }, this.sessionId);
+    this.pageCache = null;
     return { typedCharacters: text.length };
   }
 
   async pressKey(value, allowSubmit = false) {
     await this.ensure();
+    this.pageCache = null;
     const safety = await this.inspectKey(value);
     if (safety.requiresApproval && !allowSubmit) return { ...safety, blocked: true, message: 'This Enter key would submit a form. Ask for confirmation before submitting.' };
     const key = normalizeKey(value);
@@ -435,6 +458,7 @@ class BrowserController {
       windowsVirtualKeyCode: key.windowsVirtualKeyCode, modifiers: key.modifiers
     }, this.sessionId);
     await sleep(250);
+    this.pageCache = null;
     return { pressed: key.key };
   }
 
@@ -548,6 +572,8 @@ class BrowserController {
 
   async action(payload = {}) {
     const type = String(payload.type || '');
+    // Reads may share a very short-lived observation. Every action invalidates it.
+    if (!['read', 'inspect_click', 'inspect_key'].includes(type)) this.pageCache = null;
     if (type === 'start') {
       await this.ensure(payload.browser);
       return { started: true, browser: this.browserName };
@@ -565,18 +591,69 @@ class BrowserController {
     if (type === 'tabs') return this.tabs(payload.action, payload.targetId);
     throw new Error('Unsupported browser operation: ' + type);
   }
+  async startRecording() {
+    await this.ensure('chrome');
+    if (this.recording) throw new Error('A browser demonstration is already recording.');
+    const sessionId = this.sessionId;
+    const steps = [];
+    const unsubscribe = this.connection.onEvent(message => {
+      if (message.sessionId !== sessionId || steps.length >= 40) return;
+      if (message.method === 'Runtime.bindingCalled' && message.params?.name === 'scoldDemo') {
+        try {
+          const item = JSON.parse(message.params.payload);
+          if (item.type === 'click' && typeof item.text === 'string' && item.text.trim())
+            steps.push({ type: 'click', text: item.text.trim().slice(0, 100) });
+        } catch {}
+      }
+      if (message.method === 'Page.frameNavigated' && !message.params?.frame?.parentId) {
+        try {
+          const url = new URL(message.params.frame.url);
+          if (['https:', 'http:'].includes(url.protocol)) {
+            url.search = ''; url.hash = '';
+            steps.push({ type: 'navigate', url: url.toString() });
+          }
+        } catch {}
+      }
+    });
+    try {
+      await this.connection.send('Runtime.addBinding', { name: 'scoldDemo' }, sessionId);
+      const script = 'window.__scoldDemoHandler = e => {' +
+        'const el=e.target.closest("button,a,[role=button]"); if(!el)return;' +
+        'const text=(el.innerText||el.getAttribute("aria-label")||"").trim().slice(0,100);' +
+        'if(text && window.scoldDemo)window.scoldDemo(JSON.stringify({type:"click",text}));};' +
+        'document.addEventListener("click",window.__scoldDemoHandler,true);';
+      const added = await this.connection.send('Page.addScriptToEvaluateOnNewDocument', { source: script }, sessionId);
+      await this.evaluate(script);
+      await this.connection.send('Target.activateTarget', { targetId: this.targetId });
+      this.recording = { steps, unsubscribe, sessionId, scriptId: added.identifier };
+      return { recording: true };
+    } catch (error) { unsubscribe(); throw error; }
+  }
+  async stopRecording() {
+    const recording = this.recording;
+    if (!recording) throw new Error('No browser demonstration is recording.');
+    this.recording = null; recording.unsubscribe();
+    try { await this.evaluate('document.removeEventListener("click",window.__scoldDemoHandler,true); delete window.__scoldDemoHandler;'); } catch {}
+    try { await this.connection.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: recording.scriptId }, recording.sessionId); } catch {}
+    try { await this.connection.send('Runtime.removeBinding', { name: 'scoldDemo' }, recording.sessionId); } catch {}
+    return { steps: recording.steps };
+  }
 }
 
 function registerBrowser(options = {}) {
   if (!ipcMain?.handle) throw new Error('Browser IPC is available only in the Electron main process.');
-  let controller = null;
+  const controllers = new Map();
   ipcMain.handle('fluffy:browser:action', async (_event, payload) => {
+    const mode = payload?.background === true ? 'background' : 'visible';
+    let controller = controllers.get(mode);
     if (!controller) {
       const getPath = options.getUserDataPath || (() => process.cwd());
-      controller = new BrowserController({ userDataPath: getPath(), selectMediaResult: options.selectMediaResult });
+      controller = new BrowserSessions(new BrowserController({ userDataPath: getPath(), background: mode === 'background', selectMediaResult: options.selectMediaResult }));
+      controllers.set(mode, controller);
     }
-    return controller.action(payload);
+    return controller.run(payload);
   });
+  return async () => { await Promise.all([...controllers.values()].map(controller => controller.close())); controllers.clear(); };
 }
 
 module.exports = {

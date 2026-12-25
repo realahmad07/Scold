@@ -1,0 +1,132 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const source = fs.readFileSync(path.join(__dirname, '..', 'agent-tools.js'), 'utf8');
+
+function element() {
+  return {
+    children: [], dataset: {}, textContent: '', classList: { add() {}, remove() {} },
+    append(...nodes) { this.children.push(...nodes); },
+    replaceChildren(...nodes) { this.children = nodes; }, remove() {}
+  };
+}
+function harness(plans, browserResult = {}) {
+  const calls = { plans: [], artifacts: [], browser: [], apps: [], checkpoints: [], replies: [], cancelled: [] };
+  const context = vm.createContext({
+    document: { createElement: element, createTextNode: text => ({ textContent: text }) },
+    window: { crypto: { randomUUID: () => 'test-task' }, fluffy: {
+      planTask: async payload => {
+        calls.plans.push(payload);
+        if (!plans.length) throw Error('Unexpected extra model call');
+        const plan = plans.shift();
+        return { output: JSON.stringify(plan), provider: 'test' };
+      },
+      cancelAgentTask: id => calls.cancelled.push(id),
+      browserAction: async action => { calls.browser.push(action); return browserResult; },
+      openApp: async name => { calls.apps.push(name); return { opened: name }; }
+    } },
+    $: () => ({ value: 'tools' }), activeSpaceId: 'personal',
+    isLocalOfficeCommand: () => false, getActiveSpaceContext: () => '',
+    createArtifactCard: (_answer, artifact) => calls.artifacts.push(artifact),
+    setAgentMood() {}, persistAgentThread() {}, speakAgentReply: text => calls.replies.push(text)
+  });
+  vm.runInContext(source, context);
+  context.saveAgentTaskCheckpoint = (_run, state) => { calls.checkpoints.push(state); return {}; };
+  context.clearAgentTaskCheckpoint = () => calls.checkpoints.push('cleared');
+  context.reviewObservation = async () => true;
+  const run = () => vm.runInContext("runAgentTask('Test task', [], testAnswer, 'act')", Object.assign(context, { testAnswer: element() }));
+  return { context, calls, run };
+}
+const plan = (steps, more = {}) => ({ route: 'tools', reply: 'Working', steps, continue: false, ...more });
+const chat = { route: 'chat', reply: 'Finished', steps: [], continue: false };
+
+test('a completed artifact needs one planning call', async () => {
+  for (const artifact of [
+    { kind: 'document', title: 'Notes', body: 'A note' },
+    { kind: 'presentation', title: 'Slides', slides: [{ title: 'Intro', bullets: ['One'] }] },
+    { kind: 'spreadsheet', title: 'Table', rows: [['Name'], ['A']] }
+  ]) {
+    const h = harness([plan([{ tool: 'create_artifact', args: artifact }])]);
+    await h.run();
+    assert.equal(h.calls.plans.length, 1);
+    assert.equal(h.calls.artifacts.length, 1);
+    assert.ok(h.calls.checkpoints.includes('cleared'));
+  }
+});
+
+test('verified playback ends immediately, unverified playback replans', async () => {
+  const step = { tool: 'browser_youtube_play', args: { query: 'Example track' } };
+  const success = harness([plan([step])], { found: true, title: 'Example', playback: { verified: true } });
+  await success.run();
+  assert.equal(success.calls.plans.length, 1);
+  assert.match(success.calls.replies[0], /verified/);
+  const failed = harness([plan([step]), chat], { found: true, title: 'Example', playback: { verified: false } });
+  await failed.run();
+  assert.equal(failed.calls.plans.length, 2);
+  assert.equal(failed.calls.plans[1].recovery, true);
+});
+
+test('a requested page heading is returned from the observed page without replanning', async () => {
+  const steps = [
+    { tool: 'browser_navigate', args: { url: 'http://127.0.0.1/' } },
+    { tool: 'browser_read_page', args: {} }
+  ];
+  const h = harness([plan(steps)], {
+    url: 'http://127.0.0.1/', title: 'Fixture', headings: ['Window Browser Check'], text: 'Window Browser Check'
+  });
+  await vm.runInContext("runAgentTask('Navigate to the page and read the page heading.', [], testAnswer, 'act')", Object.assign(h.context, { testAnswer: element() }));
+  assert.equal(h.calls.plans.length, 1);
+  assert.match(h.calls.replies[0], /Window Browser Check/);
+  assert.ok(h.calls.checkpoints.includes('cleared'));
+  const { completedPageHeading } = require('../agent-tools');
+  assert.equal(completedPageHeading('Read the second heading', steps, 1, { url: 'http://example.org', headings: ['One'] }), '');
+  assert.equal(completedPageHeading('Read the page heading', steps, 1, { url: 'http://example.org', headings: [] }), '');
+  assert.equal(completedPageHeading('Read the page heading and compare it', steps, 1, { url: 'http://example.org', headings: ['One'] }), '');
+});
+
+test('continued and multi-step tasks retain the verification round', async () => {
+  const continued = harness([plan([{ tool: 'create_artifact', args: { kind: 'document', title: 'A', body: 'B' } }], { continue: true }), chat]);
+  await continued.run();
+  assert.equal(continued.calls.plans.length, 2);
+  const multi = harness([plan([
+    { tool: 'open_app', args: { name: 'Notepad' } },
+    { tool: 'create_artifact', args: { kind: 'document', title: 'A', body: 'B' } }
+  ]), chat]);
+  await multi.run();
+  assert.equal(multi.calls.apps.length, 1);
+  assert.equal(multi.calls.artifacts.length, 1);
+  assert.equal(multi.calls.plans.length, 2);
+});
+
+test('stopping during planning prevents tool execution', async () => {
+  const h = harness([]);
+  let reject;
+  h.context.window.fluffy.planTask = () => new Promise((_resolve, fail) => { reject = fail; });
+  h.context.window.fluffy.cancelAgentTask = id => { h.calls.cancelled.push(id); reject(Error('Request cancelled.')); };
+  const running = h.run();
+  vm.runInContext('stopAgentRun()', h.context);
+  await running;
+  assert.deepEqual(h.calls.cancelled, ['test-task']);
+  assert.equal(h.calls.artifacts.length, 0);
+  assert.ok(h.calls.checkpoints.includes('paused'));
+});
+
+test('stopping during browser inspection never performs the click', async () => {
+  const h = harness([plan([{ tool: 'browser_click', args: { text: 'Next' } }])]);
+  let release;
+  const sent = [];
+  h.context.window.fluffy.browserAction = action => {
+    sent.push(action.type);
+    return new Promise(resolve => { release = resolve; });
+  };
+  const running = h.run();
+  await new Promise(resolve => setImmediate(resolve));
+  vm.runInContext('stopAgentRun()', h.context);
+  release({ label: 'Next', requiresApproval: false });
+  await running;
+  assert.deepEqual(sent, ['inspect_click']);
+  assert.ok(h.calls.checkpoints.includes('paused'));
+});

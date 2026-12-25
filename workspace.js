@@ -3,6 +3,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { ipcMain, clipboard } = require('electron');
 const { normalizeArtifact, renderArtifact, artifactFormats } = require('./artifacts');
+const { renameWithRetry } = require('./rename-retry');
 
 function registerWorkspace({ getChosenFolder }) {
   const prepared = new Map();
@@ -74,7 +75,13 @@ function registerWorkspace({ getChosenFolder }) {
       if (!stat?.isFile() || await fs.readFile(item.file, 'utf8') !== item.before) {
         throw new Error('The file changed after the preview. Read it again before replacing it.');
       }
-      await fs.writeFile(item.file, item.content, 'utf8');
+      const temporary = item.file + '.' + randomUUID() + '.tmp';
+      try {
+        await fs.writeFile(temporary, item.content, { encoding: 'utf8', flag: 'wx' });
+        await renameWithRetry(temporary, item.file);
+      } finally {
+        try { await fs.rm(temporary, { force: true }); } catch {}
+      }
     } else {
       const bytes = item.artifact ? await renderArtifact(item.artifact, item.extension) : Buffer.from(item.content, 'utf8');
       await fs.writeFile(item.file, bytes, { flag: 'wx' });

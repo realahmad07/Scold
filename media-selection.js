@@ -3,6 +3,7 @@
 // Ask the configured model to interpret titles and artist names in context.
 // The model can select only a result actually returned by YouTube.
 function clearMediaMatch(request, query, candidates) {
+  if (!Array.isArray(candidates) || candidates.some(item => !item || typeof item !== 'object')) return -1;
   const normalize = value => String(value || '').toLowerCase().normalize('NFKC')
     .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
   const term = normalize(query);
@@ -17,16 +18,30 @@ function clearMediaMatch(request, query, candidates) {
     return (contains(title, term) || contains(combined, term)) &&
       !variants.some(word => contains(title, word) && !contains(term, word));
   });
-  return matches.length === 1 ? matches[0].index : -1;
+  if (matches.length !== 1) return -1;
+  // An artist or version outside the query must also match the result.
+  const remainder = intent.replace(term, ' ').replace(/\b(?:play|please|the|song|track|on|youtube|by|for|me)\b/g, ' ').trim();
+  const channel = normalize(matches[0].item.channel);
+  if (remainder && (!channel || !contains(intent, channel))) return -1;
+  return matches[0].index;
 }
 
 async function selectMediaResult(request, query, candidates, askModel) {
+  let entries = (Array.isArray(candidates) ? candidates : []).map((item, index) => ({ item, index }))
+    .filter(({ item }) => item && typeof item === 'object' && !Array.isArray(item));
+  const artist = String(request || '').match(/\bby\s+(.+?)(?:\s+on\s+youtube)?[.!?]*$/i)?.[1];
+  const normalize = value => String(value || '').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  if (artist && normalize(artist)) {
+    const matches = entries.filter(({ item }) => (' ' + normalize(item.channel + ' ' + item.title) + ' ').includes(' ' + normalize(artist) + ' '));
+    if (matches.length) entries = matches;
+  }
+  candidates = entries.map(entry => entry.item);
   const direct = clearMediaMatch(request, query, candidates);
-  if (direct >= 0) return { index: direct, searchQuery: '' };
+  if (direct >= 0) return { index: entries[direct].index, searchQuery: '' };
   const instructions = [
     'Choose the YouTube result that best fulfills the user request.',
     'Interpret spelling variants, transliteration, shorthand, artist names and alternate titles by meaning.',
-    'Prefer the requested recording and artist. Avoid unrelated songs, covers, reactions and tutorials unless requested.',
+    'The requested artist is essential. Match transliterated or misspelled titles by sound and context. Avoid unrelated songs, covers, reactions and tutorials unless requested.',
     'Return JSON only: {"index":0,"confidence":"high|medium|low","searchQuery":""}.',
     'Use index -1 when no result is a confident match. In that case you may suggest a better searchQuery.',
     'If results are empty or unrelated, suggest a corrected search only when the request supports it. Do not invent a title or artist.',
@@ -39,7 +54,7 @@ async function selectMediaResult(request, query, candidates, askModel) {
   const decision = JSON.parse(String(raw).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
   const index = Number.isInteger(decision.index) && decision.index >= 0 && decision.index < candidates.length && decision.confidence === 'high'
     ? decision.index : -1;
-  return { index, searchQuery: typeof decision.searchQuery === 'string' ? decision.searchQuery.trim().slice(0, 300) : '' };
+  return { index: index >= 0 ? entries[index].index : -1, searchQuery: typeof decision.searchQuery === 'string' ? decision.searchQuery.trim().slice(0, 300) : '' };
 }
 
 module.exports = { selectMediaResult, clearMediaMatch };

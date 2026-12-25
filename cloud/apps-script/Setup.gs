@@ -14,6 +14,9 @@ function setupScoldCloud() {
   scoldEnsureSheet(book, 'Runs', ['Task ID', 'Run', 'Outcome', 'Result', 'Finished UTC']);
   var state = scoldEnsureSheet(book, '_State', ['Task ID', 'State JSON']);
   state.hideSheet();
+  var computer = scoldEnsureSheet(book, '_Computer', ['Job ID', 'Status', 'Steps JSON', 'Result JSON', 'Updated UTC']);
+  computer.hideSheet();
+  scoldEnsureSheet(book, 'Watches', ['Type (gmail or drive)', 'Query or file name', 'Task goal', 'Enabled (yes)', 'Last seen JSON']);
   var triggers = ScriptApp.getProjectTriggers();
   var hasTick = triggers.some(function(t) { return t.getHandlerFunction() === 'scoldTick'; });
   if (!hasTick || props.getProperty('SCOLD_TICK_INTERVAL') !== '1') {

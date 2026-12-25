@@ -72,8 +72,8 @@ test('Gemini high-demand errors explain temporary capacity and safe recovery', (
     error: { message: 'This model is currently experiencing high demand. Please try again later.' }
   });
   assert.match(message, /temporarily at capacity/i);
-  assert.match(message, /not an invalid-API-key error/i);
-  assert.match(message, /No desktop actions were run/i);
+  assert.match(message, /HTTP 503/i);
+  assert.match(message, /current task progress/i);
 });
 
 test('Gemini 429 errors are distinguished from temporary 503 capacity failures', () => {

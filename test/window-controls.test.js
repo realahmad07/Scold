@@ -69,7 +69,8 @@ test('Windows and Linux use native title-bar controls and retain close-to-tray b
   assert.match(windowFactory, /agentWindow\.on\('close', event => \{[\s\S]*?event\.preventDefault\(\); agentWindow\.hide\(\);/);
   assert.match(html, /id="sidebar-toggle"/);
   assert.doesNotMatch(html, /id="(?:window-minimize|expand|window-hide)"/);
-  assert.doesNotMatch(preload, /toggleMaximize|getWindowState|onWindowState|minimizeAgent|hideAgent/);
+  assert.doesNotMatch(preload, /toggleMaximize|getWindowState|onWindowState|minimizeAgent|hideAgent\s*:/);
+  assert.match(preload, /hideAgentForTakeover:\s*\(\)\s*=>\s*send\('agent:hide-for-takeover'\)/);
 });
 
 test('custom title bar leaves room for native controls and keeps the hamburger clickable', () => {

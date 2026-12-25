@@ -1,0 +1,63 @@
+'use strict';
+
+const tools = new Set(['create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file',
+  'connector_read', 'connector_write',
+  'research_sources',
+  'parallel_analyze',
+  'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document',
+  'edit_office_document', 'save_office_document', 'open_app', 'open_url', 'browser_search', 'browser_navigate',
+  'browser_read_page', 'browser_click', 'browser_type', 'browser_press_key', 'browser_media',
+  'browser_youtube_play', 'browser_tabs', 'browser_start']);
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const text = value => typeof value === 'string' && value.trim().length > 0;
+const oneOf = (value, choices) => choices.includes(value);
+function webUrl(value) {
+  try { return ['http:', 'https:'].includes(new URL(value).protocol); } catch { return false; }
+}
+function validStep(step) {
+  if (!object(step) || !tools.has(step.tool) || !object(step.args)) return false;
+  const a = step.args;
+  switch (step.tool) {
+    case 'connector_read': case 'connector_write':
+      if (!['outlook', 'onedrive', 'teams', 'slack', 'notion', 'dropbox'].includes(a.name)) return false;
+      if (step.tool === 'connector_read') return a.query == null || typeof a.query === 'string';
+      return a.name === 'outlook' ? text(a.to) && text(a.subject) && text(a.text)
+        : ['slack', 'teams'].includes(a.name) ? text(a.channelId) && text(a.text) &&
+          (a.name !== 'teams' || text(a.teamId))
+          : a.name === 'notion' ? text(a.databaseId) && text(a.title) : text(a.filename) && text(a.text);
+    case 'research_sources': return Array.isArray(a.queries) && a.queries.length >= 1 && a.queries.length <= 3 && a.queries.every(text);
+    case 'parallel_analyze':
+      try { require('./parallel-analysis').validateWork(a.tasks); return true; } catch { return false; }
+    case 'open_app': case 'read_folder_file': return text(a.name);
+    case 'open_url': case 'browser_navigate': return webUrl(a.url);
+    case 'browser_search': case 'browser_youtube_play': return text(a.query);
+    case 'browser_click': return text(a.text) || (Number.isInteger(a.index) && a.index >= 0);
+    case 'browser_type': case 'write_clipboard': return text(a.text);
+    case 'browser_press_key': return text(a.key);
+    case 'browser_media': return oneOf(a.action, ['play', 'pause', 'next', 'previous', 'mute', 'unmute', 'status']);
+    case 'browser_tabs': return oneOf(a.action, ['list', 'new', 'close']);
+    case 'browser_start': return a.browser == null || oneOf(a.browser, ['chrome', 'edge']);
+    case 'create_artifact': return oneOf(a.kind, ['document', 'presentation', 'spreadsheet']) && text(a.title) &&
+      (a.kind === 'document' ? text(a.body) : a.kind === 'presentation' ? Array.isArray(a.slides) && a.slides.length > 0 : Array.isArray(a.rows) && a.rows.length > 0);
+    case 'write_folder_file': return text(a.name) && typeof a.content === 'string';
+    case 'create_folder_artifact': return text(a.name) && object(a.artifact);
+    case 'edit_office_document':
+      if (a.type === 'append_text') return text(a.text);
+      if (a.type === 'replace_text') return text(a.find) && typeof a.replacement === 'string';
+      if (a.type === 'set_cells') return text(a.sheet) && Array.isArray(a.cells) && a.cells.length > 0 &&
+        a.cells.every(cell => object(cell) && text(cell.address) && (Object.hasOwn(cell, 'value') || text(cell.formula)));
+      if (a.type === 'append_slide') return text(a.title) && Array.isArray(a.bullets) && a.bullets.every(text);
+      return false;
+    case 'save_office_document': return a.saveAs == null || typeof a.saveAs === 'boolean';
+    default: return true;
+  }
+}
+function validatePlan(raw) {
+  const plan = JSON.parse(String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
+  if (!object(plan) || !oneOf(plan.route, ['chat', 'tools', 'desktop']) || !text(plan.reply) ||
+      !Array.isArray(plan.steps) || plan.steps.length > 5 ||
+      (plan.route === 'tools' ? !plan.steps.length : plan.steps.length !== 0) || !plan.steps.every(validStep) ||
+      (plan.continue != null && typeof plan.continue !== 'boolean')) throw new Error('Invalid task plan.');
+  return plan;
+}
+module.exports = { validatePlan, validStep };

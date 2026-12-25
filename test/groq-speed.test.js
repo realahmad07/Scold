@@ -1,0 +1,264 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const Module = require('node:module');
+const { requestModel } = require('../model-client');
+const { validatePlan, validStep } = require('../plan-validation');
+const { selectMediaResult } = require('../media-selection');
+
+function planner() {
+  const handlers = new Map(), file = path.resolve(__dirname, '..', 'planner.js');
+  const mod = new Module(file, module); mod.filename = file; mod.paths = Module._nodeModulePaths(path.dirname(file));
+  const original = mod.require.bind(mod);
+  mod.require = name => name === 'electron' ? { ipcMain: { on: (k, v) => handlers.set(k, v), handle: (k, v) => handlers.set(k, v) } } : original(name);
+  mod._compile(fs.readFileSync(file, 'utf8'), file);
+  mod.exports.registerPlanner({ readSettings: () => ({ provider: 'groq' }), modelKey: async () => 'test-key' });
+  return handlers;
+}
+const reply = content => ({ ok: true, json: async () => ({ choices: [{ message: { content } }] }) });
+test('a failed Groq stream retries once without streaming before returning a plan', async () => {
+  const original = global.fetch, bodies = [];
+  global.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body); bodies.push(body);
+    if (body.stream) return { ok: true, body: new ReadableStream({ start(controller) {
+      controller.enqueue(new TextEncoder().encode('data: {"error":{"message":"temporary stream failure"}}\n'));
+      controller.close();
+    } }) };
+    return reply('{"route":"chat","reply":"Done","steps":[],"continue":false}');
+  };
+  try {
+    const result = await requestModel({ provider: 'groq' }, 'test-key', 'Return JSON.',
+      [{ role: 'user', content: 'Test' }], null, null, { responseFormat: 'json', onDelta() {} });
+    assert.equal(JSON.parse(result).reply, 'Done');
+    assert.equal(bodies.length, 2);
+    assert.equal(bodies[0].stream, true);
+    assert.equal(bodies[1].stream, undefined);
+  } finally { global.fetch = original; }
+});
+test('Groq stream authentication and rate limits do not trigger a duplicate request', async () => {
+  const original = global.fetch;
+  try {
+    for (const status of [401, 429]) {
+      let calls = 0;
+      global.fetch = async () => { calls++; return { ok: true, body: new ReadableStream({ start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify({ error: { status } }) + '\n'));
+        controller.close();
+      } }) }; };
+      await assert.rejects(requestModel({ provider: 'groq' }, 'test-key', 'Return JSON.',
+        [{ role: 'user', content: 'Test' }], null, null, { responseFormat: 'json', onDelta() {} }), /stream failed/);
+      assert.equal(calls, 1);
+    }
+  } finally { global.fetch = original; }
+});
+test('explicit desktop commands route without a model call and do not bypass verification', async () => {
+  const handlers = planner(), original = global.fetch;
+  let calls = 0;
+  global.fetch = async () => {
+    calls++;
+    return reply('{"route":"chat","reply":"Verified","steps":[],"continue":false}');
+  };
+  const plan = handlers.get('fluffy:agent:plan');
+  const event = { sender: { id: 1 } };
+  try {
+    for (const prompt of ['In the selected Windows app, click the second tab.',
+      'Use the Windows desktop to click Save in the selected app window.']) {
+      const result = await plan(event, { prompt, selectedDesktopTarget: 'Editor' });
+      assert.equal(JSON.parse(result.output).route, 'desktop');
+    }
+    assert.equal(calls, 0);
+    await plan(event, { prompt: 'In the selected Windows app, click Save.', selectedDesktopTarget: 'Editor', verifyCompletion: true });
+    await plan(event, { prompt: 'In the selected Windows app, click Save.' });
+    assert.equal(calls, 2);
+  } finally { global.fetch = original; }
+});
+test('clear Windows app launches route without a model request', async () => {
+  const handlers = planner(), original = global.fetch;
+  let calls = 0;
+  global.fetch = async () => { calls++; return reply('{"route":"chat","reply":"unexpected","steps":[],"continue":false}'); };
+  try {
+    for (const [prompt, expected] of [
+      ['Open Notepad on Windows.', 'notepad'],
+      ['Please launch Calculator in this PC!', 'calculator'],
+      ['Start Google Chrome.', 'google chrome']
+    ]) {
+      const result = await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, { prompt });
+      const plan = JSON.parse(result.output);
+      assert.equal(plan.route, 'tools');
+      assert.equal(plan.steps[0].tool, 'open_app');
+      assert.equal(plan.steps[0].args.name.toLowerCase(), expected);
+    }
+    assert.equal(calls, 0);
+  } finally { global.fetch = original; }
+});
+test('Qwen requests use JSON mode and requested reasoning without affecting other models', async () => {
+  const original = global.fetch, bodies = [];
+  global.fetch = async (_url, options) => { bodies.push(JSON.parse(options.body)); return reply('{"ok":true}'); };
+  try {
+    await requestModel({ provider: 'groq' }, 'test-key', 'Return JSON.', [{ role: 'user', content: 'Test' }],
+      'data:image/png;base64,AAAA', null, { responseFormat: 'json', reasoningEffort: 'none' });
+    assert.deepEqual(bodies[0].response_format, { type: 'json_object' });
+    assert.equal(bodies[0].reasoning_effort, 'none');
+    assert.equal(bodies[0].reasoning_format, 'hidden');
+    assert.equal(bodies[0].max_tokens, 512);
+    assert.equal(bodies[0].messages.at(-1).content[1].type, 'image_url');
+    await requestModel({ provider: 'groq', model: 'other-model' }, 'test-key', 'Answer.', [{ role: 'user', content: 'Hi' }], null, null, { reasoningEffort: 'low' });
+    assert.equal(bodies[1].reasoning_effort, undefined);
+    assert.equal(bodies[1].response_format, undefined);
+  } finally { global.fetch = original; }
+});
+test('invalid tool arguments and inconsistent routes are rejected', () => {
+  assert.equal(validStep({ tool: 'browser_search', args: {} }), false);
+  assert.equal(validStep({ tool: 'open_url', args: { url: 'file:///tmp/test' } }), false);
+  assert.equal(validStep({ tool: 'browser_click', args: { index: 0 } }), true);
+  assert.equal(validStep({ tool: 'edit_office_document', args: { type: 'replace_text', find: 'old' } }), false);
+  assert.equal(validStep({ tool: 'edit_office_document', args: { type: 'append_text', text: 'New text' } }), true);
+  assert.throws(() => validatePlan('{"route":"desktop","reply":"Work","steps":[{"tool":"open_app","args":{"name":"Word"}}]}'));
+});
+test('Groq repairs a malformed plan once using low reasoning before returning', async () => {
+  const handlers = planner(), original = global.fetch, bodies = [];
+  global.fetch = async (_url, options) => {
+    bodies.push(JSON.parse(options.body));
+    return reply(bodies.length === 1 ? '{"route":"tools","reply":"Search","steps":[{"tool":"browser_search","args":{}}]}'
+      : '{"route":"tools","reply":"Search","steps":[{"tool":"browser_search","args":{"query":"printing press"}}],"continue":false}');
+  };
+  try {
+    const result = await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, { taskId: 'test', prompt: 'Search for printing press' });
+    assert.equal(JSON.parse(result.output).steps[0].args.query, 'printing press');
+    assert.deepEqual(bodies.map(b => b.reasoning_effort), ['none', 'low']);
+    assert.deepEqual(bodies.map(b => b.max_tokens), [384, 512]);
+    assert.equal(bodies[1].response_format, undefined);
+  } finally { global.fetch = original; }
+});
+test('ordinary Groq plans use a small output budget and long writing requests keep room', async () => {
+  const handlers = planner(), original = global.fetch, bodies = [];
+  global.fetch = async (_url, options) => {
+    bodies.push(JSON.parse(options.body));
+    return reply('{"route":"chat","reply":"Done","steps":[],"continue":false}');
+  };
+  try {
+    await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, { prompt: 'Explain a simple idea.' });
+    await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, { prompt: 'Write an 800 word assignment about ecosystems.' });
+    await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, { prompt: 'Create a presentation titled Garden Calendar with three slides about seasonal planting.' });
+    assert.deepEqual(bodies.map(body => body.max_tokens), [384, 768, 768]);
+  } finally { global.fetch = original; }
+});
+test('invalid plans never escape after the repair fails', async () => {
+  const handlers = planner(), original = global.fetch;
+  global.fetch = async () => reply('{"route":"tools","reply":"Search","steps":[]}');
+  try {
+    await assert.rejects(handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, { prompt: 'Search' }), /invalid task plan/);
+  } finally { global.fetch = original; }
+});
+
+test('explicit managed page-heading reads use the local route without a model call', async () => {
+  const handlers = planner(), original = global.fetch;
+  global.fetch = async () => { throw Error('Unexpected model request'); };
+  try {
+    const result = await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, {
+      prompt: 'Use the managed Chrome browser to navigate to https://example.org/ and read the page heading.'
+    });
+    const plan = validatePlan(result.output);
+    assert.deepEqual(plan.steps, [{ tool: 'browser_navigate', args: { url: 'https://example.org/', browser: 'chrome' } }]);
+  } finally { global.fetch = original; }
+});
+
+test('Groq JSON generation failures get one bounded repair', async () => {
+  const handlers = planner(), original = global.fetch, bodies = [];
+  global.fetch = async (_url, options) => {
+    bodies.push(JSON.parse(options.body));
+    if (bodies.length === 1) return { ok: false, status: 400, json: async () => ({
+      error: { code: 'json_validate_failed', message: 'Failed to validate JSON.' }
+    }) };
+    return reply('{"route":"chat","reply":"Done","steps":[],"continue":false}');
+  };
+  try {
+    const result = await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, { prompt: 'Hello' });
+    assert.equal(JSON.parse(result.output).route, 'chat');
+    assert.deepEqual(bodies.map(body => body.reasoning_effort), ['none', 'low']);
+    assert.deepEqual(bodies[0].response_format, { type: 'json_object' });
+    assert.equal(bodies[1].response_format, undefined);
+  } finally { global.fetch = original; }
+});
+
+test('long Groq context is bounded while preserving the end of recent observations', async () => {
+  const handlers = planner(), original = global.fetch; let body;
+  global.fetch = async (_url, options) => {
+    body = JSON.parse(options.body);
+    return reply('{"route":"chat","reply":"Done","steps":[],"continue":false}');
+  };
+  try {
+    await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, {
+      prompt: 'Summarize the latest result',
+      history: Array.from({ length: 12 }, () => ({ role: 'user', content: 'h'.repeat(8000) })),
+      observations: Array.from({ length: 12 }, () => 'start ' + 'x'.repeat(7000) + ' final result')
+    });
+    const content = body.messages.map(message => message.content).join(' ');
+    assert.match(content, /Context shortened/);
+    assert.match(content, /final result/);
+    assert.ok(content.length < 40000);
+    assert.equal(body.reasoning_effort, 'none');
+  } finally { global.fetch = original; }
+});
+test('recovery uses low reasoning and cancellation stops an in-flight plan', async () => {
+  const handlers = planner(), original = global.fetch; let body;
+  global.fetch = (_url, options) => {
+    body = JSON.parse(options.body);
+    return new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
+  };
+  try {
+  const pending = handlers.get('fluffy:agent:plan')({ sender: { id: 2 } }, { taskId: 'cancel', prompt: 'Continue', observations: ['Previous step failed'], recovery: true });
+    await new Promise(resolve => setImmediate(resolve));
+    handlers.get('fluffy:agent:cancel')({ sender: { id: 2 } }, 'cancel');
+    await assert.rejects(pending, /cancel/i);
+    assert.equal(body.reasoning_effort, 'low');
+  } finally { global.fetch = original; }
+});
+test('rate limits retry within the deadline and authentication failures do not retry', async () => {
+  const original = global.fetch; let calls = 0;
+  global.fetch = async () => ++calls === 1 ? { ok: false, status: 429, headers: { get: () => '0.001' }, body: { cancel: async () => {} } } : reply('{"ok":true}');
+  try {
+    assert.equal(await requestModel({ provider: 'groq' }, 'test-key', 'Return JSON.', [{ role: 'user', content: 'Test' }], null, null, { deadlineMs: 2000 }), '{"ok":true}');
+    assert.equal(calls, 2); calls = 0;
+    global.fetch = async () => { calls++; return { ok: false, status: 401, json: async () => ({ error: { message: 'Invalid key' } }) }; };
+    await assert.rejects(requestModel({ provider: 'groq' }, 'bad-key', 'Return JSON.', [{ role: 'user', content: 'Test' }]), /401/);
+    assert.equal(calls, 1);
+  } finally { global.fetch = original; }
+});
+test('long Groq rate limits are surfaced without a retry loop', async () => {
+  const original = global.fetch; let calls = 0;
+  global.fetch = async () => { calls++; return { ok: false, status: 429,
+    headers: { get: () => '30' }, json: async () => ({ error: { message: 'Rate limit reached' } }) }; };
+  try {
+    await assert.rejects(requestModel({ provider: 'groq' }, 'test-key', 'Return JSON.',
+      [{ role: 'user', content: 'Test' }], null, null, { deadlineMs: 2000 }), /429/);
+    assert.equal(calls, 1);
+  } finally { global.fetch = original; }
+});
+
+test('Groq retries a short reported wait and rejects a request larger than the limit', async () => {
+  const original = global.fetch;
+  let calls = 0;
+  const limited = message => ({ ok: false, status: 429, headers: { get: () => null },
+    clone: () => ({ json: async () => ({ error: { message } }) }),
+    json: async () => ({ error: { message } }), body: { cancel: async () => {} } });
+  global.fetch = async () => ++calls === 1
+    ? limited('Tokens per minute: Limit 1000, Used 500, Requested 768. Please try again in 1ms.')
+    : reply('{"ok":true}');
+  try {
+    await requestModel({ provider: 'groq' }, 'test-key', 'Return JSON.', [{ role: 'user', content: 'Test' }], null, null, { deadlineMs: 2000 });
+    assert.equal(calls, 2);
+    calls = 0;
+    global.fetch = async () => { calls++; return limited('Tokens per minute: Limit 1000, Requested 2048. Please try again in 1ms.'); };
+    await assert.rejects(requestModel({ provider: 'groq' }, 'test-key', 'Return JSON.', [{ role: 'user', content: 'Test' }]), /429/);
+    assert.equal(calls, 1);
+  } finally { global.fetch = original; }
+});
+test('song selection checks the requested artist and preserves original result indices', async () => {
+  let calls = 0;
+  const result = await selectMediaResult('Play Kia Baat Hai by Karan Aujla', 'Kia Baat Hai',
+    [null, { title: 'Kya Baat Aa', channel: 'Karan Aujla' }, { title: 'Kia Baat Hai', channel: 'Another artist' }],
+    async () => { calls++; return '{"index":0,"confidence":"high","searchQuery":""}'; });
+  assert.equal(calls, 1); assert.equal(result.index, 1);
+});

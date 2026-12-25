@@ -37,6 +37,8 @@ function harness(seed = {}) {
   els.get('clear-history-confirmation').hidden = true;
   const ctx = {
     localStorage:storage, document:{createElement:element},
+    chatStorage(action) { if (action === 'clearChats') return true; throw new Error('Unexpected action'); },
+    legacyChatKeys() { return [...map.keys()].filter(k => k === 'fluffy-conversation' || k === 'fluffy-archives' || k.startsWith('fluffy-conversation:')); },
     $:sel=>els.get(sel.replace(/^#/,'') )||null,
     snapshotThread:()=>[{role:'user',content:'Saved message',artifacts:[]}],
     conversationStorageKey:()=> 'fluffy-conversation:personal',
@@ -77,7 +79,7 @@ test('clear confirmation is in-app and explicit',()=>{
   assert.doesNotMatch(sessions,/window\.confirm/);
 });
 
-test('clearing chats removes legacy/per-space chats, drafts, archives, activity and task checkpoints only',()=>{
+test('clearing chats preserves drafts, activity, checkpoints and settings',()=>{
   const h=harness({
     'fluffy-conversation':'[]','fluffy-conversation:personal':'[1]','fluffy-conversation:project':'[2]',
     'fluffy-draft:personal':'draft','fluffy-draft:project':'draft2','fluffy-archives':'[{}]',
@@ -92,10 +94,9 @@ test('clearing chats removes legacy/per-space chats, drafts, archives, activity 
   assert.equal(h.els.get('clear-history-confirmation').hidden,true);
   h.els.get('clear-all-chats').onclick();
   h.els.get('clear-chats-confirm').onclick();
-  for(const key of ['fluffy-conversation','fluffy-conversation:personal','fluffy-conversation:project',
-    'fluffy-draft:personal','fluffy-draft:project','fluffy-archives','fluffy-activity',
-    'fluffy-task-checkpoint:personal','fluffy-screen-task:project']) assert.equal(h.map.has(key),false,key);
-  for(const key of ['fluffy-spaces','fluffy-active-space','fluffy-settings']) assert.equal(h.map.has(key),true,key);
+  for(const key of ['fluffy-conversation','fluffy-conversation:personal','fluffy-conversation:project','fluffy-archives']) assert.equal(h.map.has(key),false,key);
+  for(const key of ['fluffy-draft:personal','fluffy-draft:project','fluffy-activity','fluffy-task-checkpoint:personal',
+    'fluffy-screen-task:project','fluffy-spaces','fluffy-active-space','fluffy-settings']) assert.equal(h.map.has(key),true,key);
   assert.equal(h.els.get('agent-thread').children.length,0);
   assert.equal(h.els.get('welcome-panel').classList.contains('hidden'),false);
   assert.equal(h.els.get('agent-input').value,'');

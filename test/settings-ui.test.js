@@ -17,8 +17,9 @@ test('Settings exposes a first-class Groq provider and API key field', () => {
   assert.ok(app.includes("groq: 'Groq'"));
   assert.ok(app.includes('Paste your Groq key beginning with gsk_'));
   assert.ok(model.includes("groq: { base: 'https://api.groq.com/openai/v1', mode: 'chat-completions'"));
-  assert.ok(main.includes('secretPath(provider)'));
-  assert.ok(main.includes('safeStorage.encryptStringAsync'));
+  assert.ok(main.includes('secretPath(id)'));
+  assert.ok(main.includes('new ProviderKeys('));
+  assert.ok(read('provider-keys.js').includes('secureStorage.encryptStringAsync'));
   assert.ok(main.includes('configuredProviders: Object.keys(presets)'));
 });
 
@@ -38,14 +39,14 @@ test('Settings has a direct path to local history management', () => {
   assert.ok(app.includes("$('#history-open').click()"));
 });
 
-test('history cleanup includes activity namespaces without deleting settings or keys', () => {
+test('history cleanup targets chats without deleting settings or keys', () => {
   const sessions = read('sessions.js');
   const clear = sessions.match(/function clearAllChatHistory\(\) \{[\s\S]*?\n\}/)?.[0] || '';
-  assert.ok(clear.includes("'fluffy-activity'"));
-  assert.ok(clear.includes("'fluffy-activity:'"));
-  assert.ok(clear.includes("'fluffy-archives'"));
-  assert.ok(clear.includes("'fluffy-task-checkpoint:'"));
-  assert.ok(clear.includes("'fluffy-screen-task:'"));
+  assert.ok(clear.includes("chatStorage('clearChats')"));
+  assert.ok(clear.includes('legacyChatKeys()'));
+  assert.ok(!clear.includes('fluffy-activity'));
+  assert.ok(!clear.includes('fluffy-task-checkpoint:'));
+  assert.ok(!clear.includes('fluffy-screen-task:'));
   assert.ok(!clear.includes('fluffy-settings'));
   assert.ok(!clear.includes('provider-groq'));
   assert.ok(!clear.includes('fluffy-spaces'));
@@ -72,4 +73,19 @@ test('Settings merges its fallback provider registry before populating the selec
   const app = read('app.js');
   const load = app.slice(app.indexOf("$('#settings-open').onclick"), app.indexOf("$('#companion-image-pick')"));
   assert.ok(load.indexOf('ensureProviderRegistry(settings)') < load.indexOf("$('#provider').replaceChildren"));
+});
+
+test('Settings closes immediately and finishes key persistence in the background', () => {
+  const app = read('app.js');
+  const start = app.indexOf("$('#settings-close').onclick");
+  const end = app.indexOf("\ndialog.addEventListener('cancel'", start);
+  const handler = app.slice(start, end);
+  assert.match(handler, /dialog\.close\(\);\s*saveKeyInBackground\(\);/);
+  assert.doesNotMatch(handler, /await\s+flushProviderKey/);
+});
+
+test('Settings keeps its close control clear of the Windows title-bar buttons', () => {
+  const css = read('workspace-refresh.css');
+  assert.match(css, /\.settings-dialog \.settings-heading[^}]*padding: 22px 146px 18px 24px/);
+  assert.match(css, /\.settings-dialog \.settings-heading \{ padding: 17px 146px 14px 16px; \}/);
 });

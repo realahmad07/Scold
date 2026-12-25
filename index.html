@@ -33,6 +33,7 @@
         <div class="sidebar-footer">
           <button id="history-open" type="button"><span>◷</span> Conversation history</button>
           <button id="settings-open" type="button"><span>⚙</span> Settings</button>
+          <button id="agent-tools-open" type="button"><span>◷</span> Agent memory and tasks</button>
           <div class="sidebar-identity">
             <img src="assets/fluffy-icon.png" alt="">
             <div><strong>Scold</strong><small>Desktop assistant</small></div>
@@ -89,6 +90,8 @@
             <label for="screen-window-select">Control scope · entire display or one app</label>
             <div><select id="screen-window-select" aria-label="Choose entire display full-screen control or one app window"><option value="">Choose full screen or app window — Choose an entire display (full screen) or one app window…</option></select><button type="button" id="refresh-screen">Refresh</button></div>
             <small><strong>Entire display (full screen)</strong> controls the selected monitor across all visible apps. <strong>App window</strong> limits control to one selected app. Every preview is shown for review before any sharing or action.</small>
+            <label class="settings-check"><input type="checkbox" id="background-window-control" checked> Use background app controls when supported</label>
+            <small>Accessible buttons and fields can work without bringing the selected app forward. Other actions may still need the app in front.</small>
             <small id="screen-target-status" aria-live="polite">Refresh to find available displays and open app windows.</small>
           </div>
 
@@ -105,6 +108,7 @@
                   <label>Work method
                     <select id="task-method"><option value="tools">Connected tools and browser</option><option value="screen">Full desktop & app control</option></select>
                   </label>
+                  <label><input type="checkbox" id="background-browser" checked> Run managed browser in background</label>
                   <label>Approval mode
                     <select id="task-mode"><option value="act">Act and report</option><option value="ask">Ask before actions</option><option value="plan">Plan only</option></select>
                   </label>
@@ -144,6 +148,7 @@
         </div>
         <div class="settings-fields">
           <label class="settings-label">Provider<select id="provider" aria-describedby="provider-help"></select></label>
+          <label class="settings-label">Fallback provider<select id="fallback-provider"><option value="">No fallback</option></select></label>
           <label class="settings-label">Model name<input id="model" required spellcheck="false"></label>
           <label class="settings-label">Fast decision model (optional)<input id="fast-model" spellcheck="false" placeholder="Use main model"></label>
           <label class="settings-label">Vision verifier model (optional)<input id="vision-model" spellcheck="false" placeholder="Use main model"></label>
@@ -156,11 +161,17 @@
           </label>
         </div>
         <div class="key-status-row">
-          <p id="key-status" class="muted" aria-live="polite">No key saved for this provider.</p>
+          <p id="key-status" class="muted" aria-live="polite">API keys are saved automatically on this PC.</p>
           <span class="secure-key-note">Encrypted on this PC</span>
         </div>
         <p id="provider-help" class="provider-help">Your selected provider handles model requests. API keys are stored locally using Windows secure storage.</p>
         <a id="groq-keys-link" class="provider-key-link" href="https://console.groq.com/keys" hidden>Get a Groq API key</a>
+      </section>
+      <section class="settings-section"><strong>Application updates</strong>
+        <p id="update-status">Updates are checked only when requested.</p>
+        <button type="button" id="update-check">Check for updates</button>
+        <button type="button" id="update-download" hidden>Download update</button>
+        <button type="button" id="update-install" hidden>Restart and install</button>
       </section>
 
       <section class="settings-section" aria-labelledby="personalization-title">
@@ -192,7 +203,7 @@
       </details>
 
       <section class="settings-section settings-local-data">
-        <div><strong>Local conversation data</strong><p>Review or permanently clear chats, drafts, activity, and task checkpoints on this PC.</p></div>
+        <div><strong>Local conversation data</strong><p>Review or permanently clear chat history on this PC.</p></div>
         <button type="button" id="settings-history-open">Manage history</button>
       </section>
 
@@ -212,7 +223,7 @@
     </div>
     <div class="clear-history-confirmation" id="clear-history-confirmation" hidden>
       <strong>Clear all local chat history?</strong>
-      <p class="muted">This permanently removes conversations, drafts, recent activity, and saved task-resume checkpoints on this device. Spaces, model settings, API keys, and files are not deleted.</p>
+      <p class="muted">This permanently removes current and archived chats on this device. Drafts, recent activity, task checkpoints, Spaces, settings, API keys, and files are kept.</p>
       <div class="history-actions">
         <button type="button" class="secondary-button" id="clear-chats-cancel">Keep chats</button>
         <button type="button" class="danger-button" id="clear-chats-confirm">Yes, clear all chats</button>
@@ -231,15 +242,40 @@
     </form>
   </dialog>
 
+  <dialog id="agent-tools-dialog" class="app-dialog">
+    <div class="dialog-heading"><h2>Agent memory and tasks</h2><button id="agent-tools-close" type="button">Close</button></div>
+    <p>Saved memory and writing preferences are included in model requests. Edit or remove them here.</p>
+    <form id="memory-form"><label>Memory or correction<textarea id="memory-text" maxlength="600" required></textarea></label><button type="submit">Save memory</button></form>
+    <div id="memory-list"></div>
+    <form id="writing-form"><label>Writing preferences<textarea id="writing-text" maxlength="2000"></textarea></label><button type="submit">Save preferences</button></form>
+    <form id="skill-form"><label>Skill name<input id="skill-name" maxlength="80" required></label><label>Workflow instructions<textarea id="skill-text" maxlength="4000" required></textarea></label><button type="submit">Save skill</button></form>
+    <div class="skill-portability"><button id="skills-export" type="button">Export skills</button><button id="skills-import-button" type="button">Import skills</button><input id="skills-import-file" type="file" accept="application/json,.json" hidden></div>
+    <p>Record clicks and page addresses in a separate managed Chrome window. Typed text is excluded. Review the steps before saving.</p>
+    <button id="record-start" type="button">Record browser workflow</button><button id="record-stop" type="button" disabled>Finish recording</button>
+    <div id="skill-list"></div>
+    <h3>Recent task checkpoints</h3><div id="job-list"></div>
+    <h3>Model measurements</h3><div id="metric-list"></div>
+    <p id="agent-tools-status" role="status"></p>
+    <h3>Connected services</h3>
+    <form id="connector-form"><label>Service<select id="connector-name">
+      <option>outlook</option><option>onedrive</option><option>teams</option><option>slack</option><option>notion</option><option>dropbox</option>
+    </select></label><label>Access token<input id="connector-token" type="password" autocomplete="off" required></label>
+    <button type="submit">Save connector token</button></form><p id="connector-status"></p>
+  </dialog>
   <div class="toast" id="toast" role="status"></div>
   <script src="agent-voice.js"></script>
   <script src="voice-conversation.js"></script>
   <script src="artifact-ui.js"></script>
   <script src="office-ui.js"></script>
+  <script src="recovery-policy.js"></script>
+  <script src="outcome-evidence.js"></script>
+  <script src="local-commands.js"></script>
   <script src="agent-tools.js"></script>
   <script src="desktop-actions.js"></script>
   <script src="screen-agent.js"></script>
+  <script src="chat-storage.js"></script>
   <script src="sessions.js"></script>
+  <script src="agent-tools-panel.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

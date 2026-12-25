@@ -92,7 +92,7 @@ test('screen task carries full-screen scope through capture and desktop actions'
   const agent = read('screen-agent.js');
   assert.match(agent, /const fullDesktop = selection\.startsWith\('screen:'\)/);
   assert.match(agent, /task\.fullDesktop\s*\?\s*await window\.fluffy\.captureDesktopScreen\(task\.displayId\)/);
-  assert.match(agent, /fullDesktop: task\.fullDesktop, displayId: task\.displayId/);
+  assert.match(agent, /fullDesktop: task\.fullDesktop, backgroundControl: task\.backgroundControl, displayId: task\.displayId/);
   assert.match(agent, /task\.fullDesktop \? 'Working across the full screen/);
 });
 

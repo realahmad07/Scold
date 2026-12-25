@@ -10,7 +10,29 @@ function createArtifactCard(answer, initial) {
   const format = document.createElement('select'); format.setAttribute('aria-label', 'Export format');
   formats[artifact.kind].forEach(value => format.append(new Option(value.toUpperCase(), value)));
   const save = document.createElement('button'); save.type = 'button'; save.textContent = 'Save file'; save.className = 'primary';
-  const update = () => { persistAgentThread(); };
+  const preview = document.createElement('details'), previewTitle = document.createElement('summary'), previewBody = document.createElement('div');
+  preview.className = 'artifact-preview'; previewTitle.textContent = 'Live preview'; preview.append(previewTitle, previewBody);
+  const drawPreview = () => {
+    if (!preview.open) return;
+    previewBody.replaceChildren();
+    const heading = document.createElement('strong'); heading.textContent = artifact.title; previewBody.append(heading);
+    if (artifact.kind === 'spreadsheet') {
+      const table = document.createElement('table');
+      for (const row of (artifact.rows || []).slice(0, 100)) {
+        const tr = document.createElement('tr');
+        for (const value of row) { const td = document.createElement('td'); td.textContent = String(value); tr.append(td); }
+        table.append(tr);
+      }
+      previewBody.append(table);
+    } else {
+      const text = document.createElement('pre');
+      text.textContent = artifact.kind === 'document' ? artifact.body : (artifact.slides || []).map(s =>
+        s.title + '\n' + (s.bullets || []).join('\n')).join('\n\n');
+      previewBody.append(text);
+    }
+  };
+  preview.ontoggle = drawPreview;
+  const update = () => { persistAgentThread(); drawPreview(); };
   title.oninput = () => { artifact.title = title.value; update(); };
   const field = (value, label, change, rows = 6) => {
     const input = document.createElement('textarea'); input.rows = rows; input.value = value || ''; input.setAttribute('aria-label', label);
@@ -42,7 +64,7 @@ function createArtifactCard(answer, initial) {
   } else {
     editor.append(field(artifact.body, 'Document content', value => { artifact.body = value; }, 9)); card.append(editor);
   }
-  controls.append(format, save); card.append(controls);
+  controls.append(format, save); card.append(preview, controls);
   answer.append(card); (answer.fluffyArtifacts ||= []).push(artifact);
   save.onclick = async () => {
     save.disabled = true;

@@ -26,3 +26,19 @@ test('action lists stay small and typed text is bounded', () => {
   })), 1600, 900), /empty or too large/);
   assert.throws(() => DesktopActions.validateActions([{ type: 'type', text: 'x'.repeat(8001) }], 1600, 900), /unsupported or out-of-window/);
 });
+
+test('accessibility actions accept grounded preview points and reject incomplete or out-of-window points', () => {
+  assert.deepEqual(DesktopActions.validateActions([
+    { type: 'uia_click', elementId: 2, expectedName: 'Apply', x: 48.4, y: 32.8 },
+    { type: 'uia_type', elementId: 3, expectedName: 'Search', text: 'local sample', x: 80, y: 90 }
+  ], 1600, 900), [
+    { type: 'uia_click', elementId: 2, expectedName: 'Apply', x: 48, y: 33 },
+    { type: 'uia_type', elementId: 3, expectedName: 'Search', text: 'local sample', x: 80, y: 90 }
+  ]);
+  assert.throws(() => DesktopActions.validateActions([
+    { type: 'uia_click', elementId: 2, expectedName: 'Apply', x: 1600, y: 100 }
+  ], 1600, 900), /unsupported or out-of-window/);
+  assert.throws(() => DesktopActions.validateActions([
+    { type: 'uia_type', elementId: 3, expectedName: 'Search', text: 'local sample', x: 20 }
+  ], 1600, 900), /unsupported or out-of-window/);
+});

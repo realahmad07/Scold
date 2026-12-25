@@ -15,6 +15,11 @@
   ];
   const keySet = new Set(keys);
   const point = (x, y, width, height) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < width && y < height;
+  const optionalPoint = (item, width, height) => {
+    const hasX = item?.x !== undefined, hasY = item?.y !== undefined;
+    return (!hasX && !hasY) || (hasX && hasY && Number.isFinite(item.x) && Number.isFinite(item.y) &&
+      item.x >= 0 && item.y >= 0 && item.x < width && item.y < height);
+  };
   function validateActions(input, width, height, maximum = 10) {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > 16384 || height > 16384) {
       throw new Error('The window preview has invalid dimensions.');
@@ -29,6 +34,24 @@
       }
       if (item?.type === 'type' && typeof item.text === 'string' && item.text.length && item.text.length <= 8000 && !item.text.includes('\0')) {
         return { type: 'type', text: item.text };
+      }
+      if (item?.type === 'uia_click' && Number.isInteger(item.elementId) && item.elementId >= 0 && item.elementId < 60 &&
+          typeof item.expectedName === 'string' && item.expectedName.trim().length > 0 && item.expectedName.length <= 160 &&
+          optionalPoint(item, width, height)) {
+        const action = { type: 'uia_click', elementId: item.elementId, expectedName: item.expectedName };
+        if (Number.isFinite(item.x) && Number.isFinite(item.y)) {
+          action.x = Math.round(item.x); action.y = Math.round(item.y);
+        }
+        return action;
+      }
+      if (item?.type === 'uia_type' && Number.isInteger(item.elementId) && item.elementId >= 0 && item.elementId < 60 &&
+          typeof item.expectedName === 'string' && item.expectedName.trim().length > 0 && item.expectedName.length <= 160 &&
+          typeof item.text === 'string' && item.text.length > 0 && item.text.length <= 8000 && optionalPoint(item, width, height)) {
+        const action = { type: 'uia_type', elementId: item.elementId, expectedName: item.expectedName, text: item.text };
+        if (Number.isFinite(item.x) && Number.isFinite(item.y)) {
+          action.x = Math.round(item.x); action.y = Math.round(item.y);
+        }
+        return action;
       }
       if (item?.type === 'key' && keySet.has(String(item.key).toUpperCase())) return { type: 'key', key: String(item.key).toUpperCase() };
       if (item?.type === 'scroll' && ['up', 'down', 'left', 'right'].includes(item.direction) &&
@@ -65,6 +88,8 @@
     if (action.type === 'right_click') return 'Right-click at ' + action.x + ', ' + action.y;
     if (action.type === 'drag') return 'Drag from ' + action.x + ', ' + action.y + ' to ' + action.toX + ', ' + action.toY;
     if (action.type === 'type') return 'Type ' + String(action.text || '').length + ' characters';
+    if (action.type === 'uia_click') return 'Use accessible control ' + action.expectedName;
+    if (action.type === 'uia_type') return 'Set accessible control ' + action.expectedName;
     if (action.type === 'key') return 'Press ' + action.key;
     if (action.type === 'scroll') return 'Scroll ' + action.direction;
     return 'Unsupported action';

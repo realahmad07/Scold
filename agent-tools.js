@@ -1,8 +1,17 @@
 let activeAgentRun = null;
+globalThis.window?.fluffy?.onAgentProgress?.(event => {
+  if (activeAgentRun?.taskId === event.taskId && activeAgentRun.progressNode && !activeAgentRun.stopped) {
+    activeAgentRun.progressNode.textContent = event.text;
+  }
+});
+function runBrowserAction(payload) {
+  const background = payload.background ?? (document.querySelector?.('#background-browser')?.checked === true);
+  return window.fluffy.browserAction({ ...payload, background, sessionId: activeAgentRun?.taskId || 'default' });
+}
 const MAX_TASK_ROUNDS = 24;
 function parseAgentPlan(raw) {
   const plan = JSON.parse(String(raw || '').trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
-  const allowed = ['create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document', 'edit_office_document', 'save_office_document', 'open_app', 'open_url', 'browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_type', 'browser_press_key', 'browser_media', 'browser_youtube_play', 'browser_tabs', 'browser_start'];
+  const allowed = ['research_sources', 'parallel_analyze', 'create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document', 'edit_office_document', 'save_office_document', 'open_app', 'open_url', 'browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_type', 'browser_press_key', 'browser_media', 'browser_youtube_play', 'browser_tabs', 'browser_start'];
   if (!Array.isArray(plan.steps) || plan.steps.length > 5 || plan.steps.some(step => !allowed.includes(step.tool) || !step.args || typeof step.args !== 'object')) {
     throw new Error('The model returned an unusable plan. Try again.');
   }
@@ -85,7 +94,16 @@ function summarizeBrowserResult(tool, value) {
   return 'Browser action completed.';
 }
 
+function completedPageHeading(prompt, steps, index, page) {
+  if (!/\bread\s+(?:the\s+)?(?:page(?:'s)?\s+)?heading\b/i.test(prompt) ||
+      /\b(?:headings|second|third|fourth|first|summari[sz]e|compare|translate)\b/i.test(prompt) ||
+      index !== steps.length - 1 || !steps.every(step => ['browser_navigate', 'browser_read_page'].includes(step.tool)) ||
+      !Array.isArray(page?.headings) || !page.headings.length || typeof page.headings[0] !== 'string' || !page.headings[0].trim() || !page.url) return '';
+  return 'Page heading: ' + page.headings[0].slice(0, 300) + ' (' + String(page.url).slice(0, 500) + ').';
+}
+
 function chooseRunAction(container, label, run) {
+  if (run.stopped) return Promise.resolve(false);
   const actions = document.createElement('div'); actions.className = 'artifact-controls'; actions.dataset.private = 'true';
   const go = document.createElement('button'), stop = document.createElement('button');
   go.type = stop.type = 'button'; go.className = 'primary'; go.textContent = label; stop.textContent = 'Stop';
@@ -114,11 +132,16 @@ function saveAgentTaskCheckpoint(run, state, currentStep = '') {
   };
   try {
     localStorage.setItem(taskCheckpointKey(run.spaceId), JSON.stringify(checkpoint));
+    window.fluffy.agentState?.('save', 'jobs', { ...checkpoint, id: run.taskId }).catch(() => {});
     return checkpoint;
   } catch { return null; }
 }
 function clearAgentTaskCheckpoint(spaceId = 'personal') {
-  try { localStorage.removeItem(taskCheckpointKey(spaceId)); } catch {}
+  try {
+    const key = taskCheckpointKey(spaceId), saved = JSON.parse(localStorage.getItem(key) || 'null');
+    if (saved?.taskId) window.fluffy.agentState?.('save', 'jobs', { ...saved, id: saved.taskId, state: 'completed', currentStep: '' }).catch(() => {});
+    localStorage.removeItem(key);
+  } catch {}
 }
 function addResumeTaskControl(container, checkpoint, label = 'Continue task') {
   if (!container || !checkpoint) return;
@@ -234,12 +257,22 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
   let verifying = false;
   let lastBatch = new Set();
   let recoveryRounds = 0;
+  let recovering = resumeCheckpoint?.state === 'executing' || !!resumeCheckpoint?.currentStep;
   if (resumeCheckpoint?.state === 'executing' || resumeCheckpoint?.currentStep) {
     observations.push('RECOVERY NOTE: The app closed or the task was interrupted while the previous step may have been in progress (' + String(resumeCheckpoint.currentStep || 'unknown step') + '). Inspect the current state before repeating anything. Do not repeat an irreversible action; ask the user to verify or approve it when needed.');
   }
   activeAgentRun = run;
   const stop = document.createElement('button'); stop.type = 'button'; stop.textContent = 'Stop task'; stop.onclick = stopAgentRun; stop.dataset.private = 'true';
   answer.replaceChildren();
+  const timeline = document.createElement('details'), timelineTitle = document.createElement('summary'), events = document.createElement('ol');
+  timeline.className = 'task-timeline'; timeline.dataset.private = 'true'; timelineTitle.textContent = 'Task timeline';
+  timeline.append(timelineTitle, events); answer.append(timeline);
+  const eventAt = Date.now();
+  const record = message => {
+    const row = document.createElement('li'); row.textContent = ((Date.now() - eventAt) / 1000).toFixed(1) + 's · ' + message;
+    events.append(row);
+  };
+  record('Task started');
   try {
     if (isLocalOfficeCommand(text)) {
       const step = parseOfficeCommand(text, officeContext);
@@ -256,6 +289,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       saveAgentTaskCheckpoint(run, 'planning');
       setAgentMood('planning', 'Planning your task');
       const stage = document.createElement('div'); stage.textContent = 'Planning…'; answer.append(stage);
+      run.progressNode = stage;
+      record('Planning round ' + (round + 1));
       answer.append(stop);
       setAgentMood('waiting', 'Waiting for model');
       const prepared = round === 0 && voicePlan ? await voicePlan.catch(() => null) : null;
@@ -269,6 +304,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         workMethod: $('#task-method')?.value || 'tools',
         taskMode: mode,
         verifyCompletion: verifying,
+        recovery: recovering,
         selectedDesktopTarget: $('#screen-window-select')?.value || ''
       });
       if (run.stopped) break;
@@ -301,6 +337,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       }
       lastBatch = new Set();
       let batchFailed = false;
+      let terminalOutcome = '', directPageOutcome = false;
       const list = document.createElement('ol'); list.className = 'step-list';
       plan.steps.forEach(step => { const item = document.createElement('li'); item.textContent = describeAgentStep(step); list.append(item); });
       stage.append(list);
@@ -311,12 +348,63 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         if (run.stopped) break;
         list.children[index].classList.add('running');
         run.currentStep = describeAgentStep(step);
+        record('Started ' + run.currentStep);
         saveAgentTaskCheckpoint(run, 'executing', run.currentStep);
         setMoodForTool(step.tool);
         let result;
         try {
-        if (step.tool === 'create_artifact') {
+        if (step.tool === 'research_sources') {
+          const sources = [], seen = new Set();
+          for (const query of step.args.queries.slice(0, 3)) {
+            if (run.stopped) break;
+            const page = await runBrowserAction({ type: 'search', query, site: 'web' });
+            for (const link of (page.links || [])) {
+              if (sources.length >= 4 || run.stopped) break;
+              let url;
+              try { url = new URL(link.url); } catch { continue; }
+              if (!['http:', 'https:'].includes(url.protocol) || /(^|\.)google\.com$|(^|\.)bing\.com$/i.test(url.hostname) || seen.has(url.href)) continue;
+              seen.add(url.href);
+              try {
+                const source = await runBrowserAction({ type: 'navigate', url: url.href });
+                if (source.text) sources.push({ title: source.title || link.text, url: source.url || url.href, text: source.text.slice(0, 4500) });
+              } catch {}
+            }
+          }
+          if (!sources.length) throw new Error('No readable sources were found.');
+          const content = 'Research sources:\n' + JSON.stringify(sources);
+          if (!await reviewObservation(answer, content, response.provider, run)) { run.stopped = true; break; }
+          for (const source of sources) {
+            const link = document.createElement('button'); link.type = 'button'; link.textContent = source.title;
+            link.onclick = () => window.fluffy.openUrl(source.url); stage.append(link);
+          }
+          result = content;
+        } else if (step.tool === 'connector_read' || step.tool === 'connector_write') {
+          const service = step.args.name, operation = step.tool === 'connector_read' ? 'read' : 'write';
+          const details = { ...step.args }; delete details.name;
+          if (operation === 'write') {
+            const preview = document.createElement('pre');
+            preview.textContent = JSON.stringify({ service, operation, details }, null, 2);
+            stage.append(preview);
+            if (mode === 'ask' && !await chooseRunAction(stage, 'Confirm ' + service + ' change', run)) { run.stopped = true; break; }
+          }
+          if (run.stopped) break;
+          const content = await window.fluffy.connectors('run', service, operation, details);
+          if (operation === 'read' && !await reviewObservation(answer, content, response.provider, run)) {
+            run.stopped = true; break;
+          }
+          result = String(content);
+          if (operation === 'write') {
+            const outcome = document.createElement('p'); outcome.className = 'tool-result';
+            outcome.textContent = service + ' accepted the requested change.'; stage.append(outcome);
+          }
+        } else if (step.tool === 'parallel_analyze') {
+          const findings = await window.fluffy.parallelAnalysis({ taskId: run.taskId, tasks: step.args.tasks,
+            context: text + '\n' + observations.slice(-4).join('\n') });
+          result = JSON.stringify(findings);
+          batchFailed = findings.some(item => !item.ok);
+        } else if (step.tool === 'create_artifact') {
           createArtifactCard(answer, step.args); result = 'Created editable ' + step.args.kind + ' in the conversation.';
+          terminalOutcome = result;
         } else if (step.tool === 'write_folder_file' || step.tool === 'create_folder_artifact') {
           result = await runFolderWrite(stage, step, mode, run);
           if (!result) break;
@@ -358,8 +446,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           const appName = String(step.args.name || '').trim().toLowerCase();
           let opened;
           if (['chrome', 'google chrome', 'edge', 'microsoft edge'].includes(appName)) {
-            opened = await window.fluffy.browserAction({
-              type: 'start', browser: appName.includes('edge') ? 'edge' : 'chrome'
+            opened = await runBrowserAction({
+              type: 'start', browser: appName.includes('edge') ? 'edge' : 'chrome', background: false
             });
             result = JSON.stringify(opened);
             const outcome = document.createElement('p');
@@ -375,7 +463,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
             stage.append(outcome);
           }
         } else if (step.tool === 'browser_start') {
-          const started = await window.fluffy.browserAction({ type: 'start', browser: step.args.browser });
+          const started = await runBrowserAction({ type: 'start', browser: step.args.browser });
           result = JSON.stringify(started);
           const outcome = document.createElement('p');
           outcome.className = 'tool-result';
@@ -395,7 +483,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           if (step.tool === 'browser_click') {
             // Inspect the target before clicking so send/submit/purchase/delete controls
             // always get a separate confirmation, even in Act and report mode.
-            inspected = await window.fluffy.browserAction({ type: 'inspect_click', ...browserArgs });
+            inspected = await runBrowserAction({ type: 'inspect_click', ...browserArgs });
+            if (run.stopped) { run.currentStep = ''; break; }
             if (inspected.requiresApproval &&
               !await chooseRunAction(stage, 'Approve browser action: ' + inspected.label, run)) {
               run.stopped = true;
@@ -403,7 +492,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
             }
           }
           if (step.tool === 'browser_press_key') {
-            const inspected = await window.fluffy.browserAction({ type: 'inspect_key', key: browserArgs.key });
+            const inspected = await runBrowserAction({ type: 'inspect_key', key: browserArgs.key });
+            if (run.stopped) { run.currentStep = ''; break; }
             if (inspected.requiresApproval &&
               !await chooseRunAction(stage, 'Approve form submission with Enter', run)) {
               run.stopped = true;
@@ -417,9 +507,18 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
             browserArgs.expectedHref = inspected.href || '';
             browserArgs.allowSensitive = inspected.requiresApproval === true;
           }
-          const browserResult = await window.fluffy.browserAction({
+          const browserResult = await runBrowserAction({
             type: actionByTool[step.tool], ...browserArgs
           });
+          if (run.stopped) {
+            observations.push(describeAgentStep(step) + ': action returned after the stop request.');
+            run.currentStep = '';
+            break;
+          }
+          if (step.tool === 'browser_youtube_play' && browserResult.found && browserResult.playback?.verified ||
+              step.tool === 'browser_media' && browserArgs.action === 'play' && browserResult.verified) {
+            terminalOutcome = summarizeBrowserResult(step.tool, browserResult);
+          }
           if ((step.tool === 'browser_youtube_play' && (!browserResult.found || !browserResult.playback?.verified)) ||
               (step.tool === 'browser_media' && browserArgs.action === 'play' && !browserResult.verified)) batchFailed = true;
           // Page text can contain private information. Review it locally before
@@ -431,6 +530,10 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
               break;
             }
           }
+          if (plan.continue === false && ['browser_navigate', 'browser_read_page'].includes(step.tool)) {
+            const heading = completedPageHeading(text, plan.steps, index, browserResult);
+            if (heading) { terminalOutcome = heading; directPageOutcome = true; }
+          }
           const outcome = document.createElement('p');
           outcome.className = 'tool-result';
           outcome.textContent = summarizeBrowserResult(step.tool, browserResult);
@@ -441,7 +544,10 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         } catch (error) {
           list.children[index].classList.remove('running');
           list.children[index].classList.add('failed');
-          observations.push(describeAgentStep(step) + ' failed: ' + String(error.message || error).slice(0, 1000) + '. The action may have partially completed.');
+          const advice = globalThis.ScoldRecovery?.recoveryAdvice(step, error);
+          observations.push(describeAgentStep(step) + ' failed: ' + String(error.message || error).slice(0, 1000) +
+            '. ' + (advice?.instruction || 'Inspect the outcome before repeating.'));
+          if (advice?.retry) await new Promise(resolve => setTimeout(resolve, 250));
           lastBatch.add(JSON.stringify(step));
           run.currentStep = '';
           batchFailed = true;
@@ -449,6 +555,9 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           break;
         }
         list.children[index].classList.remove('running'); list.children[index].classList.add(batchFailed ? 'failed' : 'done');
+        const evidence = globalThis.ScoldEvidence?.outcomeEvidence(step.tool, result);
+        if (evidence) result += '\nObserved evidence: ' + evidence;
+        record((batchFailed ? 'Needs review ' : 'Completed ') + describeAgentStep(step));
         observations.push(describeAgentStep(step) + ': ' + result);
         lastBatch.add(JSON.stringify(step));
         run.currentStep = '';
@@ -458,6 +567,16 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         if (batchFailed) break;
       }
       stop.remove();
+      recovering = batchFailed;
+      // A completed local artifact or verified playback has direct evidence.
+      // Only skip the extra model round when the planner declared the task done.
+      if (!run.stopped && !batchFailed && (plan.steps.length === 1 || directPageOutcome) && plan.continue === false && terminalOutcome) {
+        clearAgentTaskCheckpoint(run.spaceId);
+        answer.append(document.createTextNode(' ' + terminalOutcome));
+        speakAgentReply(terminalOutcome);
+        setAgentMood('happy', 'Task complete');
+        return;
+      }
       if (batchFailed && ++recoveryRounds > 2) {
         const saved = saveAgentTaskCheckpoint(run, 'ready');
         answer.append(document.createTextNode(' I could not verify the outcome after two recovery attempts.'));
@@ -505,5 +624,5 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
 
 // Export the pure plan helpers for the offline Node test suite.
 if (typeof module === 'object' && module.exports) {
-  module.exports = { parseAgentPlan, describeAgentStep, summarizeBrowserResult, MAX_TASK_ROUNDS };
+  module.exports = { parseAgentPlan, describeAgentStep, summarizeBrowserResult, completedPageHeading, MAX_TASK_ROUNDS };
 }

@@ -2,7 +2,7 @@ function chatWorkIsActive() {
   return (typeof isSubmittingTask !== 'undefined' && isSubmittingTask) || !!activeAgentRun || !!activeScreenTask;
 }
 function readArchives() {
-  try { const value = JSON.parse(localStorage.getItem('fluffy-archives') || '[]'); return Array.isArray(value) ? value : []; }
+  try { const value = chatStorage('getArchives'); return Array.isArray(value) ? value : []; }
   catch { return []; }
 }
 function archiveCurrentConversation() {
@@ -20,12 +20,12 @@ function archiveCurrentConversation() {
     draft,
     messages
   });
-  try { localStorage.setItem('fluffy-archives', JSON.stringify(archives.slice(0, 10))); return true; }
+  try { chatStorage('setArchives', archives.slice(0, 10)); return true; }
   catch { toast('Conversation history is full. Save important files before starting another conversation.'); return false; }
 }
 function loadConversation(messages) {
   try {
-    localStorage.setItem(conversationStorageKey(), JSON.stringify(messages));
+    chatStorage('setConversation', String(activeSpaceId || 'personal'), messages);
   } catch (error) {
     toast('Could not create this chat locally: ' + (error.message || 'storage error'));
     return false;
@@ -60,31 +60,11 @@ function clearAllChatHistory() {
   }
 
   try {
-    const exactKeys = new Set([
-      'fluffy-conversation',
-      'fluffy-archives',
-      'fluffy-activity'
-    ]);
-    const prefixes = [
-      'fluffy-conversation:',
-      'fluffy-draft:',
-      'fluffy-task-checkpoint:',
-      'fluffy-screen-task:',
-      'fluffy-activity:'
-    ];
-    const keysToRemove = [];
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index);
-      if (exactKeys.has(key) || prefixes.some(prefix => key?.startsWith(prefix))) {
-        keysToRemove.push(key);
-      }
-    }
-    keysToRemove.forEach(key => localStorage.removeItem(key));
+    chatStorage('clearChats');
+    legacyChatKeys().forEach(key => localStorage.removeItem(key));
 
     $('#agent-thread').replaceChildren();
     $('#welcome-panel')?.classList.remove('hidden');
-    const input = $('#agent-input');
-    if (input) { input.value = ''; input.style.height = ''; }
     const historyList = $('#history-list');
     if (historyList) {
       historyList.hidden = false;
@@ -102,7 +82,7 @@ function clearAllChatHistory() {
     if (dialog?.open) dialog.close();
     if (typeof renderActivity === 'function') renderActivity();
     if (typeof setAgentMood === 'function') setAgentMood('idle', 'Ready');
-    toast('All chat history, drafts, and saved task checkpoints cleared.');
+    toast('Chat history cleared. Drafts, tasks and settings were kept.');
     return true;
   } catch (error) {
     toast('Chat history could not be cleared completely: ' + (error.message || 'storage error'));
@@ -125,6 +105,7 @@ function initializeSessions() {
       button.textContent = item.title + ' · ' + (item.spaceName || 'Personal') + ' · ' + new Date(item.savedAt).toLocaleString();
       button.onclick = () => {
         if (!archiveCurrentConversation()) return;
+        persistAgentThread();
         const previousSpaceId = activeSpaceId;
         if (typeof spaces !== 'undefined' && spaces.some(space => space.id === item.spaceId)) {
           activeSpaceId = item.spaceId;
@@ -140,7 +121,7 @@ function initializeSessions() {
         }
         if (typeof restoreComposerDraft === 'function') restoreComposerDraft(item.draft || '');
         const remaining = readArchives().filter(entry => entry.id !== item.id);
-        try { localStorage.setItem('fluffy-archives', JSON.stringify(remaining)); }
+        try { chatStorage('setArchives', remaining); }
         catch { toast('Chat restored, but its archive entry could not be removed.'); }
         dialog.close();
       };

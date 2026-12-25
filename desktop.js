@@ -5,7 +5,9 @@ const path = require('node:path');
 const { providerDestination, requestModel } = require('./model-client');
 const DesktopActions = require('./desktop-actions');
 const { resolveDisplayForSource } = require('./desktop-targets');
-const { verifyVisualOutcome, parseDecision, hasSeparateModel } = require('./decision-models');
+const { verifyVisualOutcome, parseDecision, hasSeparateModel, hasContradictoryEvidence } = require('./decision-models');
+const { frameSignature, watchSelectedFrame } = require('./frame-observer');
+const { requestDesktopDecision } = require('./desktop-decision');
 
 function desktopExecutable() {
   return app.isPackaged
@@ -72,13 +74,13 @@ function captureWithHelper(handle) {
     });
   });
 }
-function elementsWithHelper(args) {
+function elementsWithHelper(args, timeoutMs = 550) {
   return new Promise(resolve => {
     const child = spawn(desktopExecutable(), args.map(String), { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     let pending = '', done = false;
     const elements = [];
     const finish = () => { if (done) return; done = true; clearTimeout(timer); resolve(elements); };
-    const timer = setTimeout(() => { child.kill(); finish(); }, 550);
+    const timer = setTimeout(() => { child.kill(); finish(); }, timeoutMs);
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', chunk => {
       pending += chunk;
@@ -99,6 +101,11 @@ function scaleElements(elements, width, height) {
     return { ...item, x, y, width: Math.max(1, Math.min(width - x, Math.ceil(item.width * width / 10000))),
       height: Math.max(1, Math.min(height - y, Math.ceil(item.height * height / 10000))) };
   });
+}
+function hasActionableLabels(elements) {
+  return elements.some(item => ['Edit', 'ComboBox', 'Hyperlink', 'CheckBox', 'RadioButton'].includes(item.role) ||
+    (item.role === 'MenuItem' && !/^(file|edit|view|window|help)$/i.test(item.name)) ||
+    (item.role === 'Button' && !/^(minimize|maximize|restore|close|file|edit|view|window|help)$/i.test(item.name)));
 }
 
 module.exports = function registerDesktop({ readSettings, modelKey, getWindows = () => ({}) }) {
@@ -194,20 +201,37 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
   ipcMain.handle('fluffy:desktop:capture-preview', async (_event, sourceId) => {
     const started = performance.now();
     const handle = String(sourceId).match(/^window:(\d+):/);
-    const labels = handle ? elementsWithHelper(['--elements-window', handle[1], 10000, 10000]) : Promise.resolve([]);
+    const labels = handle ? (async () => {
+      const args = ['--elements-window', handle[1], 10000, 10000];
+      const first = await elementsWithHelper(args, 4000);
+      // Some Chromium apps expose their document tree only after the first
+      // accessibility request. Recheck once when the initial tree has no controls.
+      if (hasActionableLabels(first)) return first;
+      const second = await elementsWithHelper(args, 2500);
+      return hasActionableLabels(second) || second.length > first.length ? second : first;
+    })() : Promise.resolve([]);
     const source = (await windows({ width: 1280, height: 800 })).find(item => item.id === String(sourceId));
     if (!source) throw new Error('That window closed. Refresh the window list and choose it again.');
-    let thumbnail = source.thumbnail;
-    if (!hasWindowDetail(thumbnail)) {
-      const handle = source.id.match(/^window:(\d+):/);
-      if (!handle) throw new Error('That window could not be previewed. Restore it and choose it again.');
+    // Electron's requested thumbnail size can upscale small windows and include
+    // different borders from the bounds used for input. Prefer the native
+    // capture, which uses the same frame and never enlarges the window.
+    let thumbnail;
+    try {
+      if (!handle) throw new Error('No window handle.');
       thumbnail = await captureWithHelper(handle[1]);
+    } catch {
+      thumbnail = source.thumbnail;
+      if (!hasWindowDetail(thumbnail)) throw new Error('That window could not be previewed. Restore it and choose it again.');
     }
     const { width, height } = thumbnail.getSize();
     const image = previewDataUrl(thumbnail);
     const captureId = randomUUID();
     const elements = scaleElements(await labels, width, height);
-    captures.set(captureId, { name: source.name, sourceId: source.id, image, width, height, elements, createdAt: Date.now() });
+    // Compare like with like while a model is working. The native preview and
+    // Electron thumbnail can have different borders and dimensions.
+    const frameSource = hasWindowDetail(source.thumbnail) ? 'thumbnail' : 'native';
+    captures.set(captureId, { name: source.name, sourceId: source.id, image, width, height, elements, frameSource,
+      frame: frameSignature(frameSource === 'thumbnail' ? source.thumbnail : thumbnail), createdAt: Date.now() });
     for (const [id, capture] of captures) if (Date.now() - capture.createdAt > 5 * 60000) captures.delete(id);
     let provider = 'your configured AI provider';
     try { provider = providerDestination(readSettings()) || provider; } catch {}
@@ -224,6 +248,15 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     const analysisKey = _event.sender.id + ':' + id;
     const controller = new AbortController();
     analyses.set(analysisKey, controller);
+    let changed = false;
+    const stopWatching = capture.scope === 'screen' ? () => {} : watchSelectedFrame(capture.frame, async () => {
+      if (capture.frameSource === 'native') {
+        const handle = capture.sourceId.match(/^window:(\d+):/);
+        return handle ? frameSignature(await captureWithHelper(handle[1])) : null;
+      }
+      const source = (await windows({ width: 1280, height: 800 })).find(item => item.id === capture.sourceId);
+      return source ? frameSignature(source.thumbnail) : null;
+    }, () => { changed = true; controller.abort(); });
     try {
       const settings = readSettings(), key = await modelKey(settings);
       if (controller.signal.aborted) throw new Error('Analysis cancelled.');
@@ -232,8 +265,10 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
           ? 'Control the selected display. The user approved this preview; you may switch visible apps if required.'
           : 'Control only the selected app window using the screenshot and prior progress.',
         'Return JSON only {"summary":"brief next step","status":"continue|done|needs_user","actions":[],"evidence":"visible evidence when done"}.',
-        'Choose at most three grounded actions. Prefer an accessibility elementId when it matches the target, otherwise use screenshot pixel coordinates. Labels may be partial. Interpret ordinal targets by visible order.',
-        'Actions are {type:"click|double_click|right_click",x,y} or {type:"click",elementId} or {type:"drag",x,y,toX,toY} or {type:"type",text} or {type:"key",key} or {type:"scroll",direction:"up|down|left|right",amount:1,x?,y?}. Keys: ' + DesktopActions.keys.join(', ') + '.',
+        'Choose at most three grounded actions. For a named visible control with a matching accessibility label, use its elementId and exact expectedName in uia_click or uia_type. Use screenshot pixel coordinates only when no matching label exists. Labels may be partial. Interpret ordinal targets by visible order.',
+        payload?.backgroundControl === true && capture.scope !== 'screen'
+          ? 'Background window control is enabled. Prefer {type:"uia_click",elementId,expectedName,x?,y?} or {type:"uia_type",elementId,expectedName,text,x?,y?} for a matching enabled accessibility label. Include the screenshot target center as x and y when available so the helper can reject moved controls. Supported UI Automation patterns work in the background; controls that expose only labels and bounds use a checked native input and may bring the selected window forward. Otherwise use {type:"click|double_click|right_click",x,y}, {type:"drag",x,y,toX,toY}, {type:"type",text}, {type:"key",key} or {type:"scroll",direction:"up|down|left|right",amount:1,x?,y?}.'
+          : 'Background window control is disabled or not available. Use {type:"click|double_click|right_click",x,y}, {type:"click",elementId}, {type:"drag",x,y,toX,toY}, {type:"type",text}, {type:"key",key} or {type:"scroll",direction:"up|down|left|right",amount:1,x?,y?}.',
         'After a page, window or dialog changes, observe again. Use the fewest useful actions. Avoid repeating an action without checking the result. Alt+Tab may switch apps.',
         'If visibly complete, return done with no actions and specific evidence. If evidence is insufficient, ask one focused question with needs_user.',
         'For sending, submitting, purchasing, deleting, publishing, sharing, booking, transferring money or changing account/system security settings, return needs_user with no actions and explain the review needed.',
@@ -249,19 +284,21 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
         '\nTask: ' + prompt.slice(0, 8000) + '\nPrevious progress: ' + JSON.stringify(progress) +
         (directions.length ? '\nNew user directions (highest-priority task updates): ' + JSON.stringify(directions) : '') +
         '\nSuggest the next step.';
-      let output = await requestModel(settings, key, instructions, [{ role: 'user', content: message }], capture.image, controller.signal, { responseFormat: 'json', deadlineMs: 30000 });
+      let output = await requestDesktopDecision(requestModel, settings, key, instructions, [{ role: 'user', content: message }],
+        capture.image, controller.signal, payload?.recovery === true);
       let proposed;
       try { proposed = parseDecision(output); } catch {}
       if (proposed?.status === 'done') {
         try {
-          const verification = !hasSeparateModel(settings, 'vision') && Array.isArray(proposed.actions) && proposed.actions.length === 0 && typeof proposed.evidence === 'string' && proposed.evidence.trim().length >= 8
+          const verification = !hasSeparateModel(settings, 'vision') && Array.isArray(proposed.actions) && proposed.actions.length === 0 && typeof proposed.evidence === 'string' && proposed.evidence.trim().length >= 8 && !hasContradictoryEvidence(prompt, proposed.evidence)
             ? { complete: true, evidence: proposed.evidence.slice(0, 500) }
             : await verifyVisualOutcome(settings, key, capture.image, prompt, progress, controller.signal);
           if (verification.complete) {
             output = JSON.stringify({ ...proposed, summary: verification.evidence || proposed.summary });
           } else {
             const retryMessage = message + '\nThe visual check found the goal incomplete: ' + verification.evidence + '. Replan using the current image.';
-            output = await requestModel(settings, key, instructions, [{ role: 'user', content: retryMessage }], capture.image, controller.signal, { responseFormat: 'json', deadlineMs: 30000 });
+            output = await requestDesktopDecision(requestModel, settings, key, instructions, [{ role: 'user', content: retryMessage }],
+              capture.image, controller.signal, true);
             let revised;
             try { revised = parseDecision(output); } catch {}
             if (!revised || revised.status === 'done') output = JSON.stringify({ status: 'needs_user', actions: [],
@@ -277,7 +314,11 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
         displayBounds: capture.displayBounds || null, width: capture.width, height: capture.height,
         timings: { analysisMs: Math.round(performance.now() - started) }
       };
+    } catch (error) {
+      if (changed) throw new Error('Selected window changed during analysis. Capture a fresh preview.');
+      throw error;
     } finally {
+      stopWatching();
       analyses.delete(analysisKey);
     }
   });
@@ -290,7 +331,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       if (!display) throw new Error('The selected display is no longer connected. Refresh targets before continuing.');
       const bounds = display.bounds, scale = Number(display.scaleFactor) || 1;
       await withoutScoldWindows(() => runDesktopHelper({
-        fullDesktop: true, width, height,
+        fullDesktop: true, width, height, backgroundControl: false,
         screenLeft: Math.round(bounds.x * scale), screenTop: Math.round(bounds.y * scale),
         screenWidth: Math.round(bounds.width * scale), screenHeight: Math.round(bounds.height * scale),
         actions
@@ -301,7 +342,8 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     const source = (await windows({ width: 1, height: 1 })).find(item => item.id === sourceId);
     const handle = sourceId.match(/^window:(\d+):/);
     if (!source || !handle) throw new Error('The selected window closed. Choose it again before continuing.');
-    await runDesktopHelper({ windowHandle: handle[1], width, height, actions });
+    await runDesktopHelper({ windowHandle: handle[1], width, height,
+      backgroundControl: payload?.backgroundControl === true, actions });
     return { count: actions.length, scope: 'window', windowName: source.name };
   });
 };

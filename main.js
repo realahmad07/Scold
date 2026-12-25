@@ -1,4 +1,4 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, safeStorage, shell, Tray, nativeImage, screen } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, safeStorage, shell, Tray, nativeImage, screen, session, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { presets, providerConfig } = require('./model-client');
@@ -11,14 +11,32 @@ const { registerPlanner } = require('./planner');
 const { registerWorkspace } = require('./workspace');
 const { registerOffice } = require('./office');
 const { sizes, appearanceSettings, readAppearance, updateImage, registerCompanionConfig } = require('./companion-config');
+const { ChatStore } = require('./chat-store');
+const { ProviderKeys } = require('./provider-keys');
+const { renameSyncWithRetry } = require('./rename-retry');
+const { resetLocalData } = require('./reset-local-data');
+const { registerAgentState } = require('./agent-state');
+const { registerConnectors } = require('./connectors');
+const { autoUpdater } = require('electron-updater');
 
 let agentWindow = null;
 let companionWindow = null;
 let tray = null;
 let quitting = false;
+let chatStore = null;
+function getChatStore() {
+  if (!chatStore) chatStore = new ChatStore(dataPath('chats.sqlite'));
+  return chatStore;
+}
 const instance = app.requestSingleInstanceLock();
 const dataPath = name => path.join(app.getPath('userData'), name);
 const secretPath = provider => dataPath('provider-' + provider + '.bin');
+const providerKeys = new ProviderKeys(app.getPath('userData'), safeStorage, presets);
+const agentState = registerAgentState(dataPath('agent-state.json'));
+const getConnectorNames = registerConnectors(app.getPath('userData'));
+const modelClient = require('./model-client');
+modelClient.setModelObserver(metric => agentState.put('metrics', metric, 500));
+modelClient.setFallbackKeyProvider(provider => providerKeys.read(provider));
 
 function readSettings() {
   try {
@@ -30,18 +48,18 @@ function readSettings() {
     }
     return settings;
   } catch {
-    return { provider: 'openai', apiMode: 'responses', apiBase: presets.openai.base, model: presets.openai.model, personality: 'adaptive', speakReplies: false };
+    return { provider: 'groq', apiMode: presets.groq.mode, apiBase: presets.groq.base, model: presets.groq.model, personality: 'adaptive', speakReplies: false };
   }
 }
 function writeSettings(settings) {
   fs.mkdirSync(app.getPath('userData'), { recursive: true });
-  fs.writeFileSync(dataPath('settings.json'), JSON.stringify(settings, null, 2));
+  const temporary = dataPath('settings.json.tmp');
+  fs.writeFileSync(temporary, JSON.stringify(settings, null, 2));
+  renameSyncWithRetry(temporary, dataPath('settings.json'));
 }
 async function modelKey(settings) {
   const { provider } = providerConfig(settings);
-  if (provider === 'local') return '';
-  if (!fs.existsSync(secretPath(provider))) throw new Error('Add an API key for the selected provider in Settings.');
-  return (await safeStorage.decryptStringAsync(fs.readFileSync(secretPath(provider)))).result;
+  return providerKeys.read(provider);
 }
 function compactBounds() {
   const area = screen.getPrimaryDisplay().workArea;
@@ -139,6 +157,9 @@ function createTray() {
   tray.on('click', () => showAgent());
 }
 ipcMain.on('fluffy:agent:show', () => showAgent());
+ipcMain.on('fluffy:agent:hide-for-takeover', event => {
+  if (event.sender === agentWindow?.webContents) agentWindow.hide();
+});
 ipcMain.on('fluffy:mascot:open', () => showAgent());
 ipcMain.on('fluffy:mascot:hide', () => companionWindow?.hide());
 ipcMain.on('fluffy:mascot:state', (_event, state) => {
@@ -148,11 +169,53 @@ ipcMain.handle('fluffy:settings:get', () => {
   const settings = readSettings();
   return { ...settings, providers: presets, configuredProviders: Object.keys(presets).filter(id => id !== 'local' && fs.existsSync(secretPath(id))) };
 });
+autoUpdater.autoDownload = false;
+autoUpdater.autoInstallOnAppQuit = false;
+autoUpdater.on('checking-for-update', () => agentWindow?.webContents.send('fluffy:updates:status', { text: 'Checking for updates…' }));
+autoUpdater.on('update-available', info => agentWindow?.webContents.send('fluffy:updates:status', { text: 'Update ' + info.version + ' is available.', available: true }));
+autoUpdater.on('update-not-available', () => agentWindow?.webContents.send('fluffy:updates:status', { text: 'Scold is up to date.', available: false }));
+autoUpdater.on('download-progress', progress => agentWindow?.webContents.send('fluffy:updates:status', { text: 'Downloading update · ' + Math.round(progress.percent) + '%' }));
+autoUpdater.on('update-downloaded', info => agentWindow?.webContents.send('fluffy:updates:status', { text: 'Update ' + info.version + ' is ready to install.', downloaded: true }));
+autoUpdater.on('error', error => agentWindow?.webContents.send('fluffy:updates:status', { text: 'Update check failed: ' + String(error.message || 'network error').slice(0, 180) }));
+ipcMain.handle('fluffy:updates:check', async () => {
+  if (!app.isPackaged) return { text: 'Update checks are available in the installed app.' };
+  await autoUpdater.checkForUpdates();
+  return { text: 'Update check started.' };
+});
+ipcMain.handle('fluffy:updates:download', async () => {
+  if (!app.isPackaged) throw new Error('Install the packaged app to download updates.');
+  await autoUpdater.downloadUpdate(); return { started: true };
+});
+ipcMain.handle('fluffy:updates:install', () => {
+  if (!app.isPackaged) throw new Error('Install the packaged app to apply updates.');
+  autoUpdater.quitAndInstall(false, true); return { started: true };
+});
+ipcMain.handle('fluffy:settings:save-key', async (_event, provider, key) => {
+  await providerKeys.save(provider, key);
+  return { saved: true };
+});
+ipcMain.on('fluffy:chats:store', (event, action, ...args) => {
+  try {
+    if (event.sender !== agentWindow?.webContents) throw new Error('Chat storage is unavailable.');
+    const store = getChatStore();
+    const methods = new Set(['getConversation', 'setConversation', 'deleteConversation', 'getArchives',
+      'setArchives', 'legacyImported', 'importLegacy', 'markLegacyCleaned', 'clearChats']);
+    if (!methods.has(action)) throw new Error('Unknown chat storage operation.');
+    event.returnValue = { ok: true, value: store[action](...args) ?? null };
+  } catch (error) {
+    event.returnValue = { ok: false, error: String(error.message || 'Chat storage failed.') };
+  }
+});
 ipcMain.handle('fluffy:settings:save', async (_event, values) => {
+  if (values.apiKey && values.provider !== 'local') await providerKeys.save(values.provider, values.apiKey);
   const current = readSettings();
   const provider = Object.hasOwn(presets, values.provider) ? values.provider : 'openai';
   const preset = presets[provider];
-  const next = { ...current, provider, apiBase: String(values.apiBase || preset.base).trim().replace(/\/+$/, ''), apiMode: values.apiMode === 'chat-completions' ? 'chat-completions' : preset.mode, model: String(values.model || preset.model).trim(), personality: ['adaptive', 'encouraging', 'playful', 'focused'].includes(values.personality) ? values.personality : 'adaptive', speakReplies: values.speakReplies === true };
+  const next = { ...current, provider,
+    fallbackProvider: Object.hasOwn(presets, values.fallbackProvider) && values.fallbackProvider !== provider ? values.fallbackProvider : '',
+    apiBase: String(values.apiBase || preset.base).trim().replace(/\/+$/, ''),
+    apiMode: values.apiMode === 'chat-completions' ? 'chat-completions' : preset.mode, model: String(values.model || preset.model).trim(),
+    personality: ['adaptive', 'encouraging', 'playful', 'focused'].includes(values.personality) ? values.personality : 'adaptive', speakReplies: values.speakReplies === true };
   next.roleModels = { ...current.roleModels, [provider]: {
     fast: String(values.fastModel || '').trim().slice(0, 160), vision: String(values.visionModel || '').trim().slice(0, 160)
   } };
@@ -164,24 +227,20 @@ ipcMain.handle('fluffy:settings:save', async (_event, values) => {
     updateImage(values.companionImage);
     next.companionAppearance.customImage = values.companionImage !== null;
   }
-  if (values.apiKey && provider !== 'local') {
-    const encrypted = await safeStorage.encryptStringAsync(String(values.apiKey).trim());
-    fs.mkdirSync(app.getPath('userData'), { recursive: true });
-    fs.writeFileSync(secretPath(provider), encrypted);
-  }
   writeSettings(next);
   updateCompanion(next);
   return { saved: true };
 });
 registerDesktop({ readSettings, modelKey, getWindows: () => ({ agentWindow, companionWindow }) });
-registerBrowser({
+const closeManagedBrowsers = registerBrowser({
   getUserDataPath: () => app.getPath('userData'),
   selectMediaResult: async (request, query, candidates) => {
     const { selectMediaResult } = require('./media-selection');
     const { requestModel } = require('./model-client');
     const settings = readSettings(), key = await modelKey(settings);
     return selectMediaResult(request, query, candidates, (instructions, input) =>
-      requestModel(settings, key, instructions, [{ role: 'user', content: input }], null, null, { responseFormat: 'json' }));
+      requestModel(settings, key, instructions, [{ role: 'user', content: input }], null, null,
+        { responseFormat: 'json', reasoningEffort: 'none', maxOutputTokens: 256, deadlineMs: 12000 }));
   }
 });
 registerDocuments(() => agentWindow);
@@ -189,19 +248,35 @@ registerArtifacts(() => agentWindow);
 registerWorkspace({ getChosenFolder });
 registerOffice({ getWindow: () => agentWindow, getSettings: readSettings });
 registerCompanionConfig({ getWindow: () => agentWindow, readSettings });
-registerPlanner({ readSettings, modelKey });
+registerPlanner({ readSettings, modelKey, getMemoryContext: () => agentState.context(), getSkills: () => agentState.data.skills, getConnectorNames });
 
 if (!instance) app.quit();
 else {
   app.on('second-instance', () => showAgent());
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    if (app.commandLine.hasSwitch('reset-local-data')) {
+      // This one-time maintenance operation keeps settings.json and provider keys.
+      // Clear renderer data first so old chats cannot be imported into a new database.
+      await resetLocalData(app.getPath('userData'), session.defaultSession);
+      showAgent();
+    }
+    if (app.commandLine.hasSwitch('clear-chat-history')) {
+      // Explicit one-time maintenance command. Credentials and all non-chat data remain untouched.
+      getChatStore().clearChats();
+      showAgent(); // Removes the legacy renderer chat keys after the database is committed.
+    }
     createTray(); createCompanion();
+    if (app.isPackaged) setTimeout(() => autoUpdater.checkForUpdates().catch(error =>
+      agentWindow?.webContents.send('fluffy:updates:status', { text: 'Update check failed: ' + String(error.message || 'network error').slice(0, 180) })), 8000);
     globalShortcut.register('Control+Shift+Space', () => showAgent());
     globalShortcut.register('Control+Shift+D', () => showAgent(true));
     globalShortcut.register('Control+Shift+Backspace', () => agentWindow?.webContents.send('fluffy:agent:stop'));
+  }).catch(error => {
+    dialog.showErrorBox('Scold could not reset local data', String(error.message || error));
+    app.quit();
   });
   app.on('before-quit', () => { quitting = true; });
-  app.on('will-quit', () => { stopWindowsVoice(); globalShortcut.unregisterAll(); tray?.destroy(); });
+  app.on('will-quit', () => { stopWindowsVoice(); globalShortcut.unregisterAll(); tray?.destroy(); chatStore?.close(); closeManagedBrowsers?.(); });
   app.on('window-all-closed', () => {});
 }
 

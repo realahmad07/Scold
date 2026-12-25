@@ -15,6 +15,7 @@ public sealed class DesktopJob
     public int width { get; set; }
     public int height { get; set; }
     public bool fullDesktop { get; set; }
+    public bool backgroundControl { get; set; }
     public int screenLeft { get; set; }
     public int screenTop { get; set; }
     public int screenWidth { get; set; }
@@ -32,6 +33,8 @@ public sealed class DesktopAction
     public string text { get; set; }
     public string key { get; set; }
     public string direction { get; set; }
+    public int elementId { get; set; }
+    public string expectedName { get; set; }
     public int amount { get; set; }
 }
 
@@ -40,6 +43,9 @@ public sealed class ElementHint
     public int id { get; set; }
     public string name { get; set; }
     public string role { get; set; }
+    public bool enabled { get; set; }
+    public string automationId { get; set; }
+    public string help { get; set; }
     public int x { get; set; }
     public int y { get; set; }
     public int width { get; set; }
@@ -76,6 +82,10 @@ internal static class FluffyDesktop
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr processId);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr window);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
@@ -90,6 +100,7 @@ internal static class FluffyDesktop
     private static IntPtr target;
     private static int width, height;
     private static bool fullDesktop;
+    private static bool backgroundControl;
     private static Rect desktopBounds;
     private static readonly Dictionary<string, ushort> Keys = new Dictionary<string, ushort> {
         { "ENTER", 13 }, { "TAB", 9 }, { "ESC", 27 }, { "BACKSPACE", 8 }, { "HOME", 36 }, { "END", 35 },
@@ -126,6 +137,30 @@ internal static class FluffyDesktop
         if (!BelongsToTarget(GetForegroundWindow()))
         {
             SetForegroundWindow(target);
+            if (!BelongsToTarget(GetForegroundWindow()))
+            {
+                // Windows may decline the initial request from this helper
+                // process. Temporarily share the foreground input queue while
+                // bringing the explicitly selected window forward.
+                uint currentThread = GetCurrentThreadId();
+                uint foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
+                uint targetThread = GetWindowThreadProcessId(target, IntPtr.Zero);
+                bool attachedForeground = false, attachedTarget = false;
+                try
+                {
+                    if (foregroundThread != 0 && foregroundThread != currentThread)
+                        attachedForeground = AttachThreadInput(currentThread, foregroundThread, true);
+                    if (targetThread != 0 && targetThread != currentThread && targetThread != foregroundThread)
+                        attachedTarget = AttachThreadInput(currentThread, targetThread, true);
+                    BringWindowToTop(target);
+                    SetForegroundWindow(target);
+                }
+                finally
+                {
+                    if (attachedTarget) AttachThreadInput(currentThread, targetThread, false);
+                    if (attachedForeground) AttachThreadInput(currentThread, foregroundThread, false);
+                }
+            }
             // Return as soon as Windows grants foreground focus. Keep the same
             // upper bound for slower apps without charging every action 300 ms.
             for (int attempt = 0; attempt < 15 && !BelongsToTarget(GetForegroundWindow()); attempt++)
@@ -272,6 +307,8 @@ internal static class FluffyDesktop
     }
     private static void Run(DesktopAction action)
     {
+        if (backgroundControl && action.type == "uia_click") { InvokeAccessible(action); return; }
+        if (backgroundControl && action.type == "uia_type") { SetAccessibleValue(action); return; }
         Focus();
         if (action.type == "click" || action.type == "double_click" || action.type == "right_click")
         {
@@ -315,6 +352,114 @@ internal static class FluffyDesktop
         // react. Keep a short settle window without adding 180 ms per action.
         Thread.Sleep(40);
     }
+    private static AutomationElement FindAccessible(DesktopAction action)
+    {
+        AutomationElement root = AutomationElement.FromHandle(target);
+        if (root == null) throw new InvalidOperationException("The selected app has no accessibility tree.");
+        CacheRequest cache = new CacheRequest();
+        cache.TreeScope = TreeScope.Element;
+        cache.Add(AutomationElement.NameProperty); cache.Add(AutomationElement.BoundingRectangleProperty);
+        cache.Add(AutomationElement.IsOffscreenProperty); cache.Add(AutomationElement.IsPasswordProperty);
+        cache.Add(AutomationElement.ControlTypeProperty); cache.Add(AutomationElement.AutomationIdProperty);
+        cache.Add(AutomationElement.IsEnabledProperty); cache.Add(AutomationElement.IsKeyboardFocusableProperty);
+        Queue<AutomationElement> pending = new Queue<AutomationElement>();
+        pending.Enqueue(root.GetUpdatedCache(cache));
+        TreeWalker walker = TreeWalker.ControlViewWalker;
+        int found = 0;
+        for (int visited = 0; pending.Count > 0 && visited < 160; visited++)
+        {
+            AutomationElement element = pending.Dequeue();
+            try
+            {
+                var info = element.Cached;
+                Rect bounds = Bounds();
+                string name = (info.Name ?? "").Trim();
+                if (!info.IsOffscreen && !info.IsPassword && info.IsEnabled && !info.BoundingRectangle.IsEmpty &&
+                    info.BoundingRectangle.Left >= bounds.Left && info.BoundingRectangle.Top >= bounds.Top &&
+                    info.BoundingRectangle.Right <= bounds.Right && info.BoundingRectangle.Bottom <= bounds.Bottom &&
+                    name.Length > 0)
+                {
+                    if (found == action.elementId)
+                    {
+                        string observedName = name.Length > 160 ? name.Substring(0, 160) : name;
+                        if (!String.Equals(observedName, action.expectedName, StringComparison.Ordinal))
+                            throw new InvalidOperationException("The accessible control changed after the preview. Capture it again.");
+                        if (action.x.HasValue && action.y.HasValue)
+                        {
+                            double centerX = (info.BoundingRectangle.Left + info.BoundingRectangle.Right) / 2.0;
+                            double centerY = (info.BoundingRectangle.Top + info.BoundingRectangle.Bottom) / 2.0;
+                            int imageX = (int)Math.Round((centerX - bounds.Left) * width / Math.Max(1.0, bounds.Right - bounds.Left));
+                            int imageY = (int)Math.Round((centerY - bounds.Top) * height / Math.Max(1.0, bounds.Bottom - bounds.Top));
+                            if (Math.Abs(imageX - action.x.Value) > Math.Max(100, width / 5) ||
+                                Math.Abs(imageY - action.y.Value) > Math.Max(100, height / 5))
+                                throw new InvalidOperationException("The accessible control moved after the preview. Capture it again.");
+                        }
+                        return element;
+                    }
+                    found++;
+                }
+                AutomationElement child = walker.GetFirstChild(element, cache);
+                for (int count = 0; child != null && count < 100 && pending.Count < 250; count++)
+                { pending.Enqueue(child); child = walker.GetNextSibling(child, cache); }
+            }
+            catch (ElementNotAvailableException) { }
+        }
+        throw new InvalidOperationException("The accessible control is no longer available.");
+    }
+    private static Point AccessiblePreviewPoint(AutomationElement element)
+    {
+        System.Windows.Rect elementBounds = element.Current.BoundingRectangle;
+        Rect frame = Bounds();
+        if (elementBounds.IsEmpty || elementBounds.Left < frame.Left || elementBounds.Top < frame.Top ||
+            elementBounds.Right > frame.Right || elementBounds.Bottom > frame.Bottom)
+            throw new InvalidOperationException("The accessible control is outside the selected window. Capture it again.");
+        double centerX = (elementBounds.Left + elementBounds.Right) / 2.0;
+        double centerY = (elementBounds.Top + elementBounds.Bottom) / 2.0;
+        int x = (int)Math.Round((centerX - frame.Left) * width / Math.Max(1.0, frame.Right - frame.Left));
+        int y = (int)Math.Round((centerY - frame.Top) * height / Math.Max(1.0, frame.Bottom - frame.Top));
+        return new Point { X = Math.Max(0, Math.Min(width - 1, x)), Y = Math.Max(0, Math.Min(height - 1, y)) };
+    }
+    private static void InvokeAccessible(DesktopAction action)
+    {
+        AutomationElement element = FindAccessible(action);
+        object pattern;
+        if (element.TryGetCurrentPattern(InvokePattern.Pattern, out pattern))
+            ((InvokePattern)pattern).Invoke();
+        else if (element.TryGetCurrentPattern(TogglePattern.Pattern, out pattern))
+            ((TogglePattern)pattern).Toggle();
+        else
+        {
+            // Some Chromium and Electron controls expose a name and bounds but
+            // no InvokePattern. Use the verified bounds after foregrounding the
+            // selected window so ordinary native input can activate the target.
+            Point point = AccessiblePreviewPoint(element);
+            Run(new DesktopAction { type = "click", x = point.X, y = point.Y });
+            return;
+        }
+        Thread.Sleep(35);
+    }
+    private static void SetAccessibleValue(DesktopAction action)
+    {
+        AutomationElement element = FindAccessible(action);
+        object pattern;
+        if (element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern))
+        {
+            ValuePattern value = (ValuePattern)pattern;
+            if (value.Current.IsReadOnly) throw new InvalidOperationException("The selected field is read-only.");
+            value.SetValue(action.text);
+            return;
+        }
+        // Chromium controls may expose accessible bounds without ValuePattern.
+        // Click only the verified field, then replace its contents in the
+        // selected window. This may bring that window to the foreground.
+        if (element.Current.ControlType != ControlType.Edit)
+            throw new InvalidOperationException("The selected control is not an editable text field.");
+        Point point = AccessiblePreviewPoint(element);
+        Run(new DesktopAction { type = "click", x = point.X, y = point.Y });
+        PressKey("CTRL+A");
+        TypeText(action.text);
+        Thread.Sleep(35);
+    }
     private static bool HasDetail(Bitmap image)
     {
         Color first = image.GetPixel(0, 0);
@@ -342,6 +487,9 @@ internal static class FluffyDesktop
         cache.Add(AutomationElement.IsOffscreenProperty);
         cache.Add(AutomationElement.IsPasswordProperty);
         cache.Add(AutomationElement.ControlTypeProperty);
+        cache.Add(AutomationElement.IsEnabledProperty);
+        cache.Add(AutomationElement.AutomationIdProperty);
+        cache.Add(AutomationElement.HelpTextProperty);
         pending.Enqueue(root.GetUpdatedCache(cache));
         JavaScriptSerializer serializer = new JavaScriptSerializer();
         TreeWalker walker = TreeWalker.ControlViewWalker;
@@ -353,7 +501,7 @@ internal static class FluffyDesktop
                 AutomationElement.AutomationElementInformation info = element.Cached;
                 System.Windows.Rect bounds = info.BoundingRectangle;
                 string name = (info.Name ?? "").Trim();
-                if (!info.IsOffscreen && !info.IsPassword && name.Length > 0 && !bounds.IsEmpty &&
+                if (!info.IsOffscreen && !info.IsPassword && info.IsEnabled && name.Length > 0 && !bounds.IsEmpty &&
                     bounds.Left >= frame.Left && bounds.Top >= frame.Top && bounds.Right <= frame.Right && bounds.Bottom <= frame.Bottom)
                 {
                     int x = (int)Math.Floor((bounds.Left - frame.Left) * imageWidth / (frame.Right - frame.Left));
@@ -361,7 +509,10 @@ internal static class FluffyDesktop
                     int w = Math.Max(1, (int)Math.Ceiling(bounds.Width * imageWidth / (frame.Right - frame.Left)));
                     int h = Math.Max(1, (int)Math.Ceiling(bounds.Height * imageHeight / (frame.Bottom - frame.Top)));
                     hints.Add(new ElementHint { id = hints.Count, name = name.Length > 160 ? name.Substring(0, 160) : name,
-                        role = info.ControlType.ProgrammaticName.Replace("ControlType.", ""), x = x, y = y, width = w, height = h });
+                        role = info.ControlType.ProgrammaticName.Replace("ControlType.", ""),
+                        enabled = info.IsEnabled, automationId = (info.AutomationId ?? "").Substring(0, Math.Min(100, (info.AutomationId ?? "").Length)),
+                        help = (info.HelpText ?? "").Substring(0, Math.Min(160, (info.HelpText ?? "").Length)),
+                        x = x, y = y, width = w, height = h });
                     // Stream useful labels immediately so a slow tree can return a partial result.
                     Console.WriteLine(serializer.Serialize(hints[hints.Count - 1]));
                     Console.Out.Flush();
@@ -457,6 +608,7 @@ internal static class FluffyDesktop
                 job.actions == null || job.actions.Length < 1 || job.actions.Length > 10)
                 throw new InvalidOperationException("Invalid desktop action request.");
             fullDesktop = job.fullDesktop;
+            backgroundControl = job.backgroundControl && !job.fullDesktop;
             width = job.width; height = job.height;
             if (fullDesktop)
             {

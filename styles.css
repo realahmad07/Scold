@@ -185,6 +185,7 @@ button:disabled{cursor:default;opacity:.55}
   padding:22px;border:1px solid #e6e0f1;border-radius:18px;background:#fff;color:var(--ink);
   box-shadow:0 24px 70px rgba(22,15,52,.28)
 }
+.app-dialog,.app-dialog *{-webkit-app-region:no-drag}
 .app-dialog::backdrop{background:rgba(23,17,42,.35);backdrop-filter:blur(4px)}
 .app-dialog form{display:flex;flex-direction:column;gap:7px}
 .provider-key-link{display:inline-block;margin-top:8px;color:#5042c7;font-size:13px;font-weight:600}

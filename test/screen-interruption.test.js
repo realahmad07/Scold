@@ -1,0 +1,77 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const source = fs.readFileSync(path.join(__dirname, '..', 'screen-agent.js'), 'utf8');
+const helper = source.match(/async function executeInterruptibleScreenActions\([\s\S]*?\n\}/)[0];
+
+function setup(execute) {
+  const checkpoints = [];
+  const context = vm.createContext({
+    window: { fluffy: { executeDesktopActions: execute } },
+    describeScreenAction: action => action.type,
+    saveScreenTaskCheckpoint: (_task, state) => checkpoints.push(state)
+  });
+  vm.runInContext(helper, context);
+  return { context, checkpoints, run: () => vm.runInContext('executeInterruptibleScreenActions(task, {}, actions)', context) };
+}
+const actions = [{ type: 'click' }, { type: 'type' }, { type: 'key' }];
+
+test('screen actions yield at a stop or redirect before sending the next input', async () => {
+  for (const interrupt of ['stop', 'redirect']) {
+    const sent = [];
+    let h;
+    h = setup(async payload => {
+      sent.push(payload.actions[0].type);
+      if (interrupt === 'stop') h.context.task.stopped = true;
+      else h.context.task.pendingDirections.push('Use another tab');
+    });
+    h.context.task = { stopped: false, pendingDirections: [], progress: [], sessionSteps: 0 };
+    h.context.actions = actions;
+    assert.equal(await h.run(), 1);
+    assert.deepEqual(sent, ['click']);
+    assert.equal(h.context.task.sessionSteps, 1);
+    assert.equal(h.context.task.currentAction, '');
+    assert.deepEqual(h.checkpoints, ['executing', 'ready']);
+  }
+});
+
+test('failed input preserves the uncertain action for recovery', async () => {
+  const h = setup(async () => { throw Error('Input failed'); });
+  h.context.task = { stopped: false, pendingDirections: [], progress: [], sessionSteps: 0 };
+  h.context.actions = actions;
+  await assert.rejects(h.run(), /Input failed/);
+  assert.equal(h.context.task.currentAction, 'click');
+  assert.equal(h.context.task.sessionSteps, 0);
+  assert.deepEqual(h.checkpoints, ['executing']);
+});
+
+test('status verification does not trigger a sensitive-action pause', () => {
+  const review = source.match(/function requiresHumanReview\([\s\S]*?\n\}/)[0];
+  const context = vm.createContext({});
+  vm.runInContext(review, context);
+  assert.equal(vm.runInContext("requiresHumanReview({ summary: 'Click Run sample and confirm the status changes' })", context), false);
+  assert.equal(vm.runInContext("requiresHumanReview({ summary: 'Confirm the purchase' })", context), true);
+  assert.equal(vm.runInContext("requiresHumanReview({ summary: 'Send the message' })", context), true);
+});
+
+test('manual takeover uses the exposed window handoff and keeps errors visible', () => {
+  const pause = source.match(/function pauseForManualControl\([\s\S]*?\n\}/)[0];
+  let hidden = 0;
+  const element = () => ({ replaceChildren() {}, append() {} });
+  const task = { answer: element(), spaceId: 'personal' };
+  const context = vm.createContext({
+    activeScreenTask: task, document: { createElement: element },
+    window: { fluffy: { hideAgentForTakeover() { hidden++; } } },
+    saveScreenTaskCheckpoint() {}, setAgentMood() {}, persistAgentThread() {}
+  });
+  vm.runInContext(pause, context);
+  context.task = task;
+  vm.runInContext("pauseForManualControl(task, 'Analysis paused')", context);
+  assert.equal(task.paused, true);
+  assert.equal(hidden, 0);
+  vm.runInContext("pauseForManualControl(task, 'Take control', true)", context);
+  assert.equal(hidden, 1);
+});
