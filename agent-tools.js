@@ -1,4 +1,5 @@
 let activeAgentRun = null;
+const resumedAgentTaskIds = new Set();
 globalThis.window?.fluffy?.onAgentProgress?.(event => {
   if (activeAgentRun?.taskId === event.taskId && activeAgentRun.progressNode && !activeAgentRun.stopped) {
     activeAgentRun.progressNode.textContent = event.text;
@@ -12,7 +13,7 @@ const MAX_TASK_ROUNDS = 24;
 function parseAgentPlan(raw) {
   const plan = JSON.parse(String(raw || '').trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
   const allowed = ['research_sources', 'parallel_analyze', 'create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document', 'edit_office_document', 'save_office_document', 'open_app', 'open_url', 'browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_type', 'browser_press_key', 'browser_media', 'browser_youtube_play', 'browser_tabs', 'browser_start'];
-  allowed.push('parallel_work');
+  allowed.push('parallel_work', 'connector_read', 'connector_write', 'plugin_run');
   if (!Array.isArray(plan.steps) || plan.steps.length > 5 || plan.steps.some(step => !allowed.includes(step.tool) || !step.args || typeof step.args !== 'object')) {
     throw new Error('The model returned an unusable plan. Try again.');
   }
@@ -27,6 +28,7 @@ function parseAgentPlan(raw) {
 function describeAgentStep(step) {
   const a = step.args;
   return ({
+    plugin_run: 'Run integration ' + (a.name || ''),
     create_artifact: 'Create ' + (a.kind || 'document') + ': ' + (a.title || 'Untitled'),
     pick_file: 'Choose a file to read', pick_folder: 'Choose a folder to list',
     read_folder_file: 'Read ' + (a.name || 'selected file'), open_app: 'Open ' + (a.name || 'application'),
@@ -126,6 +128,7 @@ function saveAgentTaskCheckpoint(run, state, currentStep = '') {
       content: String(item.content || '').slice(0, 8000)
     })),
     observations: (run.observations || []).slice(-10).map(item => String(item).slice(0, 6000)),
+    ledger: (run.ledger || []).slice(-40), startedAt: run.startedAt,
     workspaceContext: String(run.workspaceContext || '').slice(0, 6000),
     spaceId: String(run.spaceId || 'personal'), round: Number(run.round || 0),
     state, currentStep: String(currentStep || '').slice(0, 240),
@@ -142,6 +145,7 @@ function clearAgentTaskCheckpoint(spaceId = 'personal') {
     const key = taskCheckpointKey(spaceId), saved = JSON.parse(localStorage.getItem(key) || 'null');
     if (saved?.taskId) window.fluffy.agentState?.('save', 'jobs', { ...saved, id: saved.taskId, state: 'completed', currentStep: '' }).catch(() => {});
     localStorage.removeItem(key);
+    if (activeAgentRun?.spaceId === spaceId) activeAgentRun.outcome = activeAgentRun.mode === 'plan' ? 'planned' : 'completed';
   } catch {}
 }
 function addResumeTaskControl(container, checkpoint, label = 'Continue task') {
@@ -159,16 +163,26 @@ function addResumeTaskControl(container, checkpoint, label = 'Continue task') {
   controls.append(button);
   container.append(controls);
 }
-function restoreAgentTaskCheckpoint() {
+async function restoreAgentTaskCheckpoint() {
+  const spaceId = activeSpaceId || 'personal';
   let checkpoint;
   try {
-    checkpoint = JSON.parse(localStorage.getItem(taskCheckpointKey(activeSpaceId || 'personal')) || 'null');
+    checkpoint = JSON.parse(localStorage.getItem(taskCheckpointKey(spaceId)) || 'null');
+    if (!checkpoint) {
+      const state = await window.fluffy.agentState('list');
+      const job = state.jobs.find(item => item.kind !== 'desktop' && item.spaceId === spaceId &&
+        ['planning','ready','executing','paused','failed'].includes(item.state));
+      if (job) checkpoint = { ...job, version: 1, taskId: job.id };
+    }
   } catch { return; }
+  if (spaceId !== (activeSpaceId || 'personal') || activeAgentRun) return;
   if (!checkpoint || checkpoint.version !== 1 || !checkpoint.prompt || Date.now() - Number(checkpoint.updatedAt || 0) > 30 * 86400000) {
     if (checkpoint) clearAgentTaskCheckpoint(activeSpaceId || 'personal');
     return;
   }
+  if ($('#agent-thread')?.querySelector('[data-task-resume-id="' + CSS.escape(checkpoint.taskId || '') + '"]')) return;
   const card = document.createElement('div');
+  card.dataset.taskResumeId = checkpoint.taskId || '';
   card.className = 'assistant-message task-resume-card';
   card.dataset.role = 'assistant'; card.dataset.private = 'true';
   const uncertain = checkpoint.state === 'executing' || !!checkpoint.currentStep;
@@ -176,7 +190,14 @@ function restoreAgentTaskCheckpoint() {
     ? 'A task was interrupted while a step may have been running. Check the last action before continuing: ' + (checkpoint.currentStep || 'unknown step') + '.'
     : 'A saved task is ready to continue: ' + checkpoint.prompt.slice(0, 180);
   $('#agent-thread').append(card);
-  addResumeTaskControl(card, checkpoint, uncertain ? 'Review and continue' : 'Continue saved task');
+  const safe = checkpoint.mode === 'act' && ['planning','ready'].includes(checkpoint.state) &&
+    !uncertain && checkpoint.ledger?.length && checkpoint.ledger.every(entry => entry.status === 'completed' &&
+      globalThis.ScoldDecisionPolicy?.isReadOnly({ tool: entry.tool }));
+  if (safe && !resumedAgentTaskIds.has(checkpoint.taskId)) {
+    resumedAgentTaskIds.add(checkpoint.taskId);
+    card.textContent = 'Resuming a saved task from its last completed read: ' + checkpoint.prompt.slice(0, 180);
+    void runAgentTask(checkpoint.prompt, checkpoint.history || [], card, checkpoint.mode, null, checkpoint);
+  } else addResumeTaskControl(card, checkpoint, uncertain ? 'Review and continue' : 'Continue saved task');
   $('#welcome-panel')?.classList.add('hidden');
 }
 function setMoodForTool(tool) {
@@ -245,6 +266,11 @@ async function runClipboardWrite(stage, text, mode, run) {
   } finally { panel.remove(); }
 }
 async function runRecordedWorkflow(workflow, supplied, answer, mode, run, skill = null) {
+  if (mode === 'plan') {
+    const note = document.createElement('p');
+    note.textContent = 'Workflow planned. No browser actions were run.';
+    answer.append(note); return;
+  }
   const steps = ScoldWorkflow.validateWorkflow(workflow);
   const fields = ScoldWorkflow.parameters(steps);
   const values = { ...supplied };
@@ -328,7 +354,9 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
     taskId: resumeCheckpoint?.taskId || (window.crypto?.randomUUID?.() || ('task-' + Date.now() + '-' + Math.random().toString(36).slice(2))),
     prompt: String(text || ''), history: Array.isArray(history) ? history : [], observations, workspaceContext,
     spaceId: resumeCheckpoint?.spaceId || (typeof activeSpaceId === 'string' ? activeSpaceId : 'personal'),
-    round: Number(resumeCheckpoint?.round || 0), mode, persistable: !isLocalOfficeCommand(text), currentStep: ''
+    round: Number(resumeCheckpoint?.round || 0), mode, persistable: !isLocalOfficeCommand(text), currentStep: '',
+    ledger: (resumeCheckpoint?.ledger || []).slice(-40), startedAt: Number(resumeCheckpoint?.startedAt) || Date.now(),
+    outcome: null, retries: 0
   };
   let verifying = false;
   let hasExecuted = !!resumeCheckpoint?.observations?.length;
@@ -369,15 +397,17 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         if (!values || typeof values !== 'object' || Array.isArray(values)) throw Error('Workflow parameters must be a JSON object.');
         answer.append(stop);
         await runRecordedWorkflow(skill.workflow, values, answer, mode, run, skill);
+        run.outcome = run.stopped ? 'paused' : mode === 'plan' ? 'planned' : 'completed';
         return;
       }
     }
     if (isLocalOfficeCommand(text)) {
       const step = parseOfficeCommand(text, officeContext);
       const stage = document.createElement('div'); stage.textContent = describeAgentStep(step); answer.append(stage, stop);
-      if (mode === 'plan') { stage.textContent += ' · Plan only. Nothing was changed.'; return; }
+      if (mode === 'plan') { run.outcome = 'planned'; stage.textContent += ' · Plan only. Nothing was changed.'; return; }
       const result = await runOfficeChange(stage, step, run);
       stage.textContent = result || 'Office action stopped.';
+      run.outcome = result ? 'completed' : 'paused';
       return;
     }
     const roundLimit = run.round + MAX_TASK_ROUNDS;
@@ -403,7 +433,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         taskMode: mode,
         verifyCompletion: verifying,
         recovery: recovering,
-        selectedDesktopTarget: $('#screen-window-select')?.value || ''
+        ledger: run.ledger, selectedDesktopTarget: $('#screen-window-select')?.value || ''
       });
       if (run.stopped) break;
       const plan = parseAgentPlan(response.output);
@@ -416,6 +446,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
 
       if (plan.route === 'desktop') {
         clearAgentTaskCheckpoint(run.spaceId);
+        run.outcome = 'delegated';
         activeAgentRun = null;
         stop.remove();
         await startDesktopRoute(text, answer, mode, summary.textContent);
@@ -431,7 +462,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           if (!check.complete) {
             summary.textContent = 'The recorded results do not yet establish completion.';
             observations.push('INDEPENDENT CHECK: ' + check.evidence + '. Unverified requirements: ' + JSON.stringify(check.missing));
-            recovering = true; verifying = false;
+            recovering = true; verifying = false; run.retries++;
             if (++recoveryRounds > 2) {
               const saved = saveAgentTaskCheckpoint(run, 'ready');
               addResumeTaskControl(answer, saved, 'Review and continue');
@@ -470,12 +501,16 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         if (run.stopped) break;
         list.children[index].classList.add('running');
         run.currentStep = describeAgentStep(step);
+        const policy = globalThis.ScoldDecisionPolicy;
+        if (policy) run.ledger.push(policy.ledgerEntry(step, 'uncertain'));
         record('Started ' + run.currentStep);
         saveAgentTaskCheckpoint(run, 'executing', run.currentStep);
         setMoodForTool(step.tool);
         let result;
         try {
-        if (step.tool === 'research_sources') {
+        if (step.tool === 'plugin_run') {
+          result = JSON.stringify(await window.fluffy.runPlugin({ taskId: run.taskId, name: step.args.name, args: step.args.args }));
+        } else if (step.tool === 'research_sources') {
           const sources = [], seen = new Set();
           for (const query of step.args.queries.slice(0, 3)) {
             if (run.stopped) break;
@@ -670,6 +705,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           list.children[index].classList.remove('running');
           list.children[index].classList.add('failed');
           const advice = globalThis.ScoldRecovery?.recoveryAdvice(step, error);
+          if (policy && policy.isReadOnly(step)) run.ledger.push(policy.ledgerEntry(step, 'failed'));
+          run.retries++;
           observations.push(describeAgentStep(step) + ' failed: ' + String(error.message || error).slice(0, 1000) +
             '. ' + (advice?.instruction || 'Inspect the outcome before repeating.'));
           if (advice?.retry) await new Promise(resolve => setTimeout(resolve, 250));
@@ -682,6 +719,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         list.children[index].classList.remove('running'); list.children[index].classList.add(batchFailed ? 'failed' : 'done');
         const evidence = globalThis.ScoldEvidence?.outcomeEvidence(step.tool, result);
         if (evidence) result += '\nObserved evidence: ' + evidence;
+        if (policy) run.ledger.push(policy.ledgerEntry(step, batchFailed ? 'failed' : 'completed'));
         record((batchFailed ? 'Needs review ' : 'Completed ') + describeAgentStep(step));
         observations.push(describeAgentStep(step) + ': ' + result);
         hasExecuted = true;
@@ -745,7 +783,14 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       addResumeTaskControl(answer, saved, run.currentStep ? 'Review / continue task' : 'Retry / continue task');
       setAgentMood('sad', 'Needs attention');
     }
-  } finally { stop.remove(); if (activeAgentRun === run) activeAgentRun = null; persistAgentThread(); }
+  } finally {
+    stop.remove();
+    const status = run.stopped ? 'paused' : run.outcome || 'failed';
+    try { await window.fluffy.agentState?.('save', 'taskMetrics', { id: run.taskId, status,
+      kind: run.outcome === 'delegated' ? 'desktop' : 'tools', elapsedMs: Date.now() - run.startedAt, retries: run.retries }); } catch {}
+    if (activeAgentRun === run) activeAgentRun = null;
+    persistAgentThread();
+  }
 }
 
 // Export the pure plan helpers for the offline Node test suite.

@@ -278,7 +278,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
         const handle = capture.sourceId.match(/^window:(\d+):/);
         return handle ? frameSignature(await captureWithHelper(handle[1])) : null;
       }
-      const source = (await windows({ width: 1280, height: 800 })).find(item => item.id === capture.sourceId);
+      const source = (await windows({ width: 320, height: 200 })).find(item => item.id === capture.sourceId);
       return source ? frameSignature(source.thumbnail) : null;
     }, () => { changed = true; controller.abort(); });
     try {
@@ -313,20 +313,20 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
         (directions.length ? '\nNew user directions (highest-priority task updates): ' + JSON.stringify(directions) : '') +
         '\nSuggest the next step.';
       let output = await requestDesktopDecision(requestModel, settings, key, instructions, [{ role: 'user', content: message }],
-        capture.image, controller.signal, useDeliberateDecision(prompt, progress, payload?.recovery === true));
+        capture.image, controller.signal, useDeliberateDecision(prompt, progress, payload?.recovery === true), payload?.taskId || '');
       let proposed;
       try { proposed = parseDecision(output); } catch {}
       if (proposed?.status === 'done') {
         try {
           const verificationGoal = directions.length ? prompt + '\nLatest user directions: ' + directions.join('\n') : prompt;
-          const verification = await verifyDesktopOutcome(settings, key, capture.image, verificationGoal, progress, capture.elements, controller.signal);
+          const verification = await verifyDesktopOutcome(settings, key, capture.image, verificationGoal, progress, capture.elements, controller.signal, undefined, payload?.taskId || '');
           if (verification.complete) {
             output = JSON.stringify({ ...proposed, summary: verification.evidence || proposed.summary });
           } else {
             const retryMessage = message + '\nThe independent check did not establish completion. Evidence: ' + verification.evidence +
               '\nUnmet requirements: ' + JSON.stringify(verification.missing) + '. Replan using the current image.';
             output = await requestDesktopDecision(requestModel, settings, key, instructions, [{ role: 'user', content: retryMessage }],
-              capture.image, controller.signal, true);
+              capture.image, controller.signal, true, payload?.taskId || '');
             let revised;
             try { revised = parseDecision(output); } catch {}
             if (!revised || revised.status === 'done') output = JSON.stringify({ status: 'needs_user', actions: [],

@@ -7,6 +7,9 @@ const presets = {
   local: { base: 'http://127.0.0.1:11434/v1', mode: 'chat-completions', model: '' }
 };
 const { readModelStream } = require('./model-stream');
+const { usageFromResponse } = require('./quality-metrics');
+const { ProviderHealth, isTemporaryFailure } = require('./provider-health');
+const providerHealth = new ProviderHealth();
 let modelObserver = null;
 let fallbackKeyProvider = null;
 function setModelObserver(observer) { modelObserver = observer; }
@@ -103,7 +106,7 @@ function modelFetch(endpoint, options) {
   return globalThis.fetch(endpoint, options);
 }
 
-async function fetchWithRetry(endpoint, options, signal, interactiveGroq = false, onAttempt = null) {
+async function fetchWithRetry(endpoint, options, signal, interactiveGroq = false, onAttempt = null, preferFallback = false) {
   const retries = interactiveGroq ? 1 : MAX_RETRIES;
   for (let attempt = 0; attempt <= retries; attempt++) {
     onAttempt?.(attempt);
@@ -119,7 +122,7 @@ async function fetchWithRetry(endpoint, options, signal, interactiveGroq = false
     try {
       const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       const response = await modelFetch(endpoint, { ...options, signal: requestSignal });
-      if (response.ok || !RETRYABLE_STATUS.has(response.status) || attempt === retries) return response;
+      if (response.ok || !RETRYABLE_STATUS.has(response.status) || attempt === retries || preferFallback) return response;
       let delay = retryDelay(response, attempt);
       // Retry one short, explicitly reported wait. Longer or unknown waits are
       // surfaced immediately and cancellation also interrupts the wait.
@@ -131,6 +134,7 @@ async function fetchWithRetry(endpoint, options, signal, interactiveGroq = false
       await abortableDelay(delay, signal);
     } catch (error) {
       if (signal?.aborted) throw new Error('Request cancelled.');
+      if (preferFallback) throw new Error(timedOut ? 'The model provider timed out.' : 'Could not reach the model provider: ' + (error.message || 'network error'));
       if (timedOut && attempt === retries) {
         throw new Error('The model provider timed out after 90 seconds. Retry the task or switch providers.');
       }
@@ -217,7 +221,8 @@ async function requestModelCore(settings, key, instructions, messages, image = n
   const priorAttempts = options._attemptCount || 0;
   const response = await fetchWithRetry(endpoint, { method: 'POST', headers, body: JSON.stringify(body) }, signal, provider === 'groq', attempt => {
     options._attemptCount = priorAttempts + attempt + 1;
-  });
+    if (options._trace) options._trace.calls++;
+  }, Boolean(settings.fallbackProvider && settings.fallbackProvider !== provider));
   if (streaming && response.ok && response.body?.getReader) {
     try { return await readModelStream(response.body, options.onDelta); }
     catch (error) {
@@ -232,6 +237,12 @@ async function requestModelCore(settings, key, instructions, messages, image = n
     }
   }
   const data = await response.json().catch(() => ({}));
+  if (options._trace && response.ok) {
+    const usage = usageFromResponse(data);
+    options._trace.inputTokens += usage.inputTokens;
+    options._trace.outputTokens += usage.outputTokens;
+    if (usage.cost != null) options._trace.cost = (options._trace.cost || 0) + usage.cost;
+  }
   if (!response.ok) {
     const error = new Error(formatProviderError(provider, response.status, data));
     if (provider === 'groq' && response.status === 400 &&
@@ -250,31 +261,41 @@ async function requestModelCore(settings, key, instructions, messages, image = n
 
 async function requestModel(settings, key, instructions, messages, image = null, signal = null, options = {}) {
   const started = Date.now();
+  const trace = { calls: 0, inputTokens: 0, outputTokens: 0, cost: null, provider: settings.provider };
+  options = { ...options, _trace: trace };
+  const target = String(settings.fallbackProvider || '');
+  const canFallback = Boolean(target && target !== settings.provider && presets[target] && fallbackKeyProvider);
+  const healthKey = JSON.stringify(providerConfig(settings));
   let success = false;
   try {
-    try {
-      const result = await requestModelWithDeadline(settings, key, instructions, messages, image, signal, options);
-      success = true;
-      return result;
-    } catch (error) {
-      const target = String(settings.fallbackProvider || '');
-      const eligible = target && target !== settings.provider && fallbackKeyProvider &&
-        /HTTP (?:408|429|500|502|503|504)|could not reach the model provider|provider timed out|model did not respond within/i.test(error.message || '') &&
-        error.message !== 'Request cancelled.' && !signal?.aborted;
-      if (!eligible) throw error;
-      const next = presets[target];
-      if (!next) throw error;
-      const fallback = { ...settings, provider: target, model: next.model, apiBase: next.base, apiMode: next.mode };
-      const fallbackKey = await fallbackKeyProvider(target);
-      const result = await requestModelWithDeadline(fallback, fallbackKey, instructions, messages, image, signal,
-        { ...options, responseFormat: target === 'groq' ? undefined : options.responseFormat, _attemptCount: 0 });
-      success = true;
-      options.onProviderFallback?.(target);
-      return result;
-    }
+    let primaryError;
+    if (!canFallback || providerHealth.available(healthKey)) {
+      try {
+        const result = await requestModelWithDeadline(settings, key, instructions, messages, image, signal, options);
+        providerHealth.success(healthKey);
+        success = true;
+        return result;
+      } catch (error) {
+        primaryError = error;
+        if (signal?.aborted || !isTemporaryFailure(error) || !canFallback) throw error;
+        providerHealth.failure(healthKey);
+      }
+    } else primaryError = new Error('The primary provider is temporarily unavailable.');
+    const next = presets[target];
+    const fallback = { ...settings, provider: target, model: next.model, apiBase: next.base, apiMode: next.mode, fallbackProvider: '' };
+    const fallbackKey = await fallbackKeyProvider(target);
+    if (!fallbackKey && target !== 'local') throw primaryError;
+    const result = await requestModelWithDeadline(fallback, fallbackKey, instructions, messages, image, signal,
+      { ...options, _attemptCount: 0 });
+    success = true;
+    trace.provider = target;
+    options.onProviderFallback?.(target);
+    return result;
   } finally {
-    try { modelObserver?.({ provider: settings.provider, task: options.task || 'model', ms: Date.now() - started,
-      success, retries: Math.max(0, (options._attemptCount || 1) - 1), cost: null }); } catch {}
+    try { modelObserver?.({ provider: trace.provider, task: options.task || 'model',
+      taskId: String(options.taskId || '').slice(0,100), ms: Date.now() - started, success,
+      calls: trace.calls, retries: Math.max(0, trace.calls - 1), cost: trace.cost,
+      inputTokens: trace.inputTokens, outputTokens: trace.outputTokens }); } catch {}
   }
 }
 async function requestModelWithDeadline(settings, key, instructions, messages, image = null, signal = null, options = {}) {

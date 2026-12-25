@@ -27,22 +27,30 @@ function maskFrameSignature(signature, windows, display) {
 }
 function watchSelectedFrame(initial, read, onChange, intervalMs = 650) {
   if (!initial) return () => {};
-  let stopped = false, busy = false, changes = 0, missing = 0;
-  const timer = setInterval(async () => {
-    if (stopped || busy) return;
-    busy = true;
+  let stopped = false, changes = 0, missing = 0, idle = 0, timer;
+  const schedule = () => {
+    // Back off stable screens. Confirm a potential change promptly.
+    const delay = intervalMs < 100 ? intervalMs : changes || missing ? Math.min(intervalMs, 250)
+      : Math.min(1800, intervalMs + Math.floor(idle / 3) * 250);
+    timer = setTimeout(sample, delay);
+  };
+  async function sample() {
+    if (stopped) return;
     try {
       const frame = await read();
       if (stopped) return;
       const diff = frameDifference(initial, frame);
       missing = frame == null ? missing + 1 : 0;
       changes = diff != null && diff > 0.035 ? changes + 1 : 0;
+      idle = changes || missing ? 0 : Math.min(30, idle + 1);
       if (changes >= 2 || missing >= 2) {
-        stopped = true; clearInterval(timer); onChange(missing >= 2 ? 'unavailable' : 'changed');
+        stopped = true; onChange(missing >= 2 ? 'unavailable' : 'changed'); return;
       }
-    } catch {} finally { busy = false; }
-  }, intervalMs);
-  return () => { stopped = true; clearInterval(timer); };
+    } catch {}
+    if (!stopped) schedule();
+  }
+  schedule();
+  return () => { stopped = true; clearTimeout(timer); };
 }
 // Renderer previews use a small local sample to detect changes after input.
 async function previewSignature(dataUrl) {

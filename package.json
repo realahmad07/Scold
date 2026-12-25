@@ -10,7 +10,9 @@
     "start": "electron .",
     "predist:win": "node build-native.js",
     "dist:win": "electron-builder --win nsis --publish never",
-    "test": "node --test"
+    "test": "node --test",
+    "benchmark:tasks": "node scripts/benchmark-tasks.js",
+"regression:tasks": "node scripts/benchmark-tasks.js --check"
   },
   "dependencies": {
     "docx": "^9.19.0",
@@ -56,7 +58,8 @@
       "*.js",
       "*.html",
       "*.css",
-      "assets/**/*"
+      "assets/**/*",
+      "plugins/**/*.js"
     ],
     "win": {
       "icon": "assets/fluffy.ico",

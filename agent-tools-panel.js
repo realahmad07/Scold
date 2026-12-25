@@ -11,7 +11,7 @@
     const state = await api('list');
     const connectors = await window.fluffy.connectors('list');
     el('connector-status').textContent = connectors.length ? 'Configured: ' + connectors.join(', ') : 'No services configured.';
-    for (const id of ['memory-list', 'skill-list', 'job-list', 'metric-list']) el(id).replaceChildren();
+    for (const id of ['memory-list', 'skill-list', 'job-list', 'metric-list', 'task-metric-list']) el(id).replaceChildren();
     el('writing-text').value = state.preferences.writing || '';
     el('cursor-overlay-enabled').checked = state.preferences.cursorOverlay !== false;
     el('proactive-enabled').checked = state.preferences.proactive === true;
@@ -46,15 +46,23 @@
       }), button('Remove', async () => { await api('remove', 'jobs', job.id); await refresh(); }));
       el('job-list').append(row);
     }
+    const summary = ScoldQuality.summarizeTasks(state.taskMetrics || []);
+    const taskRow = document.createElement('p');
+    const ms = value => value == null ? '—' : Math.round(value) + ' ms';
+    taskRow.textContent = summary.completed + ' completed · ' + summary.failed + ' failed · ' +
+      (summary.successRate == null ? '—' : Math.round(summary.successRate * 100) + '% success') +
+      ' · median ' + ms(summary.medianMs) + ' · p95 ' + ms(summary.p95Ms) + ' · ' + summary.retries + ' retries' +
+      ' · reported cost ' + (summary.cost == null ? 'unavailable' : summary.cost.toFixed(4));
+    el('task-metric-list').append(taskRow);
     const groups = new Map();
     for (const m of state.metrics) {
       const key = m.provider + ' / ' + m.task;
-      const group = groups.get(key) || { count: 0, ok: 0, ms: 0 };
-      group.count++; group.ok += Number(m.success); group.ms += m.ms; groups.set(key, group);
+      const group = groups.get(key) || { count: 0, ok: 0, times: [] };
+      group.count++; group.ok += Number(m.success); group.times.push(m.ms); groups.set(key, group);
     }
     for (const [key, g] of groups) {
       const row = document.createElement('p'); row.textContent = key + ' · ' + g.ok + '/' + g.count +
-        ' successful · ' + Math.round(g.ms / g.count) + ' ms average';
+        ' successful · median ' + ms(ScoldQuality.percentile(g.times,.5)) + ' · p95 ' + ms(ScoldQuality.percentile(g.times,.95));
       el('metric-list').append(row);
     }
   }

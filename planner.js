@@ -1,12 +1,14 @@
 const { ipcMain } = require('electron');
 const { requestModel, providerDestination } = require('./model-client');
-const { fastDecision, hasSeparateModel } = require('./decision-models');
+const { fastDecision, hasSeparateModel, roleSettings } = require('./decision-models');
 const { validatePlan } = require('./plan-validation');
 const { runParallelAnalysis } = require('./parallel-analysis');
 const { DecisionCache } = require('./decision-cache');
 const { partialChatReply } = require('./model-stream');
 const { verifyToolOutcome } = require('./outcome-verification');
 const { planningSettings, isComplexTask } = require('./model-routing');
+const { assessPlan, cleanLedger } = require('./decision-policy');
+const { validateInput } = require('./plugin-sdk');
 
 const activeRequests = new Map();
 
@@ -40,7 +42,7 @@ function plannerOutputBudget(prompt, payload, workspaceContext) {
   const multiSlideRequest = /\b(?:slides?|presentation)\b/i.test(prompt);
   return prompt.length > 3000 || workspaceContext.length > 8000 || requestedWords > 500 || multiSlideRequest ? 768 : 384;
 }
-function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', getSkills = () => [], getConnectorNames = () => [] }) {
+function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', getSkills = () => [], getConnectorNames = () => [], getPluginTools = () => [] }) {
   const cache = new DecisionCache();
   ipcMain.on('fluffy:agent:cancel', (event, taskId) => {
     const id = String(taskId || '').trim();
@@ -56,7 +58,7 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
     try {
       const settings = readSettings(), key = await modelKey(settings);
       if (controller.signal.aborted) throw new Error('Request cancelled.');
-      return await verifyToolOutcome(settings, key, payload.goal, payload.observations, controller.signal);
+      return await verifyToolOutcome(settings, key, payload.goal, payload.observations, controller.signal, undefined, taskId);
     } finally { if (activeRequests.get(id) === controller) activeRequests.delete(id); }
   });
   ipcMain.handle('fluffy:agent:parallel', async (event, payload) => {
@@ -89,12 +91,12 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
     if (!prompt) throw new Error('Enter a request first.');
     // An explicit command already selects the desktop route. The screen agent
     // still validates the command and obtains the required preview approval.
-    if ((/^\/desktop(?:\s|$)/i.test(prompt) || explicitlyTargetsDesktop(prompt, payload?.selectedDesktopTarget)) && !payload?.verifyCompletion &&
+    if (!payload?.ledger?.length && (/^\/desktop(?:\s|$)/i.test(prompt) || explicitlyTargetsDesktop(prompt, payload?.selectedDesktopTarget)) && !payload?.verifyCompletion &&
         !(Array.isArray(payload?.observations) && payload.observations.length)) {
       return { output: JSON.stringify({ route: 'desktop', reply: 'I’ll use the Windows desktop.', steps: [], continue: false }),
         provider: providerDestination(settings) };
     }
-    if (!payload?.verifyCompletion && !payload?.recovery && !(payload?.observations || []).length) {
+    if (!payload?.ledger?.length && !payload?.verifyCompletion && !payload?.recovery && !(payload?.observations || []).length) {
       const app = prompt.match(/^(?:please\s+)?(?:open|launch|start)\s+(notepad|calculator|explorer|word|excel|powerpoint|chrome|google chrome|edge|microsoft edge)(?:\s+(?:on|in)\s+(?:windows|this pc|my pc))?[.!?]?$/i);
       if (app) return { output: JSON.stringify({ route: 'tools', reply: 'Opening ' + app[1] + '.', steps: [{ tool: 'open_app', args: { name: app[1] } }], continue: false }),
         provider: providerDestination(settings) };
@@ -161,6 +163,10 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
     ].join('\n');
     instructions += '\nGoogle connector writes support gmail {to,subject,text} to create a draft, gcalendar {title,start,end,text?} to create an event with timezone offsets, and gdrive {filename,text} to create a text file. Use parallel_work({tasks:[{id,prompt,dependsOn:[],kind:"analysis"|"browser",steps:[{type:"search",query}]}]}) for independent research. Browser steps may be search, navigate with url, or read. Dependencies complete first.';
 
+    instructions += '\nFor ambiguous or recovering tasks, include an optional decision object with confidence high, medium or low, the intended goal, and the next evidence needed. If confidence is low, gather information with a read-only step or ask a focused question before taking action.';
+    const pluginTools = getPluginTools();
+    if (pluginTools.length) instructions += '\nAvailable contributor tools. Use plugin_run({name,args}) with the declared input fields: ' + JSON.stringify(pluginTools);
+    const ledger = cleanLedger(payload?.ledger);
     let history = (Array.isArray(payload?.history) ? payload.history : []).slice(-12).map(item => ({
       role: item.role === 'assistant' ? 'assistant' : 'user',
       content: String(item.content || '').slice(0, 8000)
@@ -187,9 +193,10 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
       'Currently selected desktop target, if any: ' + (desktopTarget || 'none selected') + '\n' +
       (workspaceContext ? 'User-authored Space context (apply as task preferences and project background):\n' + workspaceContext + '\n\n' : '') +
       'Request:\n' + prompt +
-      (observations.length ? '\n\nCompleted steps and selected content:\n' + observations.join('\n\n') : '');
+      (observations.length ? '\n\nCompleted steps and selected content:\n' + observations.join('\n\n') : '') +
+      (ledger.length ? '\n\nAction ledger (fingerprint, tool, status): ' + JSON.stringify(ledger) : '');
     const taskId = String(payload?.taskId || '').trim().slice(0, 96);
-    const cacheKey = !payload?.verifyCompletion && !payload?.recovery && !observations.length
+    const cacheKey = !ledger.length && !payload?.verifyCompletion && !payload?.recovery && !observations.length
       ? cache.key({ provider: settings.provider, model: settings.model, roles: settings.roleModels, input, history }) : null;
     const cached = cacheKey && cache.get(cacheKey);
     if (cached) return { output: cached, provider: providerDestination(settings) };
@@ -201,8 +208,8 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
     if (requestKey) activeRequests.set(requestKey, controller);
     try {
       const key = await modelKey(settings);
-      const fast = hasSeparateModel(settings, 'fast') && !isComplexTask(prompt, payload) && !payload?.verifyCompletion && !payload?.recovery && !observations.length && prompt.length < 500
-        ? await fastDecision(settings, key, history, input, controller.signal) : null;
+      const fast = hasSeparateModel(settings, 'fast') && !isComplexTask(prompt, payload) && !payload?.verifyCompletion && !payload?.recovery && !observations.length && !ledger.length && prompt.length < 500
+        ? await fastDecision(settings, key, history, input, controller.signal, taskId) : null;
       if (controller.signal.aborted) throw new Error('Request cancelled.');
       const messages = [...history, { role: 'user', content: input }];
       let output = fast;
@@ -214,7 +221,7 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
         let providerRepaired = false;
         try {
           output = await requestModel(planSettings, key, instructions, messages, null, controller.signal,
-            { responseFormat: 'json', reasoningEffort: effort, maxOutputTokens, deadlineMs: 25000, task: 'planning',
+            { responseFormat: 'json', reasoningEffort: effort, maxOutputTokens, deadlineMs: 25000, task: 'planning', taskId,
               onProviderFallback: provider => event.sender.send?.('fluffy:agent:progress', { taskId, text: 'The primary provider is unavailable. Continuing with ' + provider + '.' }),
               onDelta: (_delta, raw) => {
                 const reply = partialChatReply(raw);
@@ -238,7 +245,25 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
         }
       }
       if (!output) output = await requestModel(planSettings, key, instructions, messages, null, controller.signal,
-        { responseFormat: 'json', deadlineMs: 30000 });
+        { responseFormat: 'json', deadlineMs: 30000, task: 'planning', taskId });
+      {
+        let assessment = assessPlan(validatePlan(output), ledger);
+        if (!assessment.accepted) {
+          output = await requestModel(roleSettings(planSettings, 'deep'), key, instructions +
+            '\nCorrect the next step using the observed action ledger. Avoid repeating completed or uncertain writes. Return a valid plan.',
+            [...messages, { role: 'assistant', content: String(output).slice(0, 3000) },
+              { role: 'user', content: 'Decision checks: ' + assessment.problems.join(' ') }],
+            null, controller.signal, { responseFormat: 'json', maxOutputTokens, deadlineMs: 20000, task: 'decision-repair', taskId });
+          assessment = assessPlan(validatePlan(output), ledger);
+          if (!assessment.accepted) throw new Error('The proposed action repeats a failed or uncertain step. No new action was run.');
+        }
+      }
+      const checked = validatePlan(output);
+      for (const step of checked.steps.filter(x => x.tool === 'plugin_run')) {
+        const tool = pluginTools.find(x => x.name === step.args.name);
+        if (!tool) throw new Error('The proposed integration is unavailable. No action was run.');
+        validateInput(tool, step.args.args);
+      }
       if (cacheKey && !controller.signal.aborted) cache.put(cacheKey, output);
       return { output, provider: providerDestination(settings) };
     } catch (error) {

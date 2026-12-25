@@ -1,7 +1,7 @@
 'use strict';
 
 const tools = new Set(['create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file',
-  'connector_read', 'connector_write',
+  'connector_read', 'connector_write', 'plugin_run',
   'research_sources',
   'parallel_analyze', 'parallel_work',
   'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document',
@@ -18,6 +18,7 @@ function validStep(step) {
   if (!object(step) || !tools.has(step.tool) || !object(step.args)) return false;
   const a = step.args;
   switch (step.tool) {
+    case 'plugin_run': return text(a.name) && object(a.args);
     case 'connector_read': case 'connector_write':
       if (!['gmail', 'gcalendar', 'gdrive', 'outlook', 'onedrive', 'teams', 'slack', 'notion', 'dropbox'].includes(a.name)) return false;
       if (step.tool === 'connector_read') return a.query == null || typeof a.query === 'string';

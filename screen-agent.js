@@ -9,6 +9,7 @@ function saveScreenTaskCheckpoint(task, state = 'ready') {
   if (!task) return null;
   const checkpoint = {
     version: 1, taskId: task.taskId ||= 'desktop-' + (globalThis.crypto?.randomUUID?.() || Date.now()),
+    startedAt: task.startedAt ||= Date.now(),
     text: String(task.text || '').slice(0, 8000),
     mode: task.mode || 'ask', fullDesktop: task.fullDesktop === true,
     displayId: String(task.displayId || ''), sourceId: String(task.sourceId || ''),
@@ -59,7 +60,7 @@ function restoreScreenTaskCheckpoint(saved = null) {
     if (activeScreenTask) return;
     button.disabled = true;
     const task = {
-      taskId: checkpoint.taskId, text: checkpoint.text, body: $('#agent-thread'), answer: card, mode: checkpoint.mode || 'ask',
+      taskId: checkpoint.taskId, startedAt: checkpoint.startedAt, text: checkpoint.text, body: $('#agent-thread'), answer: card, mode: checkpoint.mode || 'ask',
       fullDesktop: checkpoint.fullDesktop === true, displayId: checkpoint.displayId || null,
       sourceId: checkpoint.sourceId || null, progress: (checkpoint.progress || []).slice(-40),
       pendingDirections: (checkpoint.pendingDirections || []).slice(-8),
@@ -322,6 +323,9 @@ function finishScreenTask(task, message, mood = 'idle') {
   task.captureId = null;
   if (activeScreenTask === task) activeScreenTask = null;
   task.answer.textContent = message;
+  const status = task.stopped ? 'paused' : task.mode === 'plan' ? 'planned' : mood === 'happy' ? 'completed' : 'failed';
+  if (task.taskId) window.fluffy.agentState?.('save', 'taskMetrics', { id: task.taskId, kind: 'desktop', status,
+    elapsedMs: Date.now() - (task.startedAt || Date.now()), retries: (task.frameRetries || 0) + (task.recoveryAttempts || 0) }).catch(() => {});
   if (task.stopped || mood === 'sad') saveScreenTaskCheckpoint(task, task.stopped ? 'paused' : 'failed');
   else clearScreenTaskCheckpoint(task.spaceId || activeSpaceId || 'personal');
   if (task.progress.length) {
@@ -489,7 +493,7 @@ async function previewScreenRound(task) {
       try {
         const directions = task.pendingDirections.slice(0, 8);
         const result = await window.fluffy.analyzeDesktopWindow({
-          captureId: capture.captureId, prompt: task.text, progress: task.progress,
+          captureId: capture.captureId, taskId: task.taskId, prompt: task.text, progress: task.progress,
           directions, backgroundControl: task.backgroundControl,
           recovery: !!task.unchanged || !!task.recoveryAttempts || directions.length > 0,
           workspaceContext: typeof getActiveSpaceContext === 'function' ? getActiveSpaceContext() : ''

@@ -12,7 +12,7 @@ function hasSeparateModel(settings, role) {
 function parseDecision(text) {
   return JSON.parse(String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
 }
-async function fastDecision(settings, key, history, input, signal) {
+async function fastDecision(settings, key, history, input, signal, taskId = '') {
   const instructions = [
     'Interpret the user goal in context. Return JSON only.',
     'For a simple request return {"route":"chat|tools|desktop","reply":"...","steps":[],"continue":false}.',
@@ -28,7 +28,7 @@ async function fastDecision(settings, key, history, input, signal) {
   const timer = setTimeout(abort, 3500);
   try {
     const raw = await requestModel(roleSettings(settings, 'fast'), key, instructions,
-      [...history, { role: 'user', content: input }], null, controller.signal, { responseFormat: 'json', maxOutputTokens: 384 });
+      [...history, { role: 'user', content: input }], null, controller.signal, { responseFormat: 'json', maxOutputTokens: 384, task: 'fast-decision', taskId });
     const plan = parseDecision(raw);
     const allowed = ['open_app', 'open_url', 'browser_search', 'browser_youtube_play', 'browser_media'];
     if (!['chat', 'tools', 'desktop'].includes(plan.route) || !Array.isArray(plan.steps) || typeof plan.reply !== 'string') return null;

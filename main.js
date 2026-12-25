@@ -8,6 +8,7 @@ const { registerBrowser } = require('./browser');
 const { registerDocuments, getChosenFolder } = require('./documents');
 const { registerArtifacts } = require('./artifacts');
 const { registerPlanner } = require('./planner');
+const { loadBundledPlugins, registerPlugins } = require('./plugin-sdk');
 const { registerWorkspace } = require('./workspace');
 const { registerOffice } = require('./office');
 const { sizes, appearanceSettings, readAppearance, updateImage, registerCompanionConfig } = require('./companion-config');
@@ -34,9 +35,11 @@ const dataPath = name => path.join(app.getPath('userData'), name);
 const secretPath = provider => dataPath('provider-' + provider + '.bin');
 const providerKeys = new ProviderKeys(app.getPath('userData'), safeStorage, presets);
 const agentState = registerAgentState(dataPath('agent-state.json'));
+const plugins = loadBundledPlugins();
+registerPlugins(ipcMain, plugins);
 const getConnectorNames = registerConnectors(app.getPath('userData'));
 const modelClient = require('./model-client');
-modelClient.setModelObserver(metric => agentState.put('metrics', metric, 500));
+modelClient.setModelObserver(metric => agentState.recordMetric(metric));
 modelClient.setFallbackKeyProvider(provider => providerKeys.read(provider));
 
 function readSettings() {
@@ -252,7 +255,7 @@ registerArtifacts(() => agentWindow);
 registerWorkspace({ getChosenFolder });
 registerOffice({ getWindow: () => agentWindow, getSettings: readSettings });
 registerCompanionConfig({ getWindow: () => agentWindow, readSettings });
-registerPlanner({ readSettings, modelKey, getMemoryContext: () => agentState.context(), getSkills: () => agentState.data.skills, getConnectorNames });
+registerPlanner({ readSettings, modelKey, getMemoryContext: () => agentState.context(), getSkills: () => agentState.data.skills, getConnectorNames, getPluginTools: () => plugins.list() });
 
 if (!instance) app.quit();
 else {
@@ -279,7 +282,7 @@ else {
     dialog.showErrorBox('Scold could not reset local data', String(error.message || error));
     app.quit();
   });
-  app.on('before-quit', () => { quitting = true; });
+  app.on('before-quit', () => { quitting = true; try { agentState.flushMetrics(); } catch {} });
   app.on('will-quit', () => { stopWindowsVoice(); globalShortcut.unregisterAll(); tray?.destroy(); chatStore?.close(); closeManagedBrowsers?.(); });
   app.on('window-all-closed', () => {});
 }

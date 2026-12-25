@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('fluffy', {
   pickCompanionImage: () => invoke('companion:pick-image'),
   onCompanionAppearance: callback => listen('companion:appearance', callback),
   planTask: payload => invoke('agent:plan', payload),
+  runPlugin: payload => invoke('plugins:run', payload),
   verifyTask: payload => invoke('agent:verify', payload),
   onAgentProgress: callback => listen('agent:progress', callback),
   parallelAnalysis: payload => invoke('agent:parallel', payload),

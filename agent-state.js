@@ -6,12 +6,15 @@ const { randomUUID } = require('node:crypto');
 const { ipcMain } = require('electron');
 const { renameSyncWithRetry } = require('./rename-retry');
 const { validateWorkflow } = require('./workflow');
+const { cleanLedger } = require('./decision-policy');
+const { cleanTaskMetric } = require('./quality-metrics');
 
 const cleanText = (value, max) => String(value || '').trim().slice(0, max);
 class AgentState {
   constructor(file) {
     this.file = file;
-    this.data = { memory: [], jobs: [], metrics: [], skills: [], schedules: [], preferences: {}, suggestions: [] };
+    this.data = { memory: [], jobs: [], metrics: [], taskMetrics: [], skills: [], schedules: [], preferences: {}, suggestions: [] };
+    this.metricTimer = null; this.metricsDirty = false;
     try { Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (error) {
       if (error.code !== 'ENOENT') throw new Error('Could not read agent state. The existing file was preserved.');
     }
@@ -21,7 +24,19 @@ class AgentState {
     const temporary = this.file + '.tmp';
     fs.writeFileSync(temporary, JSON.stringify(this.data, null, 2), 'utf8');
     renameSyncWithRetry(temporary, this.file);
+    this.metricsDirty = false;
+    if (this.metricTimer) { clearTimeout(this.metricTimer); this.metricTimer = null; }
   }
+  recordMetric(metric) {
+    this.data.metrics.unshift({ ...metric, id: randomUUID(), updatedAt: Date.now() });
+    this.data.metrics.length = Math.min(this.data.metrics.length, 500);
+    this.metricsDirty = true;
+    if (!this.metricTimer) {
+      this.metricTimer = setTimeout(() => { this.metricTimer = null; try { this.flushMetrics(); } catch {} }, 1000);
+      this.metricTimer.unref?.();
+    }
+  }
+  flushMetrics() { if (this.metricsDirty) this.save(); }
   put(collection, item, max = 100) {
     if (!Array.isArray(this.data[collection])) throw new Error('Unknown collection.');
     const id = cleanText(item.id, 100) || randomUUID();
@@ -63,7 +78,7 @@ function registerAgentState(file) {
       if (!prompt) throw new Error('A task needs a goal.');
       return state.put('jobs', { id: item.id, prompt, state: cleanText(item.state, 30), kind: item.kind === 'desktop' ? 'desktop' : 'task',
         ...(item.kind === 'desktop' && item.desktop ? { desktop: {
-          version: 1, taskId: cleanText(item.id, 100), text: prompt.slice(0, 8000), mode: cleanText(item.mode, 20),
+          version: 1, taskId: cleanText(item.id, 100), startedAt: Number(item.desktop.startedAt) || Date.now(), text: prompt.slice(0, 8000), mode: cleanText(item.mode, 20),
           fullDesktop: item.desktop.fullDesktop === true, displayId: cleanText(item.desktop.displayId, 100),
           sourceId: cleanText(item.desktop.sourceId, 200), spaceId: cleanText(item.spaceId, 100),
           progress: (item.desktop.progress || []).slice(-40).map(x => cleanText(x, 600)),
@@ -74,7 +89,15 @@ function registerAgentState(file) {
         mode: cleanText(item.mode, 20), workspaceContext: cleanText(item.workspaceContext, 6000),
         history: (Array.isArray(item.history) ? item.history : []).slice(-12).map(row => ({
           role: row.role === 'assistant' ? 'assistant' : 'user', content: cleanText(row.content, 4000) })),
-        round: Number(item.round) || 0, observations: (item.observations || []).slice(-10).map(x => cleanText(x, 2000)) }, 100);
+        round: Number(item.round) || 0, ledger: cleanLedger(item.ledger), startedAt: Number(item.startedAt) || Date.now(), observations: (item.observations || []).slice(-10).map(x => cleanText(x, 2000)) }, 100);
+    }
+    if (collection === 'taskMetrics') {
+      const metric = cleanTaskMetric(item);
+      const calls = state.data.metrics.filter(row => row.taskId === metric.id);
+      const known = calls.map(row => row.cost).filter(value => typeof value === 'number' && value >= 0);
+      return state.put('taskMetrics', { ...metric, calls: calls.reduce((n,row) => n + (row.calls || 1), 0),
+        retries: metric.retries + calls.reduce((n,row) => n + (row.retries || 0), 0),
+        cost: known.length ? known.reduce((a,b) => a+b,0) : null }, 500);
     }
     if (collection === 'metrics') return state.put('metrics', {
       provider: cleanText(item.provider, 60), task: cleanText(item.task, 50),
