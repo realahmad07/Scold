@@ -104,6 +104,27 @@ test('a redirect waits for the old task and keeps the original goal', () => {
   assert.match(h.calls.sent[0], /Do not repeat completed actions/);
 });
 
+test('rapid voice redirects keep every direction and pass the saved checkpoint into resume', () => {
+  const h = harness();
+  const checkpoint = { taskId: 'task-7', mode: 'ask', spaceId: 'personal', state: 'paused',
+    observations: ['Created the report draft.'], ledger: [{ tool: 'create_artifact', status: 'completed' }] };
+  h.context.activeAgentRun = { prompt: 'Prepare the report' };
+  h.context.stopAgentRun = () => { h.calls.stop++; return checkpoint; };
+  h.context.sendTask = (...args) => h.calls.sent.push(args);
+  h.run("routeVoiceDirection('Add a chart')");
+  assert.equal(h.run('activeAgentRun.redirectRequested'), true);
+  h.run("routeVoiceDirection('Use blue labels')");
+  assert.match(h.run('queuedVoiceCheckpoint.prompt'), /Add a chart/);
+  assert.match(h.run('queuedVoiceCheckpoint.prompt'), /Use blue labels/);
+  h.context.activeAgentRun = null; h.context.isSubmittingTask = false;
+  h.run('drainVoiceDirection()'); h.advance(0);
+  assert.match(h.calls.sent[0][0], /Prepare the report/);
+  assert.match(h.calls.sent[0][0], /Add a chart/);
+  assert.match(h.calls.sent[0][0], /Use blue labels/);
+  assert.deepEqual(h.calls.sent[0][2].observations, ['Created the report draft.']);
+  assert.equal(h.calls.sent[0][2].ledger[0].status, 'completed');
+});
+
 test('stop and redirect cancel a submission before its agent starts', () => {
   const h = harness();
   h.context.isSubmittingTask = true; h.context.submittingPrompt = 'Write a note';
@@ -130,18 +151,22 @@ test('real stop handler cancels the active plan and saves a paused checkpoint', 
   const h = harness();
   const tools = fs.readFileSync(path.join(__dirname, '..', 'agent-tools.js'), 'utf8');
   const stop = tools.match(/function stopAgentRun\(\) \{[\s\S]*?\n\}/)[0];
-  h.context.saveAgentTaskCheckpoint = (...args) => h.calls.checkpoints.push(args);
+  h.context.saveAgentTaskCheckpoint = (...args) => {
+    h.calls.checkpoints.push(args);
+    return { taskId: args[0].taskId, state: args[1], currentStep: args[2] };
+  };
   h.context.activeAgentRun = { taskId: 'task-1', prompt: 'Write a note', currentStep: 'Planning' };
   vm.runInContext(stop, h.context);
-  h.receive({ id: 'voice', type: 'final', text: 'Stop the task' });
+  const checkpoint = vm.runInContext('stopAgentRun()', h.context);
   assert.equal(h.context.activeAgentRun.stopped, true);
   assert.deepEqual(h.calls.cancelled, ['task-1']);
   assert.equal(h.calls.checkpoints[0][1], 'paused');
+  assert.equal(checkpoint.taskId, 'task-1');
 });
 
 test('a stop while waiting for submission context prevents planning', async () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
-  const send = app.match(/async function sendTask\(text, voicePlan = null\) \{[\s\S]*?\n\}/)[0];
+  const send = app.match(/async function sendTask\(text, voicePlan = null, resumeCheckpoint = null\) \{[\s\S]*?\n\}/)[0];
   let release, planned = false, stopped = false;
   const element = { textContent: '' };
   const context = vm.createContext({
@@ -161,4 +186,28 @@ test('a stop while waiting for submission context prevents planning', async () =
   assert.equal(planned, false);
   assert.equal(stopped, true);
   assert.match(element.textContent, /stopped before planning/);
+});
+
+test('sendTask resumes a redirect checkpoint in its saved mode without re-reading Office context', async () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const send = app.match(/async function sendTask\(text, voicePlan = null, resumeCheckpoint = null\) \{[\s\S]*?\n\}/)[0];
+  let runArgs, officeReads = 0;
+  const element = { textContent: '' };
+  const context = vm.createContext({
+    isSubmittingTask: false, submissionCancelled: false, submittingPrompt: '',
+    activeAgentRun: null, activeScreenTask: null,
+    $$: () => [], $: () => ({ value: 'act' }), recordActivity() {},
+    addMessage: () => element, persistAgentThread() {}, setAgentMood() {},
+    isLocalOfficeCommand: () => false,
+    takeOfficeContext: async () => { officeReads++; return { kind: 'word' }; },
+    runAgentTask: async (...args) => { runArgs = args; }, drainVoiceDirection() {}
+  });
+  vm.runInContext(send, context);
+  const checkpoint = { taskId: 'resume-1', mode: 'ask', observations: ['A file was created.'], ledger: [] };
+  assert.equal(await vm.runInContext("sendTask('Continue the report', null, resumeCheckpoint)",
+    Object.assign(context, { resumeCheckpoint: checkpoint })), true);
+  assert.equal(officeReads, 0);
+  assert.equal(runArgs[3], 'ask');
+  assert.equal(runArgs[4], null);
+  assert.equal(runArgs[5], checkpoint);
 });

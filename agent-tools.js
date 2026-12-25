@@ -238,8 +238,9 @@ function stopAgentRun() {
   try { window.fluffy.cancelAgentTask?.(run.taskId); run.voicePlan?.cancel?.(); } catch {}
   run.workerController?.abort();
   for (const id of run.workerIds || []) window.fluffy.cancelAgentTask(id);
-  saveAgentTaskCheckpoint(run, 'paused', run.currentStep || '');
+  const checkpoint = saveAgentTaskCheckpoint(run, 'paused', run.currentStep || '');
   run.resolveChoice?.(false);
+  return checkpoint;
 }
 async function reviewObservation(answer, value, provider, run) {
   const panel = document.createElement('div'); panel.className = 'observation-preview'; panel.dataset.private = 'true';
@@ -383,7 +384,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
     outcome: null, retries: 0, stateMachine: new globalThis.ScoldTaskStateMachine.TaskStateMachine()
   };
   let verifying = false;
-  let hasExecuted = !!resumeCheckpoint?.observations?.length;
+  let hasExecuted = observations.length > 0 || (resumeCheckpoint?.ledger || []).some(entry =>
+    entry.status === 'completed' || entry.status === 'uncertain');
   let lastBatch = new Set();
   let recoveryRounds = 0;
   let recovering = resumeCheckpoint?.state === 'executing' || !!resumeCheckpoint?.currentStep;
@@ -835,8 +837,9 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           setPhase('paused', 'User stopped the task');
           const saved = saveAgentTaskCheckpoint(run, 'paused', run.currentStep || '');
           setAgentMood('paused', 'Task paused');
-          answer.append(document.createTextNode(' Task paused. You can continue it when ready.'));
-          addResumeTaskControl(answer, saved, 'Resume task');
+          answer.append(document.createTextNode(run.redirectRequested
+            ? ' Applying your new direction next.' : ' Task paused. You can continue it when ready.'));
+          if (!run.redirectRequested) addResumeTaskControl(answer, saved, 'Resume task');
         } else {
           clearAgentTaskCheckpoint(run.spaceId);
           setPhase('completed', 'Workflow completed');
@@ -849,15 +852,17 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
     if (!['paused', 'completed', 'failed'].includes(run.stateMachine.state))
       setPhase('paused', run.stopped ? 'User stopped the task' : 'Task limit reached; waiting to continue');
     const saved = saveAgentTaskCheckpoint(run, run.stopped ? 'paused' : 'ready', run.currentStep || '');
-    answer.append(document.createTextNode(run.stopped ? ' Task paused.' : ' The 24-round task limit was reached. Continue when ready.'));
-    addResumeTaskControl(answer, saved, run.stopped ? 'Resume task' : 'Continue task');
+    answer.append(document.createTextNode(run.stopped
+      ? run.redirectRequested ? ' Applying your new direction next.' : ' Task paused.'
+      : ' The 24-round task limit was reached. Continue when ready.'));
+    if (!run.redirectRequested) addResumeTaskControl(answer, saved, run.stopped ? 'Resume task' : 'Continue task');
     if (run.stopped) setAgentMood('paused', 'Task paused');
   } catch (error) {
     if (run.stopped || /request cancelled/i.test(error.message || '')) {
       if (!['paused', 'interrupted', 'completed', 'failed'].includes(run.stateMachine.state)) setPhase('paused', 'Task cancelled');
       const saved = saveAgentTaskCheckpoint(run, 'paused', run.currentStep || '');
-      answer.append(document.createTextNode(' Task paused.'));
-      addResumeTaskControl(answer, saved, 'Resume task');
+      answer.append(document.createTextNode(run.redirectRequested ? ' Applying your new direction next.' : ' Task paused.'));
+      if (!run.redirectRequested) addResumeTaskControl(answer, saved, 'Resume task');
       setAgentMood('paused', 'Task paused');
     } else {
       if (!['failed', 'completed'].includes(run.stateMachine.state)) setPhase('failed', 'Task ended with an error');
@@ -873,6 +878,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       kind: run.outcome === 'delegated' ? 'desktop' : 'tools', elapsedMs: Date.now() - run.startedAt, firstActionMs: run.firstActionMs, retries: run.retries }); } catch {}
     if (activeAgentRun === run) activeAgentRun = null;
     persistAgentThread();
+    if (typeof drainVoiceDirection === 'function') drainVoiceDirection();
   }
 }
 

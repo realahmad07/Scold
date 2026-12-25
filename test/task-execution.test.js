@@ -128,9 +128,40 @@ test('continued and multi-step tasks retain the verification round', async () =>
   assert.equal(multi.calls.plans.length, 2);
 });
 
+test('a resumed completed ledger is independently verified even without text observations', async () => {
+  const h = harness([chat]);
+  const checks = [];
+  h.context.window.fluffy.verifyTask = async payload => {
+    checks.push(payload);
+    return { complete: true, evidence: 'The task result is present.', missing: [] };
+  };
+  await vm.runInContext("runAgentTask('Finish the task', [], testAnswer, 'ask', null, resumeCheckpoint)",
+    Object.assign(h.context, { testAnswer: element(), resumeCheckpoint: {
+      taskId: 'resume-ledger', state: 'paused', observations: [], mode: 'ask',
+      ledger: [{ tool: 'create_artifact', status: 'completed' }]
+    } }));
+  assert.equal(checks.length, 1);
+  assert.equal(checks[0].taskId, 'resume-ledger');
+  assert.equal(checks[0].goal, 'Finish the task');
+});
+
+test('a resumed uncertain action is inspected before Scold reports completion', async () => {
+  const h = harness([chat]);
+  let checks = 0;
+  h.context.window.fluffy.verifyTask = async () => { checks++; return { complete: false, evidence: 'The changed state is unknown.', missing: ['result'] }; };
+  await vm.runInContext("runAgentTask('Finish the task', [], testAnswer, 'act', null, resumeCheckpoint)",
+    Object.assign(h.context, { testAnswer: element(), resumeCheckpoint: {
+      taskId: 'resume-uncertain', state: 'paused', observations: [], mode: 'act',
+      ledger: [{ tool: 'connector_write', status: 'uncertain' }]
+    } }));
+  assert.equal(checks, 1);
+  assert.ok(h.calls.plans.length >= 1);
+});
+
 test('stopping during planning prevents tool execution', async () => {
   const h = harness([]);
-  let reject;
+  let reject, drained = 0;
+  h.context.drainVoiceDirection = () => { drained++; };
   h.context.window.fluffy.planTask = () => new Promise((_resolve, fail) => { reject = fail; });
   h.context.window.fluffy.cancelAgentTask = id => { h.calls.cancelled.push(id); reject(Error('Request cancelled.')); };
   const running = h.run();
@@ -139,6 +170,7 @@ test('stopping during planning prevents tool execution', async () => {
   assert.deepEqual(h.calls.cancelled, ['test-task']);
   assert.equal(h.calls.artifacts.length, 0);
   assert.ok(h.calls.checkpoints.includes('paused'));
+  assert.equal(drained, 1);
 });
 
 test('stopping during browser inspection never performs the click', async () => {

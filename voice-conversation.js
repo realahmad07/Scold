@@ -2,6 +2,7 @@
 // reused only when the final utterance matches the text that was planned.
 let conversationVoice = null;
 let queuedVoiceDirection = '';
+let queuedVoiceCheckpoint = null;
 let spokenVoiceText = '';
 let spokenVoiceGeneration = 0;
 let lastVoiceProgress = 0;
@@ -69,7 +70,7 @@ function routeVoiceDirection(text) {
   const direction = String(text || '').trim();
   if (!direction) return false;
   if (isVoiceStopCommand(direction)) {
-    queuedVoiceDirection = '';
+    queuedVoiceDirection = ''; queuedVoiceCheckpoint = null;
     if (isSubmittingTask && !activeAgentRun && !activeScreenTask) submissionCancelled = true;
     stopAgentRun();
     stopScreenTaskOnNavigation('Task stopped by your request.');
@@ -87,19 +88,26 @@ function routeVoiceDirection(text) {
     return true;
   }
   if (activeAgentRun || isSubmittingTask) {
-    const original = activeAgentRun?.prompt || (isSubmittingTask ? submittingPrompt : '');
-    queuedVoiceDirection = original ? original + '\nNew direction: ' + direction +
-      '\nContinue from the current state. Do not repeat completed actions. Verify any interrupted step before acting.' : direction;
+    const original = queuedVoiceDirection || activeAgentRun?.prompt || (isSubmittingTask ? submittingPrompt : '');
+    queuedVoiceDirection = (original ? original + '\nNew direction: ' : '') + direction +
+      (original ? '\nContinue from the current state. Do not repeat completed actions. Verify any interrupted step before acting.' : '');
+    queuedVoiceDirection = queuedVoiceDirection.slice(0, 16000);
     if (isSubmittingTask && !activeAgentRun) submissionCancelled = true;
-    stopAgentRun();
+    const hadActiveRun = !!activeAgentRun;
+    if (hadActiveRun) activeAgentRun.redirectRequested = true;
+    const checkpoint = stopAgentRun();
+    if (hadActiveRun) queuedVoiceCheckpoint = checkpoint
+      ? { ...checkpoint, prompt: queuedVoiceDirection } : null;
+    else if (queuedVoiceCheckpoint) queuedVoiceCheckpoint = { ...queuedVoiceCheckpoint, prompt: queuedVoiceDirection };
     return true;
   }
   return false;
 }
 function drainVoiceDirection() {
   if (!queuedVoiceDirection || isSubmittingTask || activeAgentRun || activeScreenTask) return;
-  const next = queuedVoiceDirection; queuedVoiceDirection = '';
-  setTimeout(() => { void sendTask(next); }, 0);
+  const next = queuedVoiceDirection, checkpoint = queuedVoiceCheckpoint;
+  queuedVoiceDirection = ''; queuedVoiceCheckpoint = null;
+  setTimeout(() => { void sendTask(next, null, checkpoint); }, 0);
 }
 function receiveConversationVoice(event) {
   const session = conversationVoice;

@@ -10,7 +10,7 @@ const agentTools = fs.readFileSync(path.join(__dirname, '..', 'agent-tools.js'),
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 
 test('every user prompt enters the model-led task runner without local keyword routing', () => {
-  const send = app.match(/async function sendTask\(text(?:, voicePlan = null)?\) \{[\s\S]*?\n\}/)?.[0] || '';
+  const send = app.match(/async function sendTask\(text(?:, voicePlan = null)?(?:, resumeCheckpoint = null)?\) \{[\s\S]*?\n\}/)?.[0] || '';
   assert.match(send, /runAgentTask\(text, history, answer, mode/);
   assert.doesNotMatch(send, /ScoldTaskRouting|classifyTaskIntent|routeTask\(/);
   assert.doesNotMatch(html, /task-routing\.js/);

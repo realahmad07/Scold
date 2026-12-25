@@ -68,7 +68,7 @@ test('typed messages are draft-saved and thread changes persist before model com
   assert.match(app,/function restoreComposerDraft\(value\)/);
   assert.match(app,/saveComposerDraft\(input\.value\)/);
   assert.match(app,/new MutationObserver\(scheduleThreadPersistence\)/);
-  const send=app.match(/async function sendTask\(text(?:, voicePlan = null)?\) \{[\s\S]*?\n\}/)?.[0]||'';
+  const send=app.match(/async function sendTask\(text(?:, voicePlan = null)?(?:, resumeCheckpoint = null)?\) \{[\s\S]*?\n\}/)?.[0]||'';
   assert.ok(send.indexOf('persistAgentThread()')<send.indexOf('await runAgentTask'));
 });
 

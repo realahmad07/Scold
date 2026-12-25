@@ -336,7 +336,7 @@ function initializeChatChrome() {
 // Bind frameless window controls before the rest of startup initialization.
 initializeWindowControls();
 
-async function sendTask(text, voicePlan = null) {
+async function sendTask(text, voicePlan = null, resumeCheckpoint = null) {
   text = String(text || '').trim();
   const localCommand = globalThis.ScoldLocalCommands?.parseLocalCommand(text);
   if (localCommand && !isSubmittingTask && !activeAgentRun && !activeScreenTask) {
@@ -371,14 +371,14 @@ async function sendTask(text, voicePlan = null) {
     persistAgentThread();
     setAgentMood('thinking', 'Understanding your request');
 
-    const mode = $('#task-mode').value;
-    const officeContext = await takeOfficeContext(isLocalOfficeCommand(text));
+    const mode = resumeCheckpoint?.mode || $('#task-mode').value;
+    const officeContext = resumeCheckpoint ? null : await takeOfficeContext(isLocalOfficeCommand(text));
     if (submissionCancelled) {
       answer.textContent = 'Task stopped before planning.';
       setAgentMood('paused', 'Task stopped');
       return false;
     }
-    await runAgentTask(text, history, answer, mode, officeContext, null, voicePlan);
+    await runAgentTask(text, history, answer, mode, officeContext, resumeCheckpoint, voicePlan);
   } catch (error) {
     if (answer) answer.textContent = error.message || 'The request could not be completed.';
     try { setAgentMood('sad', 'Needs attention'); } catch {}

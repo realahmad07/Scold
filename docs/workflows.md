@@ -6,7 +6,7 @@ Start with a prompt from the [README](../README.md#try-a-task). Choose **Ask fir
 
 For desktop tasks, select an app window or display under **Full desktop & app control**. Review the preview and model destination before sharing. Use **Take control** to work manually and **Return control to Fluffy** to resume with a fresh preview. Scold may pause for sensitive actions. File replacements and Office edits and saves require approval.
 
-For a stopped task, use the resume control on its task card. If an action was interrupted, inspect the current state before continuing. Voice conversation accepts stop and redirect commands, and typing remains available in the same chat.
+For a stopped task, use the resume control on its task card. If an action was interrupted, inspect the current state before continuing. Voice conversation accepts stop and redirect commands, and typing remains available in the same chat. A redirect keeps the original goal and, when a checkpoint is available, continues with saved observations, completed actions, and the task’s existing approval mode. Uncertain work is checked before Scold reports completion.
 
 
 ## Open and speak
