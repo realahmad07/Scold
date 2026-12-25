@@ -7,13 +7,14 @@
 <p align="center"><strong>Your Windows AI agent for apps, files, browser work, and everyday tasks.</strong></p>
 
 <p align="center">
+  <a href="https://github.com/realahmad07/Scold/actions/workflows/ci.yml"><img src="https://github.com/realahmad07/Scold/actions/workflows/ci.yml/badge.svg" alt="Scold CI"></a>
+  <a href="https://github.com/realahmad07/Scold/actions/workflows/windows-ci.yml"><img src="https://github.com/realahmad07/Scold/actions/workflows/windows-ci.yml/badge.svg" alt="Windows checks"></a>
   <a href="https://github.com/realahmad07/Scold/releases/latest"><img src="https://img.shields.io/badge/Download-Windows-6c4ce5?logo=windows&logoColor=white" alt="Download for Windows"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2ea44f.svg" alt="MIT license"></a>
-  <a href="https://github.com/realahmad07/Scold/actions/workflows/ci.yml"><img src="https://github.com/realahmad07/Scold/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="https://github.com/realahmad07/Scold/actions/workflows/windows-release.yml"><img src="https://github.com/realahmad07/Scold/actions/workflows/windows-release.yml/badge.svg" alt="Windows build status"></a>
 </p>
 
-<p align="center"><a href="#install-on-windows">Install</a> · <a href="#try-a-task">Try a task</a> · <a href="#what-it-does">Capabilities</a> · <a href="docs/privacy.md">Privacy</a> · <a href="docs/architecture.md">Architecture</a></p>
+<p align="center"><a href="#install-on-windows">Install</a> · <a href="#try-a-task">Try a task</a> · <a href="#what-it-does">Capabilities</a> · <a href="docs/workflow-learning.md">Workflow learning</a> · <a href="docs/meeting-assistant.md">Meetings</a> · <a href="docs/comparison-benchmarks.md">Benchmarks</a> · <a href="docs/privacy.md">Privacy</a> · <a href="SUPPORT.md">Support</a> · <a href="docs/artwork.md">Artwork</a> · <a href="docs/architecture.md">Architecture</a></p>
 
 Scold is an open-source Windows desktop agent with a floating cloud companion and a compact chat window. Ask in plain language, then let Scold use supported Windows controls, a managed browser, local files, Office, and connected services. Use text or voice, keep work in local Spaces, and pause or redirect tasks when needed.
 
@@ -30,9 +31,7 @@ Fluffy Scold is a local-first Windows desktop agent with an animated corner comp
 
 The interaction draws inspiration from [Freefall](https://github.com/walidboulanouar/freefall), Meta Muse, OpenAI Dots, Skydive, and Claude Cowork. Scold is an independent Windows desktop agent with an optional Google Apps Script cloud runner. Windows computer actions require the connected PC. Cloud tasks can use Google services while the PC is off.
 
-See [performance and decision quality](docs/performance.md) for the Skydive comparison, measured local benchmarks and live-test limitations.
-
-See [launch readiness](docs/launch-readiness.md) for measured Windows fixture results, market comparisons, unresolved release checks, and the evidence needed before a broad launch.
+See [performance and decision quality](docs/performance.md) for measured benchmarks, the Skydive comparison, and live-test limits. [Launch readiness](docs/launch-readiness.md) covers Windows fixture results and remaining release checks. The [meeting guide](docs/meeting-assistant.md) explains calendar link monitoring and current call limits.
 
 ## What it does
 
@@ -100,10 +99,9 @@ Use **Ctrl+Shift+Space** to open the chat, **Ctrl+Shift+D** to start or stop dic
 
 For continuous conversation, open the composer settings and select **Start voice conversation**. Say “stop” to stop work or give a new direction while a task runs. Select **Stop voice conversation** to turn off listening. Windows speech recognition and a matching local speech voice are required. Interim planning can use model quota, and speaker echo may affect recognition. A preview plan never runs before the final transcript matches it.
 
-<a id="try-a-task"></a>
-## 💬 Try saying
+## Try a task
 
-Choose **Ask first**, **Act and report**, or **Plan only** in task settings. Replace bracketed details with your own. For on-screen work, select the app window or display first.
+Try one of these requests. Choose **Ask first**, **Act and report**, or **Plan only** in task settings. Replace bracketed details with your own. For on-screen work, select the app window or display first.
 
 <details open>
 <summary><strong>🌍 Research and browser</strong></summary>
@@ -202,13 +200,11 @@ Choose **Ask first**, **Act and report**, or **Plan only** in task settings. Rep
 - Configure fast, complex-task and vision models in Settings when your provider supports them. The main model remains the default.
 - Review screenshots before sharing. Desktop previews are capped at 1024 × 640 pixels and encoded as JPEG at quality 70. Smaller previews can reduce upload size, although provider quota accounting varies. Small text may be harder to read.
 
-For setup, limitations and additional examples, see [Workflows](docs/workflows.md), [Workflow learning](docs/workflow-learning.md), [Desktop execution](docs/general-windows.md) and [Cloud tasks](docs/cloud-agents.md).
+For setup, limitations and more examples, see [Workflows](docs/workflows.md), [Workflow learning](docs/workflow-learning.md), [Desktop execution](docs/general-windows.md) and [Cloud tasks](docs/cloud-agents.md).
 
 For desktop work, select **Full desktop & app control** and choose the target. Review each preview before sharing it with the model. **Take control** pauses work so you can use the app; **Return control to Fluffy** resumes from a fresh preview. Office edits and file replacements require review. Cloud tasks require the separate setup described in [Cloud tasks](docs/cloud-agents.md).
 
-See the [workflow guide](docs/workflows.md) for modes, file selection, exports, voice, and recovery.
-
-
+The [workflow guide](docs/workflows.md) covers task modes, file selection, exports, voice, and recovery.
 ## Providers and data
 
 The included adapters support OpenAI, Anthropic, Google Gemini, Groq, OpenRouter and other OpenAI-compatible endpoints, plus local OpenAI-compatible servers such as Ollama. Choose **Groq** in Settings to save a Groq API key (stored separately and encrypted by Windows secure storage). Its default model is `qwen/qwen3.8-27b`, which supports text, images and tool use; model access and limits depend on your Groq account. Leave the key field blank to keep the saved key.
