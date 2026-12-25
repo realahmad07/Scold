@@ -10,6 +10,8 @@
     "start": "electron .",
     "predist:win": "node build-native.js",
     "dist:win": "electron-builder --win nsis --publish never",
+    "postdist:win": "node scripts/verify-win-package.js",
+    "verify:dist:win": "node scripts/verify-win-package.js",
     "test": "node --test",
     "benchmark:tasks": "node scripts/benchmark-tasks.js",
     "regression:tasks": "node scripts/benchmark-tasks.js --check",

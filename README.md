@@ -114,7 +114,7 @@ The Office connector uses locally running desktop Office applications. Choose an
 npm run dist:win
 ~~~
 
-The installer is written under the project’s dist folder. The build is unsigned unless a distributor supplies a signing setup. Native speech recognition depends on the languages and microphone available on the PC.
+The installer is written under the project’s dist folder. The build automatically verifies the installer, ASAR entry points, and native helper resources. Run `npm run verify:dist:win` to repeat that check. The build is unsigned unless a distributor supplies a signing setup. Native speech recognition depends on the languages and microphone available on the PC.
 
 ## Optional cloud runner
 
