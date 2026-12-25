@@ -52,8 +52,19 @@ test('workspace preview replaces only the file version that was reviewed', async
   const preview = await workspace.prepare({ name: 'notes.txt', type: 'text', content: 'after' });
   assert.equal(preview.replacing, true);
   assert.equal(preview.before, 'before');
-  assert.deepEqual(await workspace.commit(preview.id), { name: 'notes.txt', replaced: true });
+  assert.deepEqual(await workspace.commit(preview.id), { name: 'notes.txt', replaced: true, verified: true, bytes: 5 });
   assert.equal(await fs.readFile(file, 'utf8'), 'after');
+}));
+
+test('workspace reports an uncertain outcome when readback differs after a write', async () => withFolder(async (folder, workspace) => {
+  const file = path.join(folder, 'new.txt');
+  const preview = await workspace.prepare({ name: 'new.txt', type: 'text', content: 'expected' });
+  const originalRead = fs.readFile;
+  fs.readFile = async (target, ...args) => String(target) === file ? Buffer.from('changed') : originalRead(target, ...args);
+  try { await assert.rejects(workspace.commit(preview.id), /changed before verification/); }
+  finally { fs.readFile = originalRead; }
+  assert.equal(await fs.readFile(file, 'utf8'), 'expected');
+  await assert.rejects(workspace.commit(preview.id), /expired/);
 }));
 
 test('workspace refuses to overwrite a file changed after its preview', async () => withFolder(async (folder, workspace) => {

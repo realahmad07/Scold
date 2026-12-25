@@ -249,7 +249,8 @@ async function runFolderWrite(stage, step, mode, run) {
     if ((mode === 'ask' || prepared.replacing) && !await chooseRunAction(panel, prepared.replacing ? 'Replace file' : 'Create file', run)) return null;
     if (run.stopped) return null;
     const result = await window.fluffy.commitFolderWrite(prepared.id);
-    return (result.replaced ? 'Replaced ' : 'Created ') + result.name + '.';
+    return (result.replaced ? 'Replaced ' : 'Created ') + result.name + '.' +
+      (result.verified ? ' Verified ' + result.bytes + ' bytes by reading the saved file.' : ' Saved file could not be verified.');
   } finally {
     window.fluffy.discardFolderWrite(prepared.id); panel.remove();
   }

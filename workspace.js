@@ -71,22 +71,31 @@ function registerWorkspace({ getChosenFolder }) {
     const item = prepared.get(String(id)); prepared.delete(String(id));
     if (!item) throw new Error('The file preview expired. Prepare it again.');
     const stat = await info(item.file);
+    const expected = item.artifact ? await renderArtifact(item.artifact, item.extension) : Buffer.from(item.content, 'utf8');
     if (item.before !== null) {
       if (!stat?.isFile() || await fs.readFile(item.file, 'utf8') !== item.before) {
         throw new Error('The file changed after the preview. Read it again before replacing it.');
       }
       const temporary = item.file + '.' + randomUUID() + '.tmp';
       try {
-        await fs.writeFile(temporary, item.content, { encoding: 'utf8', flag: 'wx' });
+        await fs.writeFile(temporary, expected, { flag: 'wx' });
         await renameWithRetry(temporary, item.file);
       } finally {
         try { await fs.rm(temporary, { force: true }); } catch {}
       }
     } else {
-      const bytes = item.artifact ? await renderArtifact(item.artifact, item.extension) : Buffer.from(item.content, 'utf8');
-      await fs.writeFile(item.file, bytes, { flag: 'wx' });
+      await fs.writeFile(item.file, expected, { flag: 'wx' });
     }
-    return { name: item.name, replaced: item.before !== null };
+    // Verify the actual bytes after the write. A failed check leaves the outcome uncertain.
+    let actual;
+    try {
+      const saved = await info(item.file);
+      if (!saved?.isFile() || saved.size !== expected.length) throw new Error('File changed.');
+      actual = await fs.readFile(item.file);
+    }
+    catch { throw new Error('The file was written, but its contents could not be verified. Inspect it before retrying.'); }
+    if (!actual.equals(expected)) throw new Error('The file was written, but its contents changed before verification. Inspect it before retrying.');
+    return { name: item.name, replaced: item.before !== null, verified: true, bytes: actual.length };
   });
   ipcMain.on('fluffy:workspace:discard-write', (_event, id) => prepared.delete(String(id)));
 }
