@@ -31,11 +31,15 @@
     return { kind:'windows', version:1, windowTitle:clean(value.windowTitle,160), steps, ...(expected ? { expected } : {}) };
   }
   function resolveControl(step, elements) {
-    const matches = (Array.isArray(elements) ? elements : []).filter(e => e && e.enabled !== false &&
-      e.role === step.role && String(e.name || '').trim() === step.name);
-    const exact = step.automationId ? matches.filter(e => e.automationId === step.automationId) : matches;
-    if (exact.length !== 1) throw Error(exact.length ? 'The control is ambiguous: ' + step.name : 'The control was not found: ' + step.name);
-    return exact[0];
+    const available = (Array.isArray(elements) ? elements : []).filter(e => e && e.enabled !== false && e.role === step.role);
+    if (step.automationId) {
+      const identified = available.filter(e => e.automationId === step.automationId);
+      if (identified.length === 1) return identified[0];
+      if (identified.length > 1) throw Error('The control is ambiguous: ' + step.name);
+    }
+    const named = available.filter(e => String(e.name || '').trim() === step.name);
+    if (named.length !== 1) throw Error(named.length ? 'The control is ambiguous: ' + step.name : 'The control was not found: ' + step.name);
+    return named[0];
   }
   function actionFor(step, elements, values) {
     const control = resolveControl(step, elements);

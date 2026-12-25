@@ -38,8 +38,13 @@ test('Windows workflows resolve unique fresh controls and keep values out of sav
   assert.equal(JSON.stringify(w).includes('private-value'),false);
   assert.deepEqual(desktop.actionFor(step,[control],{reference:'private-value'}),
     {type:'uia_type',elementId:4,expectedName:'Reference field',text:'private-value'});
+  assert.deepEqual(desktop.actionFor(step,[{...control,id:7,name:'Reference'}],{reference:'private-value'}),
+    {type:'uia_type',elementId:7,expectedName:'Reference',text:'private-value'});
   assert.deepEqual(desktop.parameters(w),[{name:'reference',label:'Reference field'}]);
   assert.throws(()=>desktop.actionFor(step,[control,{...control,id:5}],{reference:'x'}),/ambiguous/);
+  assert.throws(()=>desktop.actionFor(step,[{...control,id:5,name:'Reference A'},{...control,id:6,name:'Reference B'}],{reference:'x'}),/ambiguous/);
+  assert.deepEqual(desktop.actionFor(step,[{...control,id:8,automationId:'changed'}],{reference:'private-value'}),
+    {type:'uia_type',elementId:8,expectedName:'Reference field',text:'private-value'});
   assert.throws(()=>desktop.actionFor(step,[],{reference:'x'}),/not found/);
   assert.throws(()=>desktop.fromControl({...control,name:'Password'},'type','value'),/non-sensitive/);
   assert.throws(()=>desktop.actionFor(step,[control],{}),/Provide/);

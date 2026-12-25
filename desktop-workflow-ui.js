@@ -36,7 +36,10 @@ async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
   for (const step of w.steps) if (step.type === 'type') ScoldDesktopWorkflow.actionFor(step,
     [{ id:0, name:step.name, role:step.role, automationId:step.automationId }], values);
   let capture = await window.fluffy.captureDesktopWindow(sourceId);
-  const expectedWasVisible = w.expected ? capture.elements.some(e => e && e.enabled !== false && e.name === w.expected.name && e.role === w.expected.role && (!w.expected.automationId || e.automationId === w.expected.automationId)) : false;
+  let expectedWasVisible = false;
+  if (w.expected) {
+    try { ScoldDesktopWorkflow.resolveControl(w.expected, capture.elements); expectedWasVisible = true; } catch {}
+  }
   try {
     const preview = document.createElement('div'), img = document.createElement('img'), note = document.createElement('p');
     img.className = 'screen-preview-image'; img.src = capture.image; img.alt = 'Local preview of the selected window';
