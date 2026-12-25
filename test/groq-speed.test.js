@@ -126,6 +126,16 @@ test('planner accepts one valid JSON object wrapped in prose and rejects ambiguo
   assert.throws(() => validatePlan(JSON.stringify(plan) + '\n' + JSON.stringify(plan)), /single complete JSON object/);
   assert.throws(() => validatePlan('The example is {not JSON} and there is no plan.'), /single complete JSON object/);
 });
+test('planner returns one unambiguous wrapped plan without spending a repair request', async () => {
+  const handlers = planner(), original = global.fetch; let calls = 0;
+  const expected = { route:'chat', reply:'Ready.', steps:[], continue:false };
+  global.fetch = async () => { calls++; return reply('Plan: ' + JSON.stringify(expected)); };
+  try {
+    const result = await handlers.get('fluffy:agent:plan')({ sender:{ id:1 } }, { prompt:'Say ready.' });
+    assert.deepEqual(validatePlan(result.output), expected);
+    assert.equal(calls,1);
+  } finally { global.fetch = original; }
+});
 test('Groq repairs a malformed plan once using low reasoning before returning', async () => {
   const handlers = planner(), original = global.fetch, bodies = [];
   global.fetch = async (_url, options) => {
