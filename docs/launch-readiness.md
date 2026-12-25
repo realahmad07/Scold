@@ -12,13 +12,15 @@ The passing offline unit suite proves code-level behavior covered by local fixtu
 
 Run `npm run smoke:fresh-profile` on Windows to launch two isolated source-build Electron sessions using a temporary profile. The first session checks the default provider and setup prompt and writes a synthetic conversation. The second checks that the conversation survives restart. The test removes its temporary profile afterward and does not use existing credentials. This covers source-build startup and local persistence. A clean-machine installer and upgrade test is still required.
 
-The latest Windows NSIS build and package verification passed. The unsigned installer was 147,701,152 bytes with SHA-256 `971D0F082D76E8A44C82890E699CC90FF72714924D9DD2072B4A00CFE449CE8C`. It was built from the working tree before the benchmark comparison changes. It was not installed.
+The latest Windows NSIS build and package verification passed. The unsigned installer was 147,701,549 bytes with SHA-256 `C9E4183BC4B2344E4DC0974F4C99144C4C09DA4AF01E7BA78395D9822938A7BD`. It was built from the working tree containing the runtime changes committed in `2d25f82`. It was not installed. A clean-commit release build and installation matrix remain necessary.
 
 ### Windows report comparison
 
 Run `npm run benchmark:windows -- --count=240 --fixture=winforms --control=strict --machine=pc1` on each test PC. Copy the JSON reports from `work/` to one machine and pass their paths to `npm run compare:windows -- report1.json report2.json`. New reports include the Git revision and a dirty-tree marker. Comparisons separate revisions, require matching fixture and control and dispatch modes, and use shared case IDs. Failed cases remain in timing summaries. Labels are supplied by the operator.
 
 A fresh 12-case strict WPF attempt stopped at the first case because the text control had no native background handle. An exploratory UI Automation value-set attempt activated the fixture, so that change was discarded. Strict mode continues to stop on such controls. The 12-case WPF run did not pass.
+
+Scold now identifies strict background support in the accessibility snapshot. A WPF preflight stopped before any action helper call. Three WinForms rechecks covering ordinary, reviewed and attachment cases passed 12 of 12 with zero target activations. These fixtures cover one PC and do not establish support for other applications. Some runs overlapped packaging, so their timings are unsuitable for a speed comparison.
 
 ## Ten launch priorities
 

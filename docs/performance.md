@@ -4,7 +4,11 @@
 
 The saved Groq Qwen 3.8 27B configuration passed 8 of 8 synthetic planning cases at corpus offset 80 on 25 December 2026. Three cases made a model request and five used local routes. Median planning time was below 1 ms and p95 was 446 ms, with no retries or provider failures. No planned actions were executed. This small sample does not establish full-task speed or general accuracy.
 
-The local automated suite passed 224 checks and the isolated Electron profile launch and restart passed. A strict WPF fixture run stopped on its first case because the text field lacked a native background handle. An exploratory UI Automation value-set activated the target window and was discarded. Strict background mode still stops on this case. See [launch readiness](launch-readiness.md) for the packaged build and comparison procedure.
+The local automated suite passed 226 checks and the isolated Electron profile launch and restart passed. A strict WPF fixture run stopped on its first case because the text field lacked a native background handle. An exploratory UI Automation value-set activated the target window and was discarded. Strict background mode still stops on this case. See [launch readiness](launch-readiness.md) for the packaged build and comparison procedure.
+
+An extended 24-case run stopped after seven attempts when Groq returned HTTP 429. Six plans were correct and one attempt failed due to provider capacity. The observed median and p95 were 260 ms and 4,441 ms, including the failed attempt and a retry. The remaining 17 cases were not run. This measures planning only. New reports include `attemptedSuccessRate` alongside accuracy for completed decisions, so provider failures remain visible in the overall rate.
+
+Strict background planning now receives a support flag for each accessible control. Unsupported controls stop before input is sent. A four-case WinForms recheck and a one-case WPF preflight are reported in the launch notes.
 
 ## Additional Windows checks
 
