@@ -288,4 +288,28 @@ The benchmark now accepts `--offset` to draw a different block from the 240-case
 
 Planner validation now returns concise schema-specific feedback to a single repair attempt. The feedback names the missing field or route rule, not the rejected plan's contents. Invalid plans are still stopped before any tool can execute. The offline suite covers this repair guidance, but the live research variation still needs a quota-safe repeated evaluation.
 
-The latest offline suite passed 192/192 and the scripted planner regression set passed 20/20. These results are local checks, not a matched Skydive or competitor run. OpenAI's current Help Center documents Skydive for Windows as well as Mac. OpenAI reports 17x faster screen response on Default and 26x on Fastest than its previous computer-use interface, and about two minutes per OSWorld task versus eleven minutes at similar accuracy. These are OpenAI's measurements on its own system; Scold has no equivalent matched OSWorld score. [Skydive availability](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows), [OpenAI Skydive report](https://openai.com/index/meet-skydive/)
+The latest offline suite passed 196/196 and the scripted planner regression set passed 20/20. These results are local checks, not a matched Skydive or competitor run. OpenAI's current Help Center documents Skydive for Windows as well as Mac. OpenAI reports 17x faster screen response on Default and 26x on Fastest than its previous computer-use interface, and about two minutes per OSWorld task versus eleven minutes at similar accuracy. These are OpenAI's measurements on its own system; Scold has no equivalent matched OSWorld score. [Skydive availability](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows), [OpenAI Skydive report](https://openai.com/index/meet-skydive/)
+
+## Latest saved-key evaluation and benchmark reporting
+
+The replacement Groq key saved in Scold's Electron profile passed a minimal JSON request in 418 ms. Synthetic planning cases are paced at 30 seconds; the pacing delay is excluded from task latency. Current planner instructions passed 26/26 held-out cases in disjoint slices at offsets 33, 40, 48 and 56, with no HTTP 429s or retries.
+
+| Case block | Correct / completed | Median / p95 decision latency | Request rounds |
+| --- | ---: | ---: | ---: |
+| offset 40, eight cases | 8/8 | 423 / 1,471 ms | 10 |
+| offset 48, eight cases | 8/8 | 343 / 532 ms | 7 |
+| offset 56, eight cases | 8/8 | 267 / 939 ms | 9 |
+| offset 33, two cases | 2/2 | 503 / 529 ms | 2 |
+| offset 64, eight cases | 7/7 completed; one plan rejected | 316 / 1,111 ms on completed plans | 9 |
+
+The offset-16 block passed 8/8 on a paced repeat (336 ms median / 1,373 ms p95). An earlier run of the same slice had one transient planner failure; `desktop-02` then passed in a one-request targeted rerun. Offset 24 first scored 7/8 because the model asked for a selected desktop before reading the clipboard. After clarifying the clipboard route, `clipboard-02` passed in 467 ms and later clipboard cases passed in the new slices. A British Library search/research pair and the clipboard case passed after making the search-versus-navigation guidance explicit (483 ms, 503 ms and 467 ms respectively). The revised British Library topic and current instructions passed together in the offset-33 repeat. These results are planning and argument-selection checks only. They did not read private clipboard data, browse the web or execute desktop actions.
+
+At offset 64, seven decisions passed and one three-slide plan was rejected after its bounded repair also failed schema validation. A targeted rerun of the same case passed in 477 ms with one model request. This was not a 429, and no invalid action was executed.
+
+The decision benchmark now reports completed model decisions separately from provider or request failures. Its `decisionAccuracy` denominator excludes provider-busy, timeout and request-failure rows, while those failures and their latencies remain separately counted. This prevents a Groq quota response from being reported as an incorrect tool choice. The case corpus also now specifies the British Library for the library-hours topic instead of using an ambiguous generic library.
+
+The native fixture verifier now waits for a complete parseable record after UI Automation invokes a save control. A WPF check had exposed a race where the UIA call returned before the fixture finished appending its result; the saved values were correct on disk after the write completed. A new test covers partial result lines. With the wait in place, a WPF fixture passed 20/20 (3,358 ms median / 6,031 ms p95; first action 2,531 / 3,521 ms) and strict WinForms passed 20/20 (2,972 / 5,894 ms; first action 2,352 / 3,541 ms). Both ran on the same Windows 11 PC and exercised only disposable fixtures.
+
+The WPF ordinary UIA path activated the target during all 20 cases (one activation per case from a zero-activation baseline). WPF strict background mode stopped before the first action because its controls had no safe background window handle; the fixture recorded zero activations. This confirms the strict path fails closed on this WPF fixture. No claim is made that Scold can control arbitrary WPF controls in the background.
+
+After adding phase timings, a current strict WinForms 20-case profile passed 20/20 without target activation. Its median / p95 end-to-end time was 1,369 / 2,330 ms. Control discovery took 535 / 1,296 ms and action dispatch took 471 / 584 ms. This separates most of the first-action delay from the native input itself. The larger 240-case run had higher p95 latency under foreground-window churn; five cases paused safely and resumed with a fresh fixture. Its aggregate is 2,268 / 8,486 ms end-to-end and 1,094 / 4,175 ms to first action. The two samples show environment variability and should not be combined into a single speed claim.

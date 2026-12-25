@@ -54,6 +54,8 @@ test('decision benchmark covers held-out routes and grades tool arguments', () =
   assert.equal(score(search,{route:'tools',steps:[{tool:'browser_start',args:{browser:'chrome'}},{tool:'browser_search',args:{query:'urban gardens',site:'web',browser:'chrome'}}]}),true);
   assert.equal(score(search,{route:'tools',steps:[{tool:'browser_search',args:{query:'space flight'}}]}),false);
   assert.equal(score(search,{route:'tools',steps:[{tool:'browser_search',args:{query:'urban gardens'}},{tool:'write_folder_file',args:{name:'wrong.txt'}}]}),false);
+  assert.match(items.find(x=>x.id==='search-03').prompt,/British Library opening hours/);
+  assert.match(items.find(x=>x.id==='research-03').prompt,/British Library opening hours/);
   const vague=items.find(x=>x.id==='vague-01');
   assert.equal(score(vague,{route:'chat',reply:'Which app should I open?',steps:[]}),true);
   assert.equal(score(vague,{route:'desktop',reply:'Opening the last app.',steps:[]}),false);

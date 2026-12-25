@@ -5,7 +5,7 @@ const {performance}=require('node:perf_hooks');
 const {sample,score,cases}=require('../benchmarks/decision-cases');
 const {validatePlan}=require('../plan-validation');
 const {assessPlan}=require('../decision-policy');
-const {percentile}=require('../quality-metrics');
+const {summarizeDecisionRows}=require('../benchmarks/decision-summary');
 const {setModelObserver}=require('../model-client');
 const root=path.resolve(__dirname,'..'), args=process.argv.slice(2);
 const opt=(name,fallback)=>args.find(a=>a.startsWith('--'+name+'='))?.slice(name.length+3) || fallback;
@@ -74,10 +74,8 @@ async function run() {
     }
   } finally { setModelObserver(null); }
   const report={scope:'Live planning and argument selection only; no actions executed',provider:settings.provider,
-    model:settings.model || null,requested:selected?1:limit,selectedCase:selected || null,offset:selected?null:offset,executed:rows.length,correct:rows.filter(r=>r.correct).length,
-    failures:rows.filter(r=>r.error).length,medianMs:percentile(rows.map(r=>r.ms),.5),p95Ms:percentile(rows.map(r=>r.ms),.95),
-    calls:rows.reduce((n,r)=>n+r.calls,0),requestRounds:rows.reduce((n,r)=>n+r.requestRounds,0),
-    retries:rows.reduce((n,r)=>n+r.retries,0),rows};
+    model:settings.model || null,requested:selected?1:limit,selectedCase:selected || null,offset:selected?null:offset,
+    ...summarizeDecisionRows(rows),rows};
   const dir=path.join(root,'work');fs.mkdirSync(dir,{recursive:true});
   const file=path.join(dir,'decision-benchmark-'+Date.now()+'.json');fs.writeFileSync(file,JSON.stringify(report,null,2));
   console.log(JSON.stringify({...report,rows:undefined,file},null,2));

@@ -8,6 +8,7 @@ const { promisify } = require('node:util');
 const exec = promisify(execFile);
 const { performance } = require('node:perf_hooks');
 const { windowsCases } = require('../benchmarks/windows-cases');
+const { waitForJsonLine } = require('../benchmarks/fixture-results');
 const workflow = require('../desktop-workflow');
 const { percentile } = require('../quality-metrics');
 const root = path.resolve(__dirname,'..'), work = path.join(root,'work');
@@ -67,14 +68,17 @@ async function main() {
     '/reference:System.Web.Extensions.dll','/out:' + exe,path.join(root,'benchmarks',fixtureKind === 'wpf' ? 'windows-fixture-wpf.cs' : 'windows-fixture.cs')],{windowsHide:true});
   const fixture = spawn(exe,[dir],{windowsHide:false,stdio:'ignore'});
   const rows = [], started = new Date().toISOString();
+  let baselineActivations = 0;
   try {
     await waitFile(path.join(dir,'ready.txt'),fixture);
     const handle = fs.readFileSync(path.join(dir,'ready.txt'),'utf8').trim(), resultFile = path.join(dir,'results.jsonl');
+    baselineActivations = Number(fs.readFileSync(path.join(dir,'baseline.txt'),'utf8').trim()) || 0;
     const job = actions => ({windowHandle:handle,width:10000,height:10000,backgroundControl:true,
       strictBackground:controlMode === 'strict',reportProgress:true,actions});
     const offset = Math.max(0, Number(option('offset','0')) || 0);
     for (const item of windowsCases(count + offset).slice(offset)) {
-      const start = performance.now(); let firstActionMs = null, retries = 0, passed = false, error = null, activationCount = null;
+      const start = performance.now(); let firstActionMs = null, controlDiscoveryMs = null, actionDispatchMs = null;
+      let verificationMs = null, retries = 0, passed = false, error = null, activationCount = null;
       const helperCallsBefore = helperCalls;
       let failureType = null, externalFocusChange = false, targetActivation = false;
       try {
@@ -93,6 +97,8 @@ async function main() {
         ];
         if (item.attachment) actions.push(action('Include attachment','CheckBox',controls));
         actions.push(action(item.reviewed ? 'Review record' : 'Commit record','Button',controls));
+        controlDiscoveryMs = Math.round(performance.now() - start);
+        const dispatchStarted = performance.now();
         let first = null;
         if (dispatchMode === 'per-action') {
           for (const plannedAction of actions) {
@@ -101,13 +107,17 @@ async function main() {
           }
         } else first = await helper(job(actions));
         firstActionMs = first == null ? null : Math.round(first-start);
+        actionDispatchMs = first == null ? null : Math.round(first-dispatchStarted);
         if (item.reviewed) {
           controls = await elements(handle);
           await helper(job([action('Confirm record','Button',controls)]));
         }
-        const lines = fs.readFileSync(resultFile,'utf8').trim().split(/\r?\n/);
-        if (lines.length !== rows.length + 1) throw Error('Unexpected number of committed records.');
-        const observed = JSON.parse(lines.at(-1));
+        const verificationStarted = performance.now();
+        const result = await waitForJsonLine(() => fs.existsSync(resultFile) ? fs.readFileSync(resultFile,'utf8') : '',
+          rows.length + 1, { hasExited: () => fixture.exitCode !== null });
+        verificationMs = Math.round(performance.now() - verificationStarted);
+        if (result.lineCount !== rows.length + 1) throw Error('Unexpected number of committed records.');
+        const observed = result.value;
         activationCount = observed.activations;
         passed = observed.reference === item.reference && observed.description === item.description &&
           observed.attachment === item.attachment && observed.reviewed === item.reviewed;
@@ -123,7 +133,9 @@ async function main() {
       }
       let fixtureState = null;
       try { fixtureState = JSON.parse(fs.readFileSync(path.join(dir,'state.json'),'utf8')); } catch {}
-      rows.push({id:item.id,passed,firstActionMs,elapsedMs:Math.round(performance.now()-start),helperCalls:helperCalls-helperCallsBefore,retries,activationCount,
+      rows.push({id:item.id,passed,firstActionMs,controlDiscoveryMs,actionDispatchMs,verificationMs,
+        elapsedMs:Math.round(performance.now()-start),helperCalls:helperCalls-helperCallsBefore,retries,activationCount,
+        actionActivations:activationCount == null ? null : Math.max(0,activationCount-baselineActivations),
         failureType,externalFocusChange,targetActivation,fixtureState,error});
       if (rows.length % 20 === 0) console.log('Windows fixture cases:',rows.length,'/',count);
       // A failed action may have partially changed the fixture. Stop to avoid contaminating later cases.
@@ -135,8 +147,17 @@ async function main() {
     started,fixture:fixtureKind,controlMode,dispatchMode,machine:label,os:os.release(),arch:os.arch(),cpu:os.cpus()[0]?.model,requested:count,executed:rows.length,
     passed:rows.filter(r=>r.passed).length,medianMs:percentile(times,.5),p95Ms:percentile(times,.95),
     firstActionMedianMs:percentile(first,.5),firstActionP95Ms:percentile(first,.95),
+    controlDiscoveryMedianMs:percentile(rows.map(r=>r.controlDiscoveryMs),.5),
+    controlDiscoveryP95Ms:percentile(rows.map(r=>r.controlDiscoveryMs),.95),
+    actionDispatchMedianMs:percentile(rows.map(r=>r.actionDispatchMs),.5),
+    actionDispatchP95Ms:percentile(rows.map(r=>r.actionDispatchMs),.95),
+    verificationMedianMs:percentile(rows.map(r=>r.verificationMs),.5),
+    verificationP95Ms:percentile(rows.map(r=>r.verificationMs),.95),
     meanHelperCalls:rows.length ? Math.round(rows.reduce((n,r)=>n+r.helperCalls,0)/rows.length*100)/100 : 0,
     retries:rows.reduce((n,r)=>n+r.retries,0),maxFixtureActivations:Math.max(0,...rows.map(r=>r.activationCount || 0)),
+    baselineActivations,
+    totalActionActivations:rows.reduce((n,r)=>n+(r.actionActivations || 0),0),
+    maxActionActivations:Math.max(0,...rows.map(r=>r.actionActivations || 0)),
     externalFocusPauses:rows.filter(r=>r.externalFocusChange).length,
     targetActivationFailures:rows.filter(r=>r.targetActivation).length,rows};
   const file = path.join(work,'windows-benchmark-' + label + '-' + Date.now() + '.json');

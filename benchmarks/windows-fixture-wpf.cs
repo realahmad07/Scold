@@ -49,8 +49,9 @@ sealed class Fixture : Window
         commit.Click += delegate { reviewed = false; Save(); };
         Activated += delegate { activations++; };
         ContentRendered += delegate {
-            File.WriteAllText(Path.Combine(directory, "ready.txt"), new WindowInteropHelper(this).Handle.ToInt64().ToString());
             WriteState("ready");
+            File.WriteAllText(Path.Combine(directory, "baseline.txt"), activations.ToString());
+            File.WriteAllText(Path.Combine(directory, "ready.txt"), new WindowInteropHelper(this).Handle.ToInt64().ToString());
         };
     }
     void Save()

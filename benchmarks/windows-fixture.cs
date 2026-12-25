@@ -31,7 +31,10 @@ sealed class Fixture : Form
         commit.Click += delegate { reviewed = false; Save(); };
         Activated += delegate { activations++; };
         Controls.AddRange(new Control[] { a, b, reference, description, attachment, review, confirm, commit });
-        Shown += delegate { File.WriteAllText(Path.Combine(directory, "ready.txt"), Handle.ToInt64().ToString()); };
+        Shown += delegate {
+            File.WriteAllText(Path.Combine(directory, "baseline.txt"), activations.ToString());
+            File.WriteAllText(Path.Combine(directory, "ready.txt"), Handle.ToInt64().ToString());
+        };
     }
     void Save()
     {

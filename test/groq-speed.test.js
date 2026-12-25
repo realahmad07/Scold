@@ -205,6 +205,9 @@ test('planner guidance keeps URL opening from expanding into an unrequested page
     assert.match(instructions, /For requests to create an editable document, spreadsheet, or presentation, use create_artifact/);
     assert.match(instructions, /Use research_sources only when the user asks for research or source gathering/);
     assert.match(instructions, /gcalendar \{title,start,end\}/);
+    assert.match(instructions, /Clipboard access is independent of desktop targeting/);
+    assert.match(instructions, /use read_clipboard without asking the user to select a window or display/);
+    assert.match(instructions, /Use browser_search when the user asks to search or look up information without providing a URL/);
   } finally { global.fetch = original; }
 });
 

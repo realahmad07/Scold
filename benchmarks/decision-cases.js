@@ -1,6 +1,6 @@
 'use strict';
 // Synthetic, held-out intent and argument cases. No actions are executed.
-const topics = ['urban gardens','rainwater collection','library hours','solar panels','bike paths','museum visits',
+const topics = ['urban gardens','rainwater collection','British Library opening hours','solar panels','bike paths','museum visits',
   'rail schedules','food waste','public parks','weather records','water filters','wildlife surveys','market prices','local festivals','energy bills'];
 const titles = ['North Meadow','Harbor Notes','Cedar Report','River Ledger','Stone Index','Maple Summary',
   'Orchard Plan','Cloud Inventory','Willow Brief','Pine Outline','Garden Review','Lake Notes','Hill Register','Bridge Draft','Field Record'];
