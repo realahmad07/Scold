@@ -10,6 +10,7 @@ function summarizeDecisionRows(rows) {
     executed: rows.length,
     completed: completed.length,
     correct: completed.filter(row => row.correct).length,
+    attemptedSuccessRate: rows.length ? completed.filter(row => row.correct).length / rows.length : null,
     decisionAccuracy: completed.length
       ? completed.filter(row => row.correct).length / completed.length
       : null,

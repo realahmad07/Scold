@@ -17,6 +17,7 @@ test('decision accuracy excludes provider capacity and request failures', () => 
   assert.equal(summary.completed, 2);
   assert.equal(summary.correct, 1);
   assert.equal(summary.decisionAccuracy, 0.5);
+  assert.equal(summary.attemptedSuccessRate, 0.2);
   assert.equal(summary.providerBusy, 1);
   assert.equal(summary.invalidPlans, 1);
   assert.equal(summary.requestFailures, 1);
@@ -29,6 +30,7 @@ test('decision accuracy excludes provider capacity and request failures', () => 
 test('empty decision runs report unknown accuracy and null decision latency', () => {
   const summary = summarizeDecisionRows([]);
   assert.equal(summary.decisionAccuracy, null);
+  assert.equal(summary.attemptedSuccessRate, null);
   assert.equal(summary.medianDecisionMs, null);
   assert.equal(summary.providerBusy, 0);
 });
