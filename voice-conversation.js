@@ -3,6 +3,7 @@
 let conversationVoice = null;
 let queuedVoiceDirection = '';
 let spokenVoiceText = '';
+let spokenVoiceGeneration = 0;
 let lastVoiceProgress = 0;
 let voiceListenerInstalled = false;
 const voiceTextKey = text => String(text || '').toLowerCase().replace(/[\s.,!?]+/g, ' ').trim();
@@ -11,8 +12,11 @@ function isVoiceStopCommand(text) {
 }
 function voiceConversationActive() { return !!conversationVoice; }
 function trackSpokenText(utterance) {
+  const generation = ++spokenVoiceGeneration;
   spokenVoiceText = voiceTextKey(utterance.text);
-  utterance.onend = utterance.onerror = () => { setTimeout(() => { spokenVoiceText = ''; }, 600); };
+  utterance.onend = utterance.onerror = () => { setTimeout(() => {
+    if (generation === spokenVoiceGeneration) spokenVoiceText = '';
+  }, 600); };
 }
 function voiceProgress(text) {
   if (!conversationVoice || window.speechSynthesis?.speaking || Date.now() - lastVoiceProgress < 15000) return;
@@ -68,6 +72,7 @@ function routeVoiceDirection(text) {
   if (activeScreenTask) {
     activeScreenTask.pendingDirections.push(direction);
     activeScreenTask.pendingDirections = activeScreenTask.pendingDirections.slice(-8);
+    cancelScreenExecution(activeScreenTask);
     saveScreenTaskCheckpoint(activeScreenTask, 'ready');
     if (activeScreenTask.busy && activeScreenTask.captureId) {
       window.fluffy.cancelDesktopAnalysis?.(activeScreenTask.captureId);
@@ -114,7 +119,14 @@ function receiveConversationVoice(event) {
       routeVoiceDirection(text); return;
     }
   } else session.lastPartialStop = '';
-  if (window.speechSynthesis?.speaking) window.speechSynthesis.cancel();
+  if (window.speechSynthesis?.speaking) {
+    // A stable partial can interrupt speech before the final transcript arrives.
+    // Task directions still wait for the final transcript.
+    const stable = event.type === 'final' || isVoiceStopCommand(text) ||
+      (key.length >= 4 && session.lastBargeIn === key);
+    session.lastBargeIn = key;
+    if (stable) { window.speechSynthesis.cancel(); status.textContent = 'Listening · Speech interrupted'; }
+  } else session.lastBargeIn = '';
   // A final stop command should interrupt work without waiting for the normal
   // sentence-completion delay. Partial recognition can still change.
   if (event.type === 'final' && isVoiceStopCommand(text)) {

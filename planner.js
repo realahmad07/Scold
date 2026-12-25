@@ -5,6 +5,8 @@ const { validatePlan } = require('./plan-validation');
 const { runParallelAnalysis } = require('./parallel-analysis');
 const { DecisionCache } = require('./decision-cache');
 const { partialChatReply } = require('./model-stream');
+const { verifyToolOutcome } = require('./outcome-verification');
+const { planningSettings, isComplexTask } = require('./model-routing');
 
 const activeRequests = new Map();
 
@@ -45,6 +47,18 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
     if (!id) return;
     activeRequests.get(event.sender.id + ':' + id)?.abort();
   });
+  ipcMain.handle('fluffy:agent:verify', async (event, payload) => {
+    const taskId = String(payload?.taskId || '').trim();
+    if (!taskId) throw new Error('A task ID is required for verification.');
+    const id = event.sender.id + ':' + taskId;
+    const controller = new AbortController();
+    activeRequests.set(id, controller);
+    try {
+      const settings = readSettings(), key = await modelKey(settings);
+      if (controller.signal.aborted) throw new Error('Request cancelled.');
+      return await verifyToolOutcome(settings, key, payload.goal, payload.observations, controller.signal);
+    } finally { if (activeRequests.get(id) === controller) activeRequests.delete(id); }
+  });
   ipcMain.handle('fluffy:agent:parallel', async (event, payload) => {
     const id = event.sender.id + ':' + String(payload?.taskId || '');
     const controller = new AbortController();
@@ -57,9 +71,21 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
         null, controller.signal, { deadlineMs: 25000 }), controller.signal);
     } finally { if (activeRequests.get(id) === controller) activeRequests.delete(id); }
   });
+  ipcMain.handle('fluffy:agent:worker', async (event, payload) => {
+    const id = event.sender.id + ':' + String(payload?.taskId || '');
+    const controller = new AbortController(); activeRequests.set(id, controller);
+    try {
+      const settings = readSettings(), key = await modelKey(settings);
+      return await requestModel(settings, key, 'Complete the assigned analysis using only supplied context and dependency results. Report uncertainty.',
+        [{ role: 'user', content: JSON.stringify({ task: String(payload.prompt || '').slice(0, 4000),
+          context: String(payload.context || '').slice(0, 6000), dependencies: payload.dependencies || [] }) }],
+        null, controller.signal, { deadlineMs: 25000 });
+    } finally { if (activeRequests.get(id) === controller) activeRequests.delete(id); }
+  });
   ipcMain.handle('fluffy:agent:plan', async (event, payload) => {
     const settings = readSettings();
     const prompt = String(payload?.prompt || '').trim().slice(0, 16000);
+    const planSettings = planningSettings(settings, prompt, payload);
     if (!prompt) throw new Error('Enter a request first.');
     // An explicit command already selects the desktop route. The screen agent
     // still validates the command and obtains the required preview approval.
@@ -89,12 +115,14 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
     }
 
 
-    const instructions = settings.provider === 'groq' ? [
+    let instructions = settings.provider === 'groq' ? [
       'Connected services: ' + (getConnectorNames().join(', ') || 'none') + '. Use connector_read({name,query,teamId?}) or connector_write({name,...fields}) when requested. Ask mode reviews writes. Act mode performs the exact requested write. Outlook writes drafts, Slack and Teams send messages, Notion creates a database page, OneDrive and Dropbox create text files.',
       'Write fields: outlook {to,subject,text}, slack {channelId,text}, teams {teamId,channelId,text}, notion {databaseId,title}, onedrive/dropbox {filename,text}.',
       'For research, use research_sources({queries:[...]}) to gather sources. Cite only observed URLs and distinguish claims from evidence.',
       'For cross-app work, read the chosen source, use its observed content in the next step, and save the requested artifact or Office edit. Never assume a file was saved.',
       'Resolve references from recent conversation and interpret misspellings. Ask one focused question if a missing detail changes the target.',
+      'Prefer a connected service or local file tool that directly fulfills the goal, then managed browser tools, then desktop interaction when visible app state is needed or explicitly requested.',
+      'Identify the requested outcome and the evidence needed to verify it. Choose the next useful step from observations, and change approach after failure.',
       'For independent analysis of supplied context, parallel_analyze({tasks:[{id,prompt,dependsOn:[]}]}) runs two to six workers.',
       'You are Scold, a Windows agent. Return JSON only with route (chat|tools|desktop), reply (string), steps (array of {tool,args}), continue (boolean).',
       'Interpret the goal and context, including spelling variants. Chat answers directly. Tools runs connected tools. Use desktop for tabs, dialogs and controls in an existing Windows app or selected display. Browser tools control only Scold’s managed browser. Work preference is guidance.',
@@ -118,6 +146,8 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
       'Understand the full goal and conversation. Do not classify by keywords or rigid phrase lists. Interpret paraphrases, spelling variants and implied context.',
       'chat answers questions or writing requests directly with no steps. tools uses available connected tools. desktop controls the selected Windows UI when the user requests it or visible state is essential.',
       'Honour an explicit request for direct Windows control, including websites. The work method is a preference, not a restriction. A selected target alone does not authorize screen capture.',
+      'Prefer the most precise available tool for the actual goal. Use a connected service or local file tool when it directly supports the operation, then managed browser tools for web work, then desktop control for visible app state or when explicitly requested.',
+      'For multi-step work, identify the intended outcome and what evidence will establish it. Select the next useful step from observed results. After a failed step, change approach or explain what is missing.',
       'Space context is background. The current request and approval requirements take priority. Ask only when an essential choice cannot reasonably be inferred.',
       'Use at most five steps. Put reads or pickers last and set continue=true if their results need interpretation. Never repeat completed writes. Report only observed outcomes.',
       'Browser: browser_start({browser}), browser_search({query,site:"web|youtube|bing",browser}), browser_navigate({url,browser}), browser_read_page({}), browser_click({text} or {index}), browser_type({text,selector?,replace?}), browser_press_key({key}), browser_media({action:"play|pause|next|previous|mute|unmute|status"}), browser_youtube_play({query,browser?}), browser_tabs({action:"list|new|close",targetId?}). Browser is chrome or edge.',
@@ -129,6 +159,7 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
       'For verification, compare the goal to observed results. If incomplete, choose a different useful step only with evidence; otherwise report uncertainty. Use no steps when the task is complete.',
       'Use personality: ' + (settings.personality || 'adaptive') + '.'
     ].join('\n');
+    instructions += '\nGoogle connector writes support gmail {to,subject,text} to create a draft, gcalendar {title,start,end,text?} to create an event with timezone offsets, and gdrive {filename,text} to create a text file. Use parallel_work({tasks:[{id,prompt,dependsOn:[],kind:"analysis"|"browser",steps:[{type:"search",query}]}]}) for independent research. Browser steps may be search, navigate with url, or read. Dependencies complete first.';
 
     let history = (Array.isArray(payload?.history) ? payload.history : []).slice(-12).map(item => ({
       role: item.role === 'assistant' ? 'assistant' : 'user',
@@ -170,7 +201,7 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
     if (requestKey) activeRequests.set(requestKey, controller);
     try {
       const key = await modelKey(settings);
-      const fast = hasSeparateModel(settings, 'fast') && !payload?.verifyCompletion && !payload?.recovery && !observations.length && prompt.length < 500
+      const fast = hasSeparateModel(settings, 'fast') && !isComplexTask(prompt, payload) && !payload?.verifyCompletion && !payload?.recovery && !observations.length && prompt.length < 500
         ? await fastDecision(settings, key, history, input, controller.signal) : null;
       if (controller.signal.aborted) throw new Error('Request cancelled.');
       const messages = [...history, { role: 'user', content: input }];
@@ -182,7 +213,7 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
         const effort = payload?.recovery === true ? 'low' : 'none';
         let providerRepaired = false;
         try {
-          output = await requestModel(settings, key, instructions, messages, null, controller.signal,
+          output = await requestModel(planSettings, key, instructions, messages, null, controller.signal,
             { responseFormat: 'json', reasoningEffort: effort, maxOutputTokens, deadlineMs: 25000, task: 'planning',
               onProviderFallback: provider => event.sender.send?.('fluffy:agent:progress', { taskId, text: 'The primary provider is unavailable. Continuing with ' + provider + '.' }),
               onDelta: (_delta, raw) => {
@@ -192,21 +223,21 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
         } catch (error) {
           if (error.code !== 'MODEL_JSON_INVALID') throw error;
           providerRepaired = true;
-          output = await requestModel(settings, key, instructions + '\nReturn one compact, valid JSON object with complete required arguments.',
+          output = await requestModel(planSettings, key, instructions + '\nReturn one compact, valid JSON object with complete required arguments.',
             messages, null, controller.signal, { reasoningEffort: 'low', maxOutputTokens: Math.max(512, maxOutputTokens), deadlineMs: 25000 });
         }
         try { validatePlan(output); } catch {
           if (providerRepaired) throw new Error('Groq returned an invalid task plan. No steps were run.');
           // One bounded repair pass before any tool is allowed to run.
           const mayBeTruncated = String(output).length > 6000 && !/}\s*(?:```)?$/.test(String(output).trim());
-          output = await requestModel(settings, key, instructions + '\nThe previous plan was invalid. Return a complete, valid plan with required tool arguments.',
+          output = await requestModel(planSettings, key, instructions + '\nThe previous plan was invalid. Return a complete, valid plan with required tool arguments.',
             [...messages, { role: 'assistant', content: String(output).slice(0, 3000) },
               { role: 'user', content: 'Correct the invalid plan for the original request. Return JSON only.' }],
             null, controller.signal, { reasoningEffort: 'low', maxOutputTokens: mayBeTruncated ? 1536 : Math.max(512, maxOutputTokens), deadlineMs: 25000 });
           try { validatePlan(output); } catch { throw new Error('Groq returned an invalid task plan. No steps were run.'); }
         }
       }
-      if (!output) output = await requestModel(settings, key, instructions, messages, null, controller.signal,
+      if (!output) output = await requestModel(planSettings, key, instructions, messages, null, controller.signal,
         { responseFormat: 'json', deadlineMs: 30000 });
       if (cacheKey && !controller.signal.aborted) cache.put(cacheKey, output);
       return { output, provider: providerDestination(settings) };

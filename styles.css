@@ -610,3 +610,7 @@ button:disabled{cursor:default;opacity:.55}
   border-radius: 9px;
   font-size: 10px;
 }
+.artifact-grid { border-collapse: collapse; display: block; max-width: 100%; overflow: auto; }
+.artifact-grid td, .artifact-grid th, .artifact-preview td { border: 1px solid #d9d5e3; padding: 3px; }
+.artifact-grid input { min-width: 90px; width: 110px; border: 0; padding: 5px; }
+.artifact-slide-preview, .artifact-document-preview { padding: 14px; margin: 8px 0; background: #fff; color: #292435; border: 1px solid #d9d5e3; }

@@ -48,6 +48,23 @@ test('failed input preserves the uncertain action for recovery', async () => {
   assert.deepEqual(h.checkpoints, ['executing']);
 });
 
+test('a stop can cancel in-flight input and leaves an uncertain checkpoint', async () => {
+  let rejectInput, cancelled;
+  const h = setup(() => new Promise((_, reject) => { rejectInput = reject; }));
+  h.context.task = { stopped: false, pendingDirections: [], progress: [], sessionSteps: 0 };
+  h.context.actions = actions;
+  h.context.window.fluffy.cancelDesktopExecution = id => { cancelled = id; rejectInput(Error('Desktop input cancelled')); };
+  const cancel = source.match(/function cancelScreenExecution\([\s\S]*?\n\}/)[0];
+  vm.runInContext(cancel, h.context);
+  const running = h.run();
+  h.context.task.stopped = true;
+  vm.runInContext('cancelScreenExecution(task)', h.context);
+  await assert.rejects(running, /cancelled/);
+  assert.ok(cancelled);
+  assert.equal(h.context.task.currentAction, 'click');
+  assert.equal(h.context.task.sessionSteps, 0);
+});
+
 test('status verification does not trigger a sensitive-action pause', () => {
   const review = source.match(/function requiresHumanReview\([\s\S]*?\n\}/)[0];
   const context = vm.createContext({});
@@ -63,7 +80,7 @@ test('manual takeover uses the exposed window handoff and keeps errors visible',
   const element = () => ({ replaceChildren() {}, append() {} });
   const task = { answer: element(), spaceId: 'personal' };
   const context = vm.createContext({
-    activeScreenTask: task, document: { createElement: element },
+    activeScreenTask: task, document: { createElement: element }, cancelScreenExecution() {},
     window: { fluffy: { hideAgentForTakeover() { hidden++; } } },
     saveScreenTaskCheckpoint() {}, setAgentMood() {}, persistAgentThread() {}
   });

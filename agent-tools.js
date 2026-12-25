@@ -12,6 +12,7 @@ const MAX_TASK_ROUNDS = 24;
 function parseAgentPlan(raw) {
   const plan = JSON.parse(String(raw || '').trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
   const allowed = ['research_sources', 'parallel_analyze', 'create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document', 'edit_office_document', 'save_office_document', 'open_app', 'open_url', 'browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_type', 'browser_press_key', 'browser_media', 'browser_youtube_play', 'browser_tabs', 'browser_start'];
+  allowed.push('parallel_work');
   if (!Array.isArray(plan.steps) || plan.steps.length > 5 || plan.steps.some(step => !allowed.includes(step.tool) || !step.args || typeof step.args !== 'object')) {
     throw new Error('The model returned an unusable plan. Try again.');
   }
@@ -192,6 +193,8 @@ function stopAgentRun() {
   const run = activeAgentRun;
   run.stopped = true;
   try { window.fluffy.cancelAgentTask?.(run.taskId); run.voicePlan?.cancel?.(); } catch {}
+  run.workerController?.abort();
+  for (const id of run.workerIds || []) window.fluffy.cancelAgentTask(id);
   saveAgentTaskCheckpoint(run, 'paused', run.currentStep || '');
   run.resolveChoice?.(false);
 }
@@ -241,6 +244,79 @@ async function runClipboardWrite(stage, text, mode, run) {
     return 'Copied ' + result.characters + ' characters to the clipboard.';
   } finally { panel.remove(); }
 }
+async function runRecordedWorkflow(workflow, supplied, answer, mode, run, skill = null) {
+  const steps = ScoldWorkflow.validateWorkflow(workflow);
+  const fields = ScoldWorkflow.parameters(steps);
+  const values = { ...supplied };
+  const missing = fields.filter(field => !values[field.name]);
+  if (mode === 'plan') {
+    answer.append(document.createTextNode(' Recorded workflow: ' + steps.map(s => s.type).join(' → ') + '. Nothing was run.'));
+    return;
+  }
+  if (missing.length) {
+    const form = document.createElement('form'); form.className = 'observation-preview'; form.dataset.private = 'true';
+    const inputs = missing.map(field => {
+      const label = document.createElement('label'), input = document.createElement('input');
+      label.textContent = field.label + ' (' + field.name + ')'; input.required = true; input.maxLength = 4000;
+      label.append(input); form.append(label); return { name: field.name, input };
+    });
+    const submit = document.createElement('button'); submit.type = 'submit'; submit.textContent = 'Run workflow'; form.append(submit); answer.append(form);
+    const ready = await new Promise(resolve => {
+      run.resolveChoice = resolve;
+      form.onsubmit = event => { event.preventDefault(); inputs.forEach(({ name, input }) => { values[name] = input.value; }); resolve(true); };
+    });
+    run.resolveChoice = null; form.remove();
+    if (!ready || run.stopped) return;
+  }
+  for (const step of steps) ScoldWorkflow.resolveStep(step, values);
+  for (const step of steps) {
+    if (run.stopped) break;
+    const action = ScoldWorkflow.resolveStep(step, values);
+    const label = step.type === 'navigate' ? 'Open ' + step.url : step.type === 'click' ? 'Click ' + step.text : 'Fill ' + step.label;
+    const row = document.createElement('p'); row.textContent = label; answer.append(row);
+    if (mode === 'ask' && !await chooseRunAction(row, 'Run step', run)) break;
+    if (run.stopped) break;
+    if (step.type === 'click') {
+      const target = await runBrowserAction({ ...action, type: 'inspect_click' });
+      if (target.requiresApproval && !await chooseRunAction(row, 'Approve ' + target.label, run)) break;
+      if (run.stopped) break;
+      await runBrowserAction({ ...action, expectedLabel: target.label, expectedHref: target.href || '', allowSensitive: target.requiresApproval });
+    } else await runBrowserAction(action);
+    row.textContent = label + ' · completed';
+  }
+  answer.append(document.createTextNode(run.stopped ? ' Workflow stopped. Check the browser before restarting.' : ' Workflow finished.'));
+  if (!run.stopped && skill) {
+    try { await window.fluffy.agentState('save', 'memory', { id: 'workflow-' + skill.id, kind: 'workflow',
+      text: 'Successfully ran workflow ' + skill.name + '.', enabled: true }); } catch {}
+  }
+}
+async function runParallelWorkers(tasks, text, answer, provider, run) {
+  ScoldParallel.validateParallelWork(tasks);
+  run.workerController = new AbortController(); run.workerIds = new Set();
+  const findings = await ScoldParallel.runParallelAnalysis(tasks, async (job, dependencies) => {
+    const item = tasks.find(t => t.id === job.id), taskId = run.taskId + '-worker-' + job.id;
+    run.workerIds.add(taskId);
+    try {
+      if (item.kind === 'browser') {
+        const results = [];
+        for (const step of item.steps) {
+          if (run.stopped) throw Error('Task stopped.');
+          results.push(await window.fluffy.browserAction({ ...step, background: true, sessionId: taskId }));
+        }
+        const content = JSON.stringify(results).slice(0, 16000);
+        if (!await reviewObservation(answer, content, provider, run)) throw Error('Browser result sharing declined.');
+        return content;
+      }
+      return await window.fluffy.analyzeWorker({ taskId, prompt: job.prompt, context: text, dependencies });
+    } finally {
+      if (item.kind === 'browser') {
+        try { await window.fluffy.browserAction({ type: 'session_close', background: true, sessionId: taskId }); } catch {}
+      }
+      run.workerIds.delete(taskId);
+    }
+  }, run.workerController.signal);
+  return findings;
+}
 async function runAgentTask(text, history, answer, mode, officeContext = null, resumeCheckpoint = null, voicePlan = null) {
   if (activeAgentRun) { answer.textContent = 'A task is already running. Stop it before starting another.'; return; }
   delete answer.dataset.private;
@@ -255,6 +331,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
     round: Number(resumeCheckpoint?.round || 0), mode, persistable: !isLocalOfficeCommand(text), currentStep: ''
   };
   let verifying = false;
+  let hasExecuted = !!resumeCheckpoint?.observations?.length;
   let lastBatch = new Set();
   let recoveryRounds = 0;
   let recovering = resumeCheckpoint?.state === 'executing' || !!resumeCheckpoint?.currentStep;
@@ -274,6 +351,27 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
   };
   record('Task started');
   try {
+    const memory = typeof ScoldMemory !== 'undefined' ? ScoldMemory.explicitMemory(text) : null;
+    if (memory) {
+      try {
+        const state = await window.fluffy.agentState('list');
+        if (!state.memory.some(item => item.text.toLowerCase() === memory.text.toLowerCase()))
+          await window.fluffy.agentState('save', 'memory', memory);
+      } catch {}
+    }
+    const skillCommand = String(text).match(/^\/skill\s+([^\n]+?)(?:\s+--\s+([\s\S]*))?$/i);
+    if (skillCommand) {
+      const state = await window.fluffy.agentState('list');
+      const skill = state.skills.find(item => item.name.toLowerCase() === skillCommand[1].trim().toLowerCase());
+      if (skill?.workflow) {
+        run.persistable = false;
+        const values = skillCommand[2] ? JSON.parse(skillCommand[2]) : {};
+        if (!values || typeof values !== 'object' || Array.isArray(values)) throw Error('Workflow parameters must be a JSON object.');
+        answer.append(stop);
+        await runRecordedWorkflow(skill.workflow, values, answer, mode, run, skill);
+        return;
+      }
+    }
     if (isLocalOfficeCommand(text)) {
       const step = parseOfficeCommand(text, officeContext);
       const stage = document.createElement('div'); stage.textContent = describeAgentStep(step); answer.append(stage, stop);
@@ -324,6 +422,29 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         return;
       }
       if (!plan.steps.length) {
+        if (hasExecuted) {
+          const proposedReply = summary.textContent;
+          summary.textContent = 'Checking the recorded results…';
+          const check = await window.fluffy.verifyTask({ taskId: run.taskId, goal: text, observations: run.observations });
+          if (run.stopped) break;
+          record('Independent outcome check');
+          if (!check.complete) {
+            summary.textContent = 'The recorded results do not yet establish completion.';
+            observations.push('INDEPENDENT CHECK: ' + check.evidence + '. Unverified requirements: ' + JSON.stringify(check.missing));
+            recovering = true; verifying = false;
+            if (++recoveryRounds > 2) {
+              const saved = saveAgentTaskCheckpoint(run, 'ready');
+              addResumeTaskControl(answer, saved, 'Review and continue');
+              setAgentMood('paused', 'Outcome needs review');
+              return;
+            }
+            continue;
+          }
+          summary.textContent = proposedReply;
+          const evidence = document.createElement('details'), heading = document.createElement('summary'), facts = document.createElement('p');
+          heading.textContent = 'Verified results'; facts.textContent = check.evidence;
+          evidence.append(heading, facts); stage.append(evidence);
+        }
         clearAgentTaskCheckpoint(run.spaceId);
         speakAgentReply(summary.textContent);
         setAgentMood('happy', 'Reply ready');
@@ -336,6 +457,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         return;
       }
       lastBatch = new Set();
+      const priorObservationCount = observations.length;
       let batchFailed = false;
       let terminalOutcome = '', directPageOutcome = false;
       const list = document.createElement('ol'); list.className = 'step-list';
@@ -397,6 +519,9 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
             const outcome = document.createElement('p'); outcome.className = 'tool-result';
             outcome.textContent = service + ' accepted the requested change.'; stage.append(outcome);
           }
+        } else if (step.tool === 'parallel_work') {
+          const findings = await runParallelWorkers(step.args.tasks, text, answer, response.provider, run);
+          result = JSON.stringify(findings); batchFailed = findings.some(item => !item.ok);
         } else if (step.tool === 'parallel_analyze') {
           const findings = await window.fluffy.parallelAnalysis({ taskId: run.taskId, tasks: step.args.tasks,
             context: text + '\n' + observations.slice(-4).join('\n') });
@@ -559,6 +684,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         if (evidence) result += '\nObserved evidence: ' + evidence;
         record((batchFailed ? 'Needs review ' : 'Completed ') + describeAgentStep(step));
         observations.push(describeAgentStep(step) + ': ' + result);
+        hasExecuted = true;
         lastBatch.add(JSON.stringify(step));
         run.currentStep = '';
         saveAgentTaskCheckpoint(run, 'ready');
@@ -570,7 +696,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       recovering = batchFailed;
       // A completed local artifact or verified playback has direct evidence.
       // Only skip the extra model round when the planner declared the task done.
-      if (!run.stopped && !batchFailed && (plan.steps.length === 1 || directPageOutcome) && plan.continue === false && terminalOutcome) {
+      if (!run.stopped && !batchFailed && priorObservationCount === 0 && (plan.steps.length === 1 || directPageOutcome) && plan.continue === false && terminalOutcome) {
         clearAgentTaskCheckpoint(run.spaceId);
         answer.append(document.createTextNode(' ' + terminalOutcome));
         speakAgentReply(terminalOutcome);
@@ -615,7 +741,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       setAgentMood('paused', 'Task paused');
     } else {
       answer.append(document.createTextNode(' ' + (error.message || 'The task could not continue.')));
-      const saved = saveAgentTaskCheckpoint(run, run.currentStep ? 'executing' : 'ready', run.currentStep || '');
+      const saved = saveAgentTaskCheckpoint(run, run.currentStep ? 'executing' : 'failed', run.currentStep || '');
       addResumeTaskControl(answer, saved, run.currentStep ? 'Review / continue task' : 'Retry / continue task');
       setAgentMood('sad', 'Needs attention');
     }

@@ -7,6 +7,7 @@ const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { performance } = require('node:perf_hooks');
 const { BrowserController } = require('../browser');
+const { recordedWorkflow, resolveStep } = require('../workflow');
 
 (async () => {
   const work = path.resolve(__dirname, '..', 'work');
@@ -33,6 +34,27 @@ const { BrowserController } = require('../browser');
       const page = await browser.navigate(url);
       assert.equal(page.title, 'Scold fixture');
       assert.ok(page.links.some(link => link.text === 'Next page'));
+    });
+    await check('record and replay a parameterized workflow', async () => {
+      await browser.startRecording();
+      await browser.type({ selector: '#entry', text: 'Original value', replace: true });
+      await browser.pressKey('TAB');
+      await browser.click({ text: 'Apply' });
+      const recording = await browser.stopRecording();
+      const steps = recordedWorkflow(recording.steps);
+      assert.ok(steps.some(s => s.type === 'type'));
+      assert.equal(JSON.stringify(steps).includes('Original value'), false);
+      for (const step of steps) {
+        const action = resolveStep(step, { field_1: 'Replacement value' });
+        if (action.type === 'navigate') await browser.navigate(action.url);
+        else if (action.type === 'type') await browser.type(action);
+        else {
+          const target = await browser.inspectClick(action);
+          assert.equal(target.requiresApproval, false);
+          await browser.click({ ...action, expectedLabel: target.label, expectedHref: target.href });
+        }
+      }
+      assert.match((await browser.readPage()).text, /Replacement value/);
     });
     await check('type and click', async () => {
       await browser.type({ selector: '#entry', text: 'Local sample' });

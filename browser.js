@@ -168,6 +168,40 @@ function normalizeYouTubeCandidates(value) {
   return value.filter(item => item && typeof item === 'object' && !Array.isArray(item));
 }
 
+// Runs inside the managed page. Field values are deliberately never recorded.
+function installDemoRecorder() {
+  if (window.__scoldDemoHandlers) return;
+  const emit = item => { if (window.scoldDemo) window.scoldDemo(JSON.stringify(item)); };
+  const selectorFor = el => {
+    if (el.id) return '#' + CSS.escape(el.id);
+    if (el.name) return el.tagName.toLowerCase() + '[name="' + CSS.escape(el.name) + '"]';
+    const parts = [];
+    for (let node = el; node && node !== document.body && parts.length < 6; node = node.parentElement) {
+      const siblings = [...(node.parentElement?.children || [])].filter(n => n.tagName === node.tagName);
+      parts.unshift(node.tagName.toLowerCase() + ':nth-of-type(' + (siblings.indexOf(node) + 1) + ')');
+    }
+    return parts.length ? 'body > ' + parts.join(' > ') : '';
+  };
+  const click = event => {
+    const el = event.target.closest('button,a,[role=button]');
+    if (!el) return;
+    const text = (el.innerText || el.getAttribute('aria-label') || el.title || '').trim().slice(0, 120);
+    if (text) emit({ type: 'click', text, selector: selectorFor(el) });
+  };
+  const change = event => {
+    const el = event.target;
+    if (!el.matches('input:not([type]),input[type=text],input[type=search],textarea')) return;
+    const description = [el.type, el.name, el.id, el.autocomplete, el.placeholder, el.getAttribute('aria-label')].join(' ');
+    if (/password|passwd|cc-|card|cvv|cvc|security.?code|one.?time.?code|otp|bank.?account|iban/i.test(description)) return;
+    const selector = selectorFor(el);
+    const label = (el.getAttribute('aria-label') || el.labels?.[0]?.innerText || el.placeholder || el.name || 'Text field').trim().slice(0, 120);
+    if (selector) emit({ type: 'field', selector, label });
+  };
+  document.addEventListener('click', click, true);
+  document.addEventListener('change', change, true);
+  window.__scoldDemoHandlers = { click, change };
+}
+
 class BrowserController {
   constructor(options = {}) {
     this.userDataPath = options.userDataPath || path.join(process.cwd(), '.scold-data');
@@ -357,13 +391,15 @@ class BrowserController {
     await this.ensure();
     const text = String(args.text || '').trim().slice(0, 200);
     const index = Number.isInteger(args.index) ? args.index : -1;
-    if (!text && index < 0) throw new Error('Provide visible link or button text, or a link index.');
+    const selector = String(args.selector || '').slice(0, 300);
+    if (!text && index < 0 && !selector) throw new Error('Provide visible link or button text, or a link index.');
     const script = '(() => {' +
       'const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));' +
       'const nodes = [...document.querySelectorAll("a[href],button,[role=button]")].filter(visible);' +
       'const links = [...document.querySelectorAll("a[href]")].filter(visible).filter(a => /^https?:/i.test(a.href) && (a.innerText || a.getAttribute("aria-label") || a.title || "").trim());' +
       'const index = ' + index + '; const wanted = ' + JSON.stringify(text.toLowerCase()) + ';' +
-      'const el = index >= 0 ? links[index] : nodes.find(node => ((node.innerText || node.getAttribute("aria-label") || node.title || "").trim().toLowerCase()).includes(wanted));' +
+      'const selector = ' + JSON.stringify(selector) + ';' +
+      'const el = selector ? nodes.find(node => node.matches(selector) && (!wanted || (node.innerText||node.getAttribute("aria-label")||node.title||"").trim().toLowerCase().includes(wanted))) : index >= 0 ? links[index] : nodes.find(node => ((node.innerText || node.getAttribute("aria-label") || node.title || "").trim().toLowerCase()).includes(wanted));' +
       'if (!el) return {ok:false, message:"No matching visible link or button was found."};' +
       'const label = (el.innerText || el.getAttribute("aria-label") || el.title || "").trim().slice(0,160);' +
       'const form = el.closest("form"); const submit = el.type === "submit" || (form && /submit/i.test(el.getAttribute("type")||""));' +
@@ -389,12 +425,14 @@ class BrowserController {
     }
     const text = String(args.text || '').trim().slice(0, 200);
     const index = Number.isInteger(args.index) ? args.index : -1;
+    const selector = String(args.selector || '').slice(0, 300);
     const script = '(() => {' +
       'const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));' +
       'const nodes = [...document.querySelectorAll("a[href],button,[role=button]")].filter(visible);' +
       'const links = [...document.querySelectorAll("a[href]")].filter(visible).filter(a => /^https?:/i.test(a.href) && (a.innerText || a.getAttribute("aria-label") || a.title || "").trim());' +
       'const index = ' + index + '; const wanted = ' + JSON.stringify(text.toLowerCase()) + ';' +
-      'const el = index >= 0 ? links[index] : nodes.find(node => ((node.innerText || node.getAttribute("aria-label") || node.title || "").trim().toLowerCase()).includes(wanted));' +
+      'const selector = ' + JSON.stringify(selector) + ';' +
+      'const el = selector ? nodes.find(node => node.matches(selector) && (!wanted || (node.innerText||node.getAttribute("aria-label")||node.title||"").trim().toLowerCase().includes(wanted))) : index >= 0 ? links[index] : nodes.find(node => ((node.innerText || node.getAttribute("aria-label") || node.title || "").trim().toLowerCase()).includes(wanted));' +
       'if (!el) return {ok:false,message:"The browser control disappeared before the click."};' +
       'const href = el.href || ""; if (href && !/^https?:/i.test(href)) return {ok:false,message:"This link uses a non-web protocol and was not opened."}; if (href) { location.href = href; return {ok:true}; } el.click(); return {ok:true};' +
       '})()';
@@ -602,7 +640,9 @@ class BrowserController {
         try {
           const item = JSON.parse(message.params.payload);
           if (item.type === 'click' && typeof item.text === 'string' && item.text.trim())
-            steps.push({ type: 'click', text: item.text.trim().slice(0, 100) });
+            steps.push({ type: 'click', text: item.text.trim().slice(0, 120), selector: String(item.selector || '').slice(0, 300) });
+          if (item.type === 'field' && typeof item.selector === 'string' && item.selector)
+            steps.push({ type: 'field', selector: item.selector.slice(0, 300), label: String(item.label || 'Text field').slice(0, 120) });
         } catch {}
       }
       if (message.method === 'Page.frameNavigated' && !message.params?.frame?.parentId) {
@@ -617,13 +657,16 @@ class BrowserController {
     });
     try {
       await this.connection.send('Runtime.addBinding', { name: 'scoldDemo' }, sessionId);
-      const script = 'window.__scoldDemoHandler = e => {' +
-        'const el=e.target.closest("button,a,[role=button]"); if(!el)return;' +
-        'const text=(el.innerText||el.getAttribute("aria-label")||"").trim().slice(0,100);' +
-        'if(text && window.scoldDemo)window.scoldDemo(JSON.stringify({type:"click",text}));};' +
-        'document.addEventListener("click",window.__scoldDemoHandler,true);';
+      const script = '(' + installDemoRecorder.toString() + ')();';
       const added = await this.connection.send('Page.addScriptToEvaluateOnNewDocument', { source: script }, sessionId);
       await this.evaluate(script);
+      const current = await this.evaluate('location.href');
+      try {
+        const url = new URL(current);
+        if (['https:', 'http:'].includes(url.protocol)) {
+          url.search = ''; url.hash = ''; steps.unshift({ type: 'navigate', url: url.href });
+        }
+      } catch {}
       await this.connection.send('Target.activateTarget', { targetId: this.targetId });
       this.recording = { steps, unsubscribe, sessionId, scriptId: added.identifier };
       return { recording: true };
@@ -633,7 +676,7 @@ class BrowserController {
     const recording = this.recording;
     if (!recording) throw new Error('No browser demonstration is recording.');
     this.recording = null; recording.unsubscribe();
-    try { await this.evaluate('document.removeEventListener("click",window.__scoldDemoHandler,true); delete window.__scoldDemoHandler;'); } catch {}
+    try { await this.evaluate('if(window.__scoldDemoHandlers){document.removeEventListener("click",window.__scoldDemoHandlers.click,true);document.removeEventListener("change",window.__scoldDemoHandlers.change,true);delete window.__scoldDemoHandlers;}'); } catch {}
     try { await this.connection.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: recording.scriptId }, recording.sessionId); } catch {}
     try { await this.connection.send('Runtime.removeBinding', { name: 'scoldDemo' }, recording.sessionId); } catch {}
     return { steps: recording.steps };
@@ -658,5 +701,5 @@ function registerBrowser(options = {}) {
 
 module.exports = {
   BrowserController, CdpConnection, validateWebUrl,
-  browserCandidates, normalizeKey, scoreYouTubeResult, normalizeYouTubeCandidates, registerBrowser
+  browserCandidates, normalizeKey, scoreYouTubeResult, normalizeYouTubeCandidates, installDemoRecorder, registerBrowser
 };

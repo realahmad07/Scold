@@ -127,7 +127,7 @@ test('full-screen target discovery, capture and action dispatch use the selected
     child.stderr = new EventEmitter();
     child.stderr.setEncoding = () => {};
     child.stdin = new EventEmitter();
-    child.stdin.end = input => {
+    child.stdin.write = input => {
       actionPayload = JSON.parse(input);
       process.nextTick(() => {
         child.stdout.emit('data', 'ok');

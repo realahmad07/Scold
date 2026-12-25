@@ -3,7 +3,7 @@
 const tools = new Set(['create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file',
   'connector_read', 'connector_write',
   'research_sources',
-  'parallel_analyze',
+  'parallel_analyze', 'parallel_work',
   'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document',
   'edit_office_document', 'save_office_document', 'open_app', 'open_url', 'browser_search', 'browser_navigate',
   'browser_read_page', 'browser_click', 'browser_type', 'browser_press_key', 'browser_media',
@@ -19,15 +19,18 @@ function validStep(step) {
   const a = step.args;
   switch (step.tool) {
     case 'connector_read': case 'connector_write':
-      if (!['outlook', 'onedrive', 'teams', 'slack', 'notion', 'dropbox'].includes(a.name)) return false;
+      if (!['gmail', 'gcalendar', 'gdrive', 'outlook', 'onedrive', 'teams', 'slack', 'notion', 'dropbox'].includes(a.name)) return false;
       if (step.tool === 'connector_read') return a.query == null || typeof a.query === 'string';
-      return a.name === 'outlook' ? text(a.to) && text(a.subject) && text(a.text)
+      return ['gmail', 'outlook'].includes(a.name) ? text(a.to) && text(a.subject) && text(a.text)
+        : a.name === 'gcalendar' ? text(a.title) && text(a.start) && text(a.end)
         : ['slack', 'teams'].includes(a.name) ? text(a.channelId) && text(a.text) &&
           (a.name !== 'teams' || text(a.teamId))
           : a.name === 'notion' ? text(a.databaseId) && text(a.title) : text(a.filename) && text(a.text);
     case 'research_sources': return Array.isArray(a.queries) && a.queries.length >= 1 && a.queries.length <= 3 && a.queries.every(text);
     case 'parallel_analyze':
       try { require('./parallel-analysis').validateWork(a.tasks); return true; } catch { return false; }
+    case 'parallel_work':
+      try { require('./parallel-analysis').validateParallelWork(a.tasks); return true; } catch { return false; }
     case 'open_app': case 'read_folder_file': return text(a.name);
     case 'open_url': case 'browser_navigate': return webUrl(a.url);
     case 'browser_search': case 'browser_youtube_play': return text(a.query);

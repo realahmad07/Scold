@@ -24,11 +24,19 @@ function createArtifactCard(answer, initial) {
         table.append(tr);
       }
       previewBody.append(table);
+    } else if (artifact.kind === 'presentation') {
+      (artifact.slides || []).forEach((slide, index) => {
+        const page = document.createElement('article'), title = document.createElement('h3'), list = document.createElement('ul');
+        page.className = 'artifact-slide-preview'; title.textContent = (index + 1) + '. ' + slide.title;
+        (slide.bullets || []).forEach(value => { const li = document.createElement('li'); li.textContent = value; list.append(li); });
+        page.append(title, list); previewBody.append(page);
+      });
     } else {
-      const text = document.createElement('pre');
-      text.textContent = artifact.kind === 'document' ? artifact.body : (artifact.slides || []).map(s =>
-        s.title + '\n' + (s.bullets || []).join('\n')).join('\n\n');
-      previewBody.append(text);
+      const page = document.createElement('article'); page.className = 'artifact-document-preview';
+      String(artifact.body || '').split('\n').forEach(line => {
+        const p = document.createElement('p'); p.textContent = line || ' '; page.append(p);
+      });
+      previewBody.append(page);
     }
   };
   preview.ontoggle = drawPreview;
@@ -59,7 +67,31 @@ function createArtifactCard(answer, initial) {
     add.onclick = () => { if (artifact.slides.length >= 40) return; artifact.slides.push({ title: 'New slide', bullets: [], notes: '' }); index = artifact.slides.length - 1; draw(); update(); };
     nav.append(prev, count, next, add); card.append(nav, editor); draw();
   } else if (artifact.kind === 'spreadsheet') {
-    editor.append(field((artifact.rows || []).map(row => row.join('\t')).join('\n'), 'Tab-separated spreadsheet rows', value => { artifact.rows = value.split('\n').map(row => row.split('\t')); }, 8));
+    artifact.rows ||= [[]];
+    const grid = document.createElement('table'); grid.className = 'artifact-grid';
+    const redraw = () => {
+      grid.replaceChildren();
+      const columns = Math.min(20, Math.max(1, ...artifact.rows.map(row => row.length)));
+      artifact.rows.slice(0, 100).forEach((row, ri) => {
+        const tr = document.createElement('tr'), index = document.createElement('th'); index.textContent = String(ri + 1); tr.append(index);
+        for (let ci = 0; ci < columns; ci++) {
+          const td = document.createElement('td'), input = document.createElement('input');
+          input.value = String(row[ci] ?? ''); input.setAttribute('aria-label', 'Row ' + (ri + 1) + ', column ' + (ci + 1));
+          input.oninput = () => { row[ci] = input.value; update(); }; td.append(input); tr.append(td);
+        }
+        grid.append(tr);
+      });
+    };
+    const addRow = document.createElement('button'), addColumn = document.createElement('button');
+    addRow.type = addColumn.type = 'button'; addRow.textContent = 'Add row'; addColumn.textContent = 'Add column';
+    addRow.onclick = () => { if (artifact.rows.length < 100) { artifact.rows.push([]); redraw(); update(); } };
+    addColumn.onclick = () => {
+      const width = Math.max(1, ...artifact.rows.map(row => row.length));
+      if (width >= 20) return;
+      artifact.rows.forEach(row => { while (row.length <= width) row.push(''); }); redraw(); update();
+    };
+    if (!artifact.rows.length) artifact.rows.push([]);
+    editor.append(grid, addRow, addColumn); redraw();
     card.append(editor);
   } else {
     editor.append(field(artifact.body, 'Document content', value => { artifact.body = value; }, 9)); card.append(editor);

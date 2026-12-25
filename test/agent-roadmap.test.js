@@ -56,10 +56,13 @@ test('parallel analysis respects dependencies, failure and cancellation', async 
 test('frame comparison detects meaningful changes and watcher stops', async () => {
   assert.equal(frameDifference([0, 0], [0, 40]), .5);
   assert.equal(frameDifference(null, []), null);
-  let changed = 0;
-  const stop = watchSelectedFrame([0, 0], async () => [100, 100], () => changed++, 5);
-  await new Promise(resolve => setTimeout(resolve, 40)); stop();
-  assert.equal(changed, 1);
+  const reason = await new Promise((resolve, reject) => {
+    const stop = watchSelectedFrame([0, 0], async () => [100, 100], value => {
+      clearTimeout(timeout); stop(); resolve(value);
+    }, 5);
+    const timeout = setTimeout(() => { stop(); reject(Error('Watcher did not notify')); }, 2000);
+  });
+  assert.equal(reason, 'changed');
 });
 test('recovery distinguishes reads from uncertain actions', () => {
   assert.equal(recoveryAdvice({ tool: 'browser_read_page' }, Error('timeout')).retry, true);

@@ -5,6 +5,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { ipcMain } = require('electron');
 const { renameSyncWithRetry } = require('./rename-retry');
+const { validateWorkflow } = require('./workflow');
 
 const cleanText = (value, max) => String(value || '').trim().slice(0, max);
 class AgentState {
@@ -48,17 +49,27 @@ function registerAgentState(file) {
     if (collection === 'memory') {
       const text = cleanText(item.text, 600);
       if (!text) throw new Error('Enter a memory.');
-      return state.put('memory', { id: item.id, text, enabled: item.enabled !== false }, 50);
+      const kind = ['preference', 'correction', 'workflow'].includes(item.kind) ? item.kind : 'note';
+      return state.put('memory', { id: item.id, text, kind, enabled: item.enabled !== false }, 50);
     }
     if (collection === 'skills') {
       const name = cleanText(item.name, 80), prompt = cleanText(item.prompt, 4000);
       if (!name || !prompt) throw new Error('A skill needs a name and instructions.');
-      return state.put('skills', { id: item.id, name, prompt }, 50);
+      const workflow = item.workflow ? validateWorkflow(item.workflow) : null;
+      return state.put('skills', { id: item.id, name, prompt, ...(workflow ? { workflow } : {}) }, 50);
     }
     if (collection === 'jobs') {
       const prompt = cleanText(item.prompt, 16000);
       if (!prompt) throw new Error('A task needs a goal.');
-      return state.put('jobs', { id: item.id, prompt, state: cleanText(item.state, 30),
+      return state.put('jobs', { id: item.id, prompt, state: cleanText(item.state, 30), kind: item.kind === 'desktop' ? 'desktop' : 'task',
+        ...(item.kind === 'desktop' && item.desktop ? { desktop: {
+          version: 1, taskId: cleanText(item.id, 100), text: prompt.slice(0, 8000), mode: cleanText(item.mode, 20),
+          fullDesktop: item.desktop.fullDesktop === true, displayId: cleanText(item.desktop.displayId, 100),
+          sourceId: cleanText(item.desktop.sourceId, 200), spaceId: cleanText(item.spaceId, 100),
+          progress: (item.desktop.progress || []).slice(-40).map(x => cleanText(x, 600)),
+          pendingDirections: (item.desktop.pendingDirections || []).slice(-8).map(x => cleanText(x, 600)),
+          currentAction: cleanText(item.currentStep, 240), state: cleanText(item.state, 30), updatedAt: Date.now()
+        } } : {}),
         currentStep: cleanText(item.currentStep, 240), spaceId: cleanText(item.spaceId, 100),
         mode: cleanText(item.mode, 20), workspaceContext: cleanText(item.workspaceContext, 6000),
         history: (Array.isArray(item.history) ? item.history : []).slice(-12).map(row => ({
@@ -70,8 +81,16 @@ function registerAgentState(file) {
       ms: Math.max(0, Number(item.ms) || 0), success: item.success === true,
       retries: Math.max(0, Number(item.retries) || 0), cost: item.cost == null ? null : Math.max(0, Number(item.cost) || 0)
     }, 500);
+    if (collection === 'suggestions') {
+      const id = cleanText(item.id, 100), text = cleanText(item.text, 300), prompt = cleanText(item.prompt, 1000);
+      if (!id || !text || !prompt) throw new Error('Invalid suggestion.');
+      return state.put('suggestions', { id, text, prompt, fingerprint: cleanText(item.fingerprint, 2000), dismissed: item.dismissed === true }, 30);
+    }
     if (collection === 'preferences') {
-      state.data.preferences.writing = cleanText(item.writing, 2000); state.save(); return state.data.preferences;
+      if (Object.hasOwn(item, 'writing')) state.data.preferences.writing = cleanText(item.writing, 2000);
+      if (typeof item.cursorOverlay === 'boolean') state.data.preferences.cursorOverlay = item.cursorOverlay;
+      if (typeof item.proactive === 'boolean') state.data.preferences.proactive = item.proactive;
+      state.save(); return state.data.preferences;
     }
     throw new Error('Unknown collection.');
   });

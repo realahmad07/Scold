@@ -12,6 +12,19 @@ class BrowserSessions {
   }
   async perform(payload) {
     const id = String(payload.sessionId || 'default').slice(0, 100);
+    if (payload.type === 'session_close') {
+      const session = this.sessions.get(id);
+      if (!session) return { closed: false };
+      for (const targetId of session.tabs) {
+        try { await this.controller.connection?.send('Target.closeTarget', { targetId }); } catch {}
+      }
+      this.sessions.delete(id);
+      if (session.tabs.has(this.controller.targetId) && this.controller.connection) {
+        const target = await this.controller.connection.send('Target.createTarget', { url: 'about:blank' });
+        await this.controller.attach(target.targetId);
+      }
+      return { closed: true };
+    }
     const browser = payload.browser;
     const previousBrowser = this.controller.browserName;
     await this.controller.ensure(browser);

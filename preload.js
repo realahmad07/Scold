@@ -21,8 +21,10 @@ contextBridge.exposeInMainWorld('fluffy', {
   pickCompanionImage: () => invoke('companion:pick-image'),
   onCompanionAppearance: callback => listen('companion:appearance', callback),
   planTask: payload => invoke('agent:plan', payload),
+  verifyTask: payload => invoke('agent:verify', payload),
   onAgentProgress: callback => listen('agent:progress', callback),
   parallelAnalysis: payload => invoke('agent:parallel', payload),
+  analyzeWorker: payload => invoke('agent:worker', payload),
   cancelAgentTask: taskId => send('agent:cancel', String(taskId || '')),
   pickFile: () => invoke('files:pick'),
   pickFolder: () => invoke('files:folder'),
@@ -65,6 +67,7 @@ contextBridge.exposeInMainWorld('fluffy', {
   captureDesktopWindow: id => invoke('desktop:capture-preview', id),
   analyzeDesktopWindow: payload => invoke('desktop:analyze-window', payload),
   cancelDesktopAnalysis: id => send('desktop:cancel-analysis', id),
+  cancelDesktopExecution: id => send('desktop:cancel-execution', id),
   executeDesktopActions: payload => invoke('desktop:execute-actions', payload),
   discardDesktopPreview: id => send('desktop:discard-preview', id)
 });

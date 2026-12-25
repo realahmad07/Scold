@@ -13,16 +13,20 @@
     el('connector-status').textContent = connectors.length ? 'Configured: ' + connectors.join(', ') : 'No services configured.';
     for (const id of ['memory-list', 'skill-list', 'job-list', 'metric-list']) el(id).replaceChildren();
     el('writing-text').value = state.preferences.writing || '';
+    el('cursor-overlay-enabled').checked = state.preferences.cursorOverlay !== false;
+    el('proactive-enabled').checked = state.preferences.proactive === true;
+    renderSuggestions(state.suggestions || []);
     for (const item of state.memory) {
-      const row = document.createElement('p'); row.textContent = item.text + ' ';
-      row.append(button('Edit', () => { editingMemory = item.id; el('memory-text').value = item.text; el('memory-text').focus(); }),
+      const row = document.createElement('p'); row.textContent = (item.kind || 'note') + ' · ' + item.text + ' ';
+      row.append(button('Edit', () => { editingMemory = item.id; el('memory-text').value = item.text; el('memory-kind').value = item.kind || 'note'; el('memory-text').focus(); }),
         button(item.enabled ? 'Disable' : 'Enable', async () => { await api('save', 'memory', { ...item, enabled: !item.enabled }); await refresh(); }),
         button('Remove', async () => { await api('remove', 'memory', item.id); await refresh(); }));
       el('memory-list').append(row);
     }
     for (const item of state.skills) {
       const row = document.createElement('p'); row.textContent = '/skill ' + item.name + ' ';
-      row.append(button('Edit', () => { editingSkill = item.id; el('skill-name').value = item.name; el('skill-text').value = item.prompt; }),
+      row.append(button('Edit', () => { editingSkill = item.id; el('skill-name').value = item.name; el('skill-text').value = item.prompt;
+        el('skill-workflow').value = item.workflow ? JSON.stringify(item.workflow, null, 2) : ''; }),
         button('Remove', async () => { await api('remove', 'skills', item.id); await refresh(); }));
       el('skill-list').append(row);
     }
@@ -30,6 +34,11 @@
       const row = document.createElement('p'); row.textContent = job.state + ' · ' + job.prompt.slice(0, 100) + ' ';
       if (job.state !== 'completed') row.append(button('Resume', () => {
         if (typeof chatWorkIsActive === 'function' && chatWorkIsActive()) return status('Stop the active task first.');
+        if (job.kind === 'desktop') {
+          if (job.spaceId !== (activeSpaceId || 'personal')) return status('Switch to the task’s Space before resuming.');
+          if (!job.desktop) return status('This desktop checkpoint is unavailable.');
+          el('agent-tools-dialog').close(); restoreScreenTaskCheckpoint(job.desktop); return;
+        }
         el('agent-tools-dialog').close();
         const card = document.createElement('div'); card.className = 'assistant-message'; card.dataset.role = 'assistant';
         el('agent-thread').append(card);
@@ -53,10 +62,52 @@
     event?.preventDefault();
     try { await fn(event); } catch (error) { status(error.message || 'Could not update agent data.'); }
   };
+  let scanning = false;
+  function renderSuggestions(items) {
+    const list = el('suggestions-list'); list.replaceChildren();
+    for (const item of items.filter(item => !item.dismissed)) {
+      const row = document.createElement('p'); row.textContent = item.text + ' ';
+      row.append(button('Start task', () => {
+        if (typeof chatWorkIsActive === 'function' && chatWorkIsActive()) return status('Stop the active task first.');
+        el('agent-tools-dialog').close(); void sendTask(item.prompt);
+      }), button('Dismiss', async () => { await api('save', 'suggestions', { ...item, dismissed: true }); await refresh(); }));
+      list.append(row);
+    }
+  }
+  async function scanActivity() {
+    if (scanning) return;
+    scanning = true;
+    try {
+      const names = await window.fluffy.connectors('list');
+      const previous = (await api('list')).suggestions || [];
+      let checked = 0, failed = 0;
+      for (const name of names.filter(n => ScoldSuggestions.sources[n])) {
+        try {
+          const raw = await window.fluffy.connectors('run', name, 'read', { query: ScoldSuggestions.sources[name].query || '', summaryOnly: true });
+          checked++;
+          const suggestion = ScoldSuggestions.makeSuggestion(name, raw);
+          const old = previous.find(item => item.id === 'activity-' + name);
+          if (suggestion && !(old?.dismissed && old.fingerprint === suggestion.fingerprint)) await api('save', 'suggestions', suggestion);
+          if (!suggestion && old) await api('remove', 'suggestions', old.id);
+        } catch { failed++; }
+      }
+      renderSuggestions((await api('list')).suggestions || []);
+      status('Checked ' + checked + ' connection(s).' + (failed ? ' ' + failed + ' could not be checked.' : ''));
+    } finally { scanning = false; }
+  }
+  el('cursor-overlay-enabled').onchange = handle(async () => api('save', 'preferences', { cursorOverlay: el('cursor-overlay-enabled').checked }));
+  el('proactive-enabled').onchange = handle(async () => {
+    await api('save', 'preferences', { proactive: el('proactive-enabled').checked });
+    if (el('proactive-enabled').checked) await scanActivity();
+  });
+  el('suggestions-scan').onclick = handle(scanActivity);
+  setInterval(async () => {
+    try { const state = await api('list'); if (state.preferences.proactive) await scanActivity(); } catch {}
+  }, 15 * 60 * 1000);
   el('agent-tools-open').onclick = handle(async () => { await refresh(); status(''); el('agent-tools-dialog').showModal(); });
   el('agent-tools-close').onclick = () => el('agent-tools-dialog').close();
   el('memory-form').onsubmit = handle(async () => {
-    await api('save', 'memory', { id: editingMemory, text: el('memory-text').value });
+    await api('save', 'memory', { id: editingMemory, text: el('memory-text').value, kind: el('memory-kind').value });
     editingMemory = ''; el('memory-text').value = ''; await refresh(); status('Memory saved.');
   });
   el('writing-form').onsubmit = handle(async () => {
@@ -67,13 +118,21 @@
     await window.fluffy.connectors('save', el('connector-name').value, token);
     el('connector-token').value = ''; await refresh(); status('Connector token saved.');
   });
+  el('connector-test').onclick = handle(async () => {
+    const name = el('connector-name').value;
+    const query = name === 'slack' || name === 'dropbox' ? 'test' : '';
+    await window.fluffy.connectors('run', name, 'read', { query });
+    status('The saved ' + name + ' connection responded successfully.');
+  });
   el('skill-form').onsubmit = handle(async () => {
-    await api('save', 'skills', { id: editingSkill, name: el('skill-name').value, prompt: el('skill-text').value });
-    editingSkill = ''; el('skill-name').value = ''; el('skill-text').value = ''; await refresh(); status('Skill saved. Use /skill name -- parameters.');
+    const raw = el('skill-workflow').value.trim();
+    const workflow = raw ? ScoldWorkflow.validateWorkflow(JSON.parse(raw)) : null;
+    await api('save', 'skills', { id: editingSkill, name: el('skill-name').value, prompt: el('skill-text').value, workflow });
+    editingSkill = ''; el('skill-name').value = ''; el('skill-text').value = ''; el('skill-workflow').value = ''; await refresh(); status('Skill saved. Use /skill name -- parameters.');
   });
   el('skills-export').onclick = handle(async () => {
     const state = await api('list');
-    const contents = JSON.stringify({ schema: 'scold.skills.v1', skills: state.skills.map(({ name, prompt }) => ({ name, prompt })) }, null, 2);
+    const contents = JSON.stringify({ schema: 'scold.skills.v1', skills: state.skills.map(({ name, prompt, workflow }) => ({ name, prompt, ...(workflow ? { workflow } : {}) })) }, null, 2);
     const url = URL.createObjectURL(new Blob([contents], { type: 'application/json' }));
     const link = document.createElement('a'); link.href = url; link.download = 'scold-skills.json'; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -96,7 +155,8 @@
       const key = name.toLocaleLowerCase();
       if (names.has(key)) throw new Error('The file contains duplicate skill names.');
       names.add(key);
-      normalized.push({ name, prompt, id: existing.skills.find(item => item.name.toLocaleLowerCase() === key)?.id });
+      normalized.push({ name, prompt, ...(skill.workflow ? { workflow: ScoldWorkflow.validateWorkflow(skill.workflow) } : {}),
+        id: existing.skills.find(item => item.name.toLocaleLowerCase() === key)?.id });
     }
     const newNames = normalized.filter(item => !item.id).length;
     if (existing.skills.length + newNames > 50) throw new Error('Remove a few saved skills before importing this file. Scold stores up to 50 skills.');
@@ -112,8 +172,10 @@
   el('record-stop').onclick = handle(async () => {
     const result = await record('record_stop');
     el('record-start').disabled = false; el('record-stop').disabled = true;
-    el('skill-text').value = 'Follow these browser steps. Supply any missing text from the user.\n' +
-      result.steps.map((step, i) => (i + 1) + '. ' + (step.type === 'navigate' ? 'Open ' + step.url : 'Click ' + step.text)).join('\n');
-    status('Recording copied to workflow instructions. Review and save it.');
+    const workflow = ScoldWorkflow.recordedWorkflow(result.steps);
+    el('skill-workflow').value = JSON.stringify(workflow, null, 2);
+    el('skill-text').value = 'Replay the recorded browser workflow. Supply the requested field parameters.';
+    el('skill-name').focus();
+    status('Recording ready. Name the skill, review the steps and save it.');
   });
 })();

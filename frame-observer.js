@@ -1,30 +1,64 @@
 'use strict';
 // Small local samples are used only to detect changes in an already selected window.
 function frameSignature(image) {
-  if (!image || image.isEmpty?.()) return null;
+  if (!image || image.isEmpty?.() || typeof image.resize !== 'function') return null;
   const bytes = image.resize({ width: 32, height: 20, quality: 'good' }).toBitmap();
   if (bytes.length < 32 * 20 * 4) return null;
   return Array.from({ length: 32 * 20 }, (_, i) => Math.round((bytes[i * 4] + bytes[i * 4 + 1] + bytes[i * 4 + 2]) / 3));
 }
 function frameDifference(a, b) {
   if (!a || !b || a.length !== b.length || !a.length) return null;
-  let changed = 0;
-  for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 20) changed++;
-  return changed / a.length;
+  let changed = 0, compared = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] == null || b[i] == null) continue;
+    compared++;
+    if (Math.abs(a[i] - b[i]) > 20) changed++;
+  }
+  return compared ? changed / compared : null;
 }
-function watchSelectedFrame(initial, read, onChange, intervalMs = 1800) {
+// Ignore the agent's own windows when observing an entire display.
+function maskFrameSignature(signature, windows, display) {
+  if (!signature || signature.length !== 640 || !display?.width || !display?.height) return signature;
+  return signature.map((value, i) => {
+    const x = display.x + ((i % 32) + .5) * display.width / 32;
+    const y = display.y + (Math.floor(i / 32) + .5) * display.height / 20;
+    return windows.some(w => x >= w.x && y >= w.y && x < w.x + w.width && y < w.y + w.height) ? null : value;
+  });
+}
+function watchSelectedFrame(initial, read, onChange, intervalMs = 650) {
   if (!initial) return () => {};
-  let stopped = false, busy = false, changes = 0;
+  let stopped = false, busy = false, changes = 0, missing = 0;
   const timer = setInterval(async () => {
     if (stopped || busy) return;
     busy = true;
     try {
-      const diff = frameDifference(initial, await read());
+      const frame = await read();
       if (stopped) return;
-      changes = diff != null && diff > 0.06 ? changes + 1 : 0;
-      if (changes >= 2) { stopped = true; clearInterval(timer); onChange(); }
+      const diff = frameDifference(initial, frame);
+      missing = frame == null ? missing + 1 : 0;
+      changes = diff != null && diff > 0.035 ? changes + 1 : 0;
+      if (changes >= 2 || missing >= 2) {
+        stopped = true; clearInterval(timer); onChange(missing >= 2 ? 'unavailable' : 'changed');
+      }
     } catch {} finally { busy = false; }
   }, intervalMs);
   return () => { stopped = true; clearInterval(timer); };
 }
-module.exports = { frameSignature, frameDifference, watchSelectedFrame };
+// Renderer previews use a small local sample to detect changes after input.
+async function previewSignature(dataUrl) {
+  if (typeof Image === 'undefined' || !dataUrl) return null;
+  try {
+    const image = new Image();
+    image.src = dataUrl;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = 64; canvas.height = 40;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(image, 0, 0, 64, 40);
+    const bytes = ctx.getImageData(0, 0, 64, 40).data;
+    return Array.from({ length: 2560 }, (_, i) => Math.round((bytes[i * 4] + bytes[i * 4 + 1] + bytes[i * 4 + 2]) / 3));
+  } catch { return null; }
+}
+const frameTools = { frameSignature, frameDifference, maskFrameSignature, watchSelectedFrame, previewSignature };
+if (typeof module === 'object' && module.exports) module.exports = frameTools;
+else globalThis.ScoldFrames = frameTools;

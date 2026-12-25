@@ -8,7 +8,8 @@ function screenTaskCheckpointKey(spaceId = 'personal') {
 function saveScreenTaskCheckpoint(task, state = 'ready') {
   if (!task) return null;
   const checkpoint = {
-    version: 1, text: String(task.text || '').slice(0, 8000),
+    version: 1, taskId: task.taskId ||= 'desktop-' + (globalThis.crypto?.randomUUID?.() || Date.now()),
+    text: String(task.text || '').slice(0, 8000),
     mode: task.mode || 'ask', fullDesktop: task.fullDesktop === true,
     displayId: String(task.displayId || ''), sourceId: String(task.sourceId || ''),
     progress: (task.progress || []).slice(-40).map(item => String(item).slice(0, 600)),
@@ -18,23 +19,31 @@ function saveScreenTaskCheckpoint(task, state = 'ready') {
   };
   try {
     localStorage.setItem(screenTaskCheckpointKey(checkpoint.spaceId), JSON.stringify(checkpoint));
+    window.fluffy.agentState?.('save', 'jobs', { id: checkpoint.taskId, kind: 'desktop', prompt: checkpoint.text,
+      state: state === 'provider-retry' ? 'paused' : state, currentStep: checkpoint.currentAction,
+      spaceId: checkpoint.spaceId, mode: checkpoint.mode, desktop: checkpoint }).catch(() => {});
     return checkpoint;
   } catch { return null; }
 }
 function clearScreenTaskCheckpoint(spaceId = 'personal') {
-  try { localStorage.removeItem(screenTaskCheckpointKey(spaceId)); } catch {}
-}
-function restoreScreenTaskCheckpoint() {
-  let checkpoint;
   try {
-    checkpoint = JSON.parse(localStorage.getItem(screenTaskCheckpointKey(activeSpaceId || 'personal')) || 'null');
+    const key = screenTaskCheckpointKey(spaceId), saved = JSON.parse(localStorage.getItem(key) || 'null');
+    if (saved?.taskId) window.fluffy.agentState?.('save', 'jobs', { id: saved.taskId, kind: 'desktop',
+      prompt: saved.text, state: 'completed', spaceId, mode: saved.mode }).catch(() => {});
+    localStorage.removeItem(key);
+  } catch {}
+}
+function restoreScreenTaskCheckpoint(saved = null) {
+  let checkpoint = saved;
+  try {
+    if (!checkpoint) checkpoint = JSON.parse(localStorage.getItem(screenTaskCheckpointKey(activeSpaceId || 'personal')) || 'null');
   } catch { return; }
   if (!checkpoint || checkpoint.version !== 1 || !checkpoint.text ||
       Date.now() - Number(checkpoint.updatedAt || 0) > 30 * 86400000) {
     if (checkpoint) clearScreenTaskCheckpoint(activeSpaceId || 'personal');
     return;
   }
-  if ($('#agent-thread')?.querySelector('[data-screen-task-checkpoint]')) return;
+  if (!saved && $('#agent-thread')?.querySelector('[data-screen-task-checkpoint]')) return;
   const card = document.createElement('div');
   card.className = 'assistant-message screen-task-resume-card';
   card.dataset.screenTaskCheckpoint = 'true';
@@ -50,7 +59,7 @@ function restoreScreenTaskCheckpoint() {
     if (activeScreenTask) return;
     button.disabled = true;
     const task = {
-      text: checkpoint.text, body: $('#agent-thread'), answer: card, mode: checkpoint.mode || 'ask',
+      taskId: checkpoint.taskId, text: checkpoint.text, body: $('#agent-thread'), answer: card, mode: checkpoint.mode || 'ask',
       fullDesktop: checkpoint.fullDesktop === true, displayId: checkpoint.displayId || null,
       sourceId: checkpoint.sourceId || null, progress: (checkpoint.progress || []).slice(-40),
       pendingDirections: (checkpoint.pendingDirections || []).slice(-8),
@@ -74,6 +83,7 @@ function isTransientProviderError(error) {
 function pauseForProviderRetry(task, error) {
   if (!task || activeScreenTask !== task) return;
   task.paused = true;
+  task.shareSession = false;
   task.busy = false;
   task.captureId = null;
   saveScreenTaskCheckpoint(task, 'provider-retry');
@@ -122,8 +132,13 @@ function stopScreenTaskOnNavigation(message = 'Task stopped when you left the ag
   if (!activeScreenTask) return;
   const task = activeScreenTask;
   task.stopped = true;
+  cancelScreenExecution(task);
   if (task.captureId) window.fluffy.cancelDesktopAnalysis?.(task.captureId);
   if (!task.busy) finishScreenTask(task, message);
+}
+
+function cancelScreenExecution(task) {
+  if (task?.executionId) window.fluffy.cancelDesktopExecution?.(task.executionId);
 }
 
 // Yield between input actions so a stop or new direction can discard the rest
@@ -134,7 +149,9 @@ async function executeInterruptibleScreenActions(task, payload, actions) {
     if (task.stopped || task.pendingDirections.length) break;
     task.currentAction = describeScreenAction(action);
     saveScreenTaskCheckpoint(task, 'executing');
-    await window.fluffy.executeDesktopActions({ ...payload, actions: [action] });
+    task.executionId = globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random();
+    try { await window.fluffy.executeDesktopActions({ ...payload, executionId: task.executionId, actions: [action] }); }
+    finally { task.executionId = ''; }
     completed++;
     task.sessionSteps++;
     task.progress.push('Completed: ' + describeScreenAction(action));
@@ -208,6 +225,8 @@ function addScreenSteeringControls(answer, task) {
     if (!direction) return;
     task.pendingDirections.push(direction);
     task.pendingDirections = task.pendingDirections.slice(-8);
+    cancelScreenExecution(task);
+    if (task.busy && task.captureId) window.fluffy.cancelDesktopAnalysis?.(task.captureId);
     saveScreenTaskCheckpoint(task, 'ready');
     const note = document.createElement('p');
     note.className = 'screen-direction-note';
@@ -217,11 +236,24 @@ function addScreenSteeringControls(answer, task) {
     input.focus();
   };
   answer.append(form);
+  if (task.shareSession) {
+    const revoke = document.createElement('button');
+    revoke.type = 'button'; revoke.className = 'secondary-button';
+    revoke.textContent = 'Require review for each preview';
+    revoke.onclick = () => {
+      task.shareSession = false;
+      revoke.disabled = true;
+      revoke.textContent = 'Future previews require review';
+    };
+    answer.append(revoke);
+  }
 }
 
 function pauseForManualControl(task, reason = '', hideAgent = false) {
   if (!task || activeScreenTask !== task) return;
   task.paused = true;
+  task.shareSession = false;
+  cancelScreenExecution(task);
   task.busy = false;
   saveScreenTaskCheckpoint(task, 'paused');
   if (task.captureId) {
@@ -290,7 +322,8 @@ function finishScreenTask(task, message, mood = 'idle') {
   task.captureId = null;
   if (activeScreenTask === task) activeScreenTask = null;
   task.answer.textContent = message;
-  clearScreenTaskCheckpoint(task.spaceId || activeSpaceId || 'personal');
+  if (task.stopped || mood === 'sad') saveScreenTaskCheckpoint(task, task.stopped ? 'paused' : 'failed');
+  else clearScreenTaskCheckpoint(task.spaceId || activeSpaceId || 'personal');
   if (task.progress.length) {
     const list = document.createElement('ol');
     list.className = 'screen-action-list';
@@ -354,9 +387,11 @@ async function previewScreenRound(task) {
     task.timings.rounds++;
     task.timings.captureMs += Number(capture.timings?.captureMs) || 0;
     task.captureId = capture.captureId;
-    task.unchanged = !!task.lastImage && task.lastImage === capture.image;
+    const signature = await globalThis.ScoldFrames?.previewSignature(capture.image);
+    const difference = globalThis.ScoldFrames?.frameDifference(task.lastSignature, signature);
+    task.unchanged = difference != null ? difference < 0.012 : !!task.lastImage && task.lastImage === capture.image;
     if (task.unchanged) task.progress.push('The previous action produced no visible screen change. Choose a different approach and inspect the current image.');
-    else task.lastImage = null;
+    else { task.lastImage = null; task.recoveryAttempts = 0; task.frameRetries = 0; }
     if (task.stopped) return finishScreenTask(task, 'Task stopped.');
     if (task.progress.length) window.fluffy.showAgentWindow();
     const answer = task.answer;
@@ -395,6 +430,16 @@ async function previewScreenRound(task) {
     takeover.textContent = 'Take control';
     takeover.onclick = () => pauseForManualControl(task, '', true);
     controls.append(share, stop, takeover);
+    let sessionConsent = null;
+    if (!localActions && !task.shareSession) {
+      const label = document.createElement('label');
+      sessionConsent = document.createElement('input');
+      sessionConsent.type = 'checkbox';
+      label.append(sessionConsent, document.createTextNode(' Share fresh previews of this same target for this task'));
+      controls.append(label);
+    }
+    if (!localActions && task.shareSession) notice.textContent =
+      'Sharing fresh previews of ' + capture.name + ' for this task with ' + capture.provider + '.';
     answer.append(notice, image, controls);
     if (capture.elements?.length && !localActions) {
       const labels = document.createElement('details');
@@ -435,10 +480,12 @@ async function previewScreenRound(task) {
         return;
       }
       share.disabled = true;
+      if (sessionConsent?.checked) task.shareSession = true;
       task.busy = true;
       share.textContent = 'Analyzing…';
       stop.onclick = () => { task.stopped = true; window.fluffy.cancelDesktopAnalysis?.(capture.captureId); stop.disabled = true; stop.textContent = 'Stopping…'; };
       setAgentMood('analyzing', 'Looking at the selected app…');
+      if (task.shareSession) addScreenSteeringControls(answer, task);
       try {
         const directions = task.pendingDirections.slice(0, 8);
         const result = await window.fluffy.analyzeDesktopWindow({
@@ -448,6 +495,7 @@ async function previewScreenRound(task) {
           workspaceContext: typeof getActiveSpaceContext === 'function' ? getActiveSpaceContext() : ''
         });
         task.timings.analysisMs += Number(result.timings?.analysisMs) || 0;
+        if (directions.length) task.text += '\nUser direction: ' + directions.join('\n');
         task.pendingDirections.splice(0, directions.length);
         task.captureId = null;
         task.busy = false;
@@ -515,11 +563,13 @@ async function previewScreenRound(task) {
           task.busy = true;
           answer.textContent = 'Running the proposed steps…';
           task.lastImage = capture.image;
+          task.lastSignature = signature;
           task.lastActionSignature = signature;
           const stopRunning = document.createElement('button');
           stopRunning.type = 'button'; stopRunning.textContent = 'Stop after this step';
-          stopRunning.onclick = () => { task.stopped = true; stopRunning.disabled = true; stopRunning.textContent = 'Stopping…'; };
+          stopRunning.onclick = () => { task.stopped = true; cancelScreenExecution(task); stopRunning.disabled = true; stopRunning.textContent = 'Stopping…'; };
           answer.append(stopRunning);
+          addScreenSteeringControls(answer, task);
           setAgentMood('working', task.fullDesktop ? 'Working across the full screen…' : 'Working in the selected app…');
           const actionStarted = performance.now();
           try {
@@ -535,10 +585,17 @@ async function previewScreenRound(task) {
             }
           } catch (error) {
             task.busy = false;
+            if (task.paused) return;
             if (task.stopped && task.currentAction) {
               return pauseForManualControl(task, 'The interrupted input may have partially completed. Check the current screen before resuming.', false);
             }
             if (task.stopped) return finishScreenTask(task, 'Task stopped.');
+            if (task.pendingDirections.length) {
+              task.progress.push('Input was interrupted by a new direction and may have partially completed. Inspect the fresh screen before continuing.');
+              task.currentAction = '';
+              saveScreenTaskCheckpoint(task, 'ready');
+              return previewScreenRound(task);
+            }
             if ((task.recoveryAttempts || 0) >= 2) throw error;
             task.recoveryAttempts = (task.recoveryAttempts || 0) + 1;
             task.progress.push('Action failed and may have partially completed: ' + String(error.message || error).slice(0, 300) + '. Inspect the fresh screen before choosing another action.');
@@ -592,6 +649,9 @@ async function previewScreenRound(task) {
         }
       }
     };
+    if (task.shareSession && !localActions) setTimeout(() => {
+      if (activeScreenTask === task && !task.stopped && !task.paused && task.shareSession) share.click();
+    }, 0);
     task.body.scrollTop = task.body.scrollHeight;
     persistAgentThread();
   } catch (error) {

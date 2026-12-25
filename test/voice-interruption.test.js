@@ -23,6 +23,7 @@ function harness() {
     activeAgentRun: null, activeScreenTask: null,
     stopAgentRun() { calls.stop++; }, stopScreenTaskOnNavigation() { calls.screenStop++; },
     saveScreenTaskCheckpoint: task => calls.checkpoints.push(task),
+    cancelScreenExecution() {},
     sendTask: text => calls.sent.push(text), toast() {},
     $$: () => [], $: () => ({ value: '' }), messageText: () => '',
     getActiveSpaceContext: () => ''
@@ -67,6 +68,27 @@ test('a final stop interrupts immediately and cancels pending speech work', () =
   h.advance(2000);
   assert.deepEqual(h.calls.sent, []);
   assert.equal(h.run("isVoiceStopCommand('stop by the store')"), false);
+});
+
+test('stable speech interrupts playback while a matching speaker echo is ignored', () => {
+  const h = harness();
+  let cancelled = 0;
+  h.context.window.speechSynthesis = { speaking: true, cancel() { cancelled++; } };
+  h.run("trackSpokenText({ text: 'Opening the browser now' })");
+  h.receive({ id: 'voice', type: 'partial', text: 'Opening the browser' });
+  assert.equal(cancelled, 0);
+  h.receive({ id: 'voice', type: 'partial', text: 'Use the other tab' });
+  assert.equal(cancelled, 0);
+  h.receive({ id: 'voice', type: 'partial', text: 'Use the other tab' });
+  assert.equal(cancelled, 1);
+  assert.deepEqual(h.calls.sent, []);
+});
+
+test('an old utterance ending cannot clear the current spoken text', () => {
+  const h = harness();
+  h.run("var first = { text: 'First' }; trackSpokenText(first); trackSpokenText({ text: 'Second' }); first.onend()");
+  h.advance(600);
+  assert.equal(h.run('spokenVoiceText'), 'second');
 });
 
 test('a redirect waits for the old task and keeps the original goal', () => {

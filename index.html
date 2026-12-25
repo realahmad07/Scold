@@ -151,6 +151,7 @@
           <label class="settings-label">Fallback provider<select id="fallback-provider"><option value="">No fallback</option></select></label>
           <label class="settings-label">Model name<input id="model" required spellcheck="false"></label>
           <label class="settings-label">Fast decision model (optional)<input id="fast-model" spellcheck="false" placeholder="Use main model"></label>
+    <label class="settings-label">Complex task model (optional)<input id="deep-model" spellcheck="false" placeholder="Use main model"></label>
           <label class="settings-label">Vision verifier model (optional)<input id="vision-model" spellcheck="false" placeholder="Use main model"></label>
           <label class="settings-label">API base URL<input id="api-base" required spellcheck="false"></label>
           <label class="settings-label settings-key-label">API key
@@ -245,12 +246,15 @@
   <dialog id="agent-tools-dialog" class="app-dialog">
     <div class="dialog-heading"><h2>Agent memory and tasks</h2><button id="agent-tools-close" type="button">Close</button></div>
     <p>Saved memory and writing preferences are included in model requests. Edit or remove them here.</p>
-    <form id="memory-form"><label>Memory or correction<textarea id="memory-text" maxlength="600" required></textarea></label><button type="submit">Save memory</button></form>
+    <label><input type="checkbox" id="cursor-overlay-enabled"> Show desktop action cursor overlay</label>
+    <label><input type="checkbox" id="proactive-enabled"> Suggest actions from connected activity while Scold is open</label>
+    <button id="suggestions-scan" type="button">Check connected activity</button><div id="suggestions-list"></div>
+    <form id="memory-form"><label>Memory type<select id="memory-kind"><option value="note">Note</option><option value="preference">Preference</option><option value="correction">Correction</option><option value="workflow">Workflow</option></select></label><label>Memory or correction<textarea id="memory-text" maxlength="600" required></textarea></label><button type="submit">Save memory</button></form>
     <div id="memory-list"></div>
     <form id="writing-form"><label>Writing preferences<textarea id="writing-text" maxlength="2000"></textarea></label><button type="submit">Save preferences</button></form>
-    <form id="skill-form"><label>Skill name<input id="skill-name" maxlength="80" required></label><label>Workflow instructions<textarea id="skill-text" maxlength="4000" required></textarea></label><button type="submit">Save skill</button></form>
+    <form id="skill-form"><label>Skill name<input id="skill-name" maxlength="80" required></label><label>Workflow instructions<textarea id="skill-text" maxlength="4000" required></textarea></label><label>Recorded steps (optional JSON)<textarea id="skill-workflow" maxlength="18000"></textarea></label><button type="submit">Save skill</button></form>
     <div class="skill-portability"><button id="skills-export" type="button">Export skills</button><button id="skills-import-button" type="button">Import skills</button><input id="skills-import-file" type="file" accept="application/json,.json" hidden></div>
-    <p>Record clicks and page addresses in a separate managed Chrome window. Typed text is excluded. Review the steps before saving.</p>
+    <p>Record clicks, page addresses and text-field positions in managed Chrome. Field values are excluded and become parameters. Review the steps before saving.</p>
     <button id="record-start" type="button">Record browser workflow</button><button id="record-stop" type="button" disabled>Finish recording</button>
     <div id="skill-list"></div>
     <h3>Recent task checkpoints</h3><div id="job-list"></div>
@@ -258,20 +262,25 @@
     <p id="agent-tools-status" role="status"></p>
     <h3>Connected services</h3>
     <form id="connector-form"><label>Service<select id="connector-name">
-      <option>outlook</option><option>onedrive</option><option>teams</option><option>slack</option><option>notion</option><option>dropbox</option>
+      <option value="gmail">Gmail</option><option value="gcalendar">Google Calendar</option><option value="gdrive">Google Drive</option><option value="outlook">Outlook</option><option value="onedrive">OneDrive</option><option value="teams">Microsoft Teams</option><option value="slack">Slack</option><option value="notion">Notion</option><option value="dropbox">Dropbox</option>
     </select></label><label>Access token<input id="connector-token" type="password" autocomplete="off" required></label>
-    <button type="submit">Save connector token</button></form><p id="connector-status"></p>
+    <button type="submit">Save connector token</button><button id="connector-test" type="button">Test saved connection</button></form><p id="connector-status"></p>
   </dialog>
   <div class="toast" id="toast" role="status"></div>
   <script src="agent-voice.js"></script>
   <script src="voice-conversation.js"></script>
   <script src="artifact-ui.js"></script>
+  <script src="workflow.js"></script>
+  <script src="parallel-analysis.js"></script>
+  <script src="suggestions.js"></script>
+  <script src="memory-policy.js"></script>
   <script src="office-ui.js"></script>
   <script src="recovery-policy.js"></script>
   <script src="outcome-evidence.js"></script>
   <script src="local-commands.js"></script>
   <script src="agent-tools.js"></script>
   <script src="desktop-actions.js"></script>
+  <script src="frame-observer.js"></script>
   <script src="screen-agent.js"></script>
   <script src="chat-storage.js"></script>
   <script src="sessions.js"></script>

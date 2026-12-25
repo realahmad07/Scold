@@ -1,7 +1,7 @@
 'use strict';
 const { ipcMain, safeStorage, app, net } = require('electron');
 const { ProviderKeys } = require('./provider-keys');
-const names = ['outlook', 'onedrive', 'teams', 'slack', 'notion', 'dropbox'];
+const names = ['gmail', 'gcalendar', 'gdrive', 'outlook', 'onedrive', 'teams', 'slack', 'notion', 'dropbox'];
 const registry = Object.fromEntries(names.map(name => [name, {}]));
 const short = value => String(value || '').trim().slice(0, 2000);
 function connectorRequest(name, action, args = {}) {
@@ -12,6 +12,9 @@ function connectorRequest(name, action, args = {}) {
   const body = value => ({ method: 'POST', body: JSON.stringify(value) });
   if (action === 'read') {
     switch (name) {
+      case 'gmail': return { url: 'https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=10' + (query ? '&q=' + enc(query) : '') };
+      case 'gcalendar': return { url: 'https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=20&singleEvents=true&orderBy=startTime&timeMin=' + enc(new Date().toISOString()) + (query ? '&q=' + enc(query) : '') };
+      case 'gdrive': return { url: 'https://www.googleapis.com/drive/v3/files?pageSize=20&fields=' + enc('files(id,name,mimeType,modifiedTime,webViewLink)') + (query ? '&q=' + enc("name contains '" + query.replace(/'/g, "\\'") + "' and trashed = false") : '') };
       case 'outlook': return { url: 'https://graph.microsoft.com/v1.0/me/messages?$top=20' + (query ? '&$search=' + enc('"' + query + '"') : '') };
       case 'onedrive': return { url: query ? "https://graph.microsoft.com/v1.0/me/drive/root/search(q='" + enc(query.replace(/'/g, "''")) + "')" : 'https://graph.microsoft.com/v1.0/me/drive/root/children?$top=20' };
       case 'teams': return { url: args.teamId ? 'https://graph.microsoft.com/v1.0/teams/' + id(args.teamId, 'team ID') + '/channels' : 'https://graph.microsoft.com/v1.0/me/joinedTeams' };
@@ -19,6 +22,30 @@ function connectorRequest(name, action, args = {}) {
       case 'notion': return { url: 'https://api.notion.com/v1/search', ...body({ query, page_size: 20 }), headers: { 'Notion-Version': '2022-06-28' } };
       case 'dropbox': return { url: 'https://api.dropboxapi.com/2/files/search_v2', ...body({ query: required(query, 'Search query'), options: { max_results: 20 } }) };
     }
+  }
+  if (name === 'gmail') {
+    const to = required(args.to, 'Recipient'), subject = required(args.subject, 'Subject'), text = required(args.text, 'Body');
+    if (/[\r\n]/.test(to + subject) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new Error('Use one valid recipient and a single-line subject.');
+    const raw = Buffer.from('To: ' + to + '\r\nSubject: =?UTF-8?B?' + Buffer.from(subject).toString('base64') +
+      '?=\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n' + text).toString('base64url');
+    return { url: 'https://gmail.googleapis.com/gmail/v1/users/me/drafts', ...body({ message: { raw } }) };
+  }
+  if (name === 'gcalendar') {
+    const title = required(args.title, 'Event title'), start = required(args.start, 'Start'), end = required(args.end, 'End');
+    if (!/T.*(?:Z|[+-]\d\d:\d\d)$/.test(start) || !/T.*(?:Z|[+-]\d\d:\d\d)$/.test(end) ||
+      !Number.isFinite(Date.parse(start)) || Date.parse(end) <= Date.parse(start) || !Number.isFinite(Date.parse(end)))
+      throw new Error('Use valid start and end times with time zones.');
+    return { url: 'https://www.googleapis.com/calendar/v3/calendars/primary/events', ...body({
+      summary: title, start: { dateTime: start }, end: { dateTime: end }, description: short(args.text) }) };
+  }
+  if (name === 'gdrive') {
+    const filename = required(args.filename, 'File name'), text = required(args.text, 'File content');
+    const boundary = 'scold_' + require('node:crypto').randomUUID();
+    const content = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
+      JSON.stringify({ name: filename, mimeType: 'text/plain' }) + '\r\n--' + boundary +
+      '\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n' + text + '\r\n--' + boundary + '--';
+    return { url: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', method: 'POST',
+      headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body: content };
   }
   if (name === 'outlook') return { url: 'https://graph.microsoft.com/v1.0/me/messages', ...body({
     subject: required(args.subject, 'Subject'), body: { contentType: 'Text', content: required(args.text, 'Body') },
@@ -51,6 +78,15 @@ function registerConnectors(directory) {
     const text = await response.text();
     let result; try { result = JSON.parse(text); } catch { result = text; }
     if (result?.ok === false) throw new Error(name + ' could not complete the request.');
+    if (name === 'gmail' && action === 'read' && !args?.summaryOnly && Array.isArray(result.messages)) {
+      const messages = await Promise.all(result.messages.slice(0, 10).map(async item => {
+        const detail = await fetcher('https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent(item.id) + '?format=full',
+          { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(30000) });
+        if (!detail.ok) return { id: item.id, error: 'Message unavailable' };
+        return detail.json();
+      }));
+      result = { messages };
+    }
     return JSON.stringify(result).slice(0, 20000);
   });
   return () => names.filter(name => keys.configured(name));

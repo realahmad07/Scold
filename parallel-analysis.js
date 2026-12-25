@@ -15,20 +15,35 @@ function validateWork(items) {
 }
 async function runParallelAnalysis(items, analyze, signal, concurrency = 3) {
   const jobs = validateWork(items), results = new Map(), pending = new Map(jobs.map(j => [j.id, j]));
-  while (pending.size) {
+  const running = new Map(), limit = Math.max(1, Math.min(3, concurrency));
+  while (pending.size || running.size) {
     if (signal?.aborted) throw new Error('Request cancelled.');
-    const ready = [...pending.values()].filter(j => j.dependsOn.every(id => results.has(id))).slice(0, Math.max(1, Math.min(3, concurrency)));
-    await Promise.all(ready.map(async job => {
+    const ready = [...pending.values()].filter(j => j.dependsOn.every(id => results.has(id))).slice(0, limit - running.size);
+    ready.forEach(job => {
       pending.delete(job.id);
       const failed = job.dependsOn.some(id => !results.get(id).ok);
       if (failed) { results.set(job.id, { id: job.id, ok: false, error: 'A dependency failed.' }); return; }
-      try {
-        const dependencies = job.dependsOn.map(id => results.get(id));
-        results.set(job.id, { id: job.id, ok: true, result: String(await analyze(job, dependencies)).slice(0, 8000) });
-      } catch (error) { results.set(job.id, { id: job.id, ok: false, error: String(error.message || error).slice(0, 300) }); }
-    }));
+      const work = Promise.resolve().then(() => analyze(job, job.dependsOn.map(id => results.get(id))))
+        .then(value => results.set(job.id, { id: job.id, ok: true, result: String(value).slice(0, 8000) }))
+        .catch(error => results.set(job.id, { id: job.id, ok: false, error: String(error.message || error).slice(0, 300) }))
+        .finally(() => running.delete(job.id));
+      running.set(job.id, work);
+    });
+    if (running.size) await Promise.race(running.values());
   }
   if (signal?.aborted) throw new Error('Request cancelled.');
   return jobs.map(j => results.get(j.id));
 }
-module.exports = { validateWork, runParallelAnalysis };
+function validateParallelWork(items) {
+  validateWork(items);
+  for (const item of items) {
+    if (item.kind && !['analysis', 'browser'].includes(item.kind)) throw Error('Unknown worker type.');
+    if (item.kind === 'browser' && (!Array.isArray(item.steps) || !item.steps.length || item.steps.length > 4 ||
+      item.steps.some(s => !s || !['search', 'navigate', 'read'].includes(s.type) ||
+        (s.type === 'search' && !String(s.query || '').trim()) ||
+        (s.type === 'navigate' && !/^https?:\/\//i.test(String(s.url || '')))))) throw Error('Invalid browser worker steps.');
+  }
+  return items;
+}
+if (typeof module === 'object' && module.exports) module.exports = { validateWork, runParallelAnalysis, validateParallelWork };
+else globalThis.ScoldParallel = { validateWork, runParallelAnalysis, validateParallelWork };

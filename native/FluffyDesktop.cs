@@ -101,7 +101,12 @@ internal static class FluffyDesktop
     private static int width, height;
     private static bool fullDesktop;
     private static bool backgroundControl;
+    private static volatile bool cancelled;
     private static Rect desktopBounds;
+    private static void CheckCancelled()
+    {
+        if (cancelled) throw new OperationCanceledException("Desktop input cancelled.");
+    }
     private static readonly Dictionary<string, ushort> Keys = new Dictionary<string, ushort> {
         { "ENTER", 13 }, { "TAB", 9 }, { "ESC", 27 }, { "BACKSPACE", 8 }, { "HOME", 36 }, { "END", 35 },
         { "PAGEUP", 33 }, { "PAGEDOWN", 34 }, { "ARROWLEFT", 37 }, { "ARROWUP", 38 }, { "ARROWRIGHT", 39 }, { "ARROWDOWN", 40 },
@@ -228,6 +233,7 @@ internal static class FluffyDesktop
         int steps = Math.Max(2, Math.Min(7, (int)Math.Ceiling(distance / 160.0)));
         for (int step = 1; step <= steps; step++)
         {
+            CheckCancelled();
             double progress = (double)step / steps;
             double eased = 1 - Math.Pow(1 - progress, 3);
             int x = start.X + (int)Math.Round(dx * eased);
@@ -286,6 +292,7 @@ internal static class FluffyDesktop
         List<Input> inputs = new List<Input>();
         for (int i = 0; i < text.Length; i++)
         {
+            CheckCancelled();
             char ch = text[i];
             if (ch == '\r' && i + 1 < text.Length && text[i + 1] == '\n') continue;
             if (ch == '\r' || ch == '\n' || ch == '\t')
@@ -297,7 +304,7 @@ internal static class FluffyDesktop
             {
                 inputs.Add(KeyEvent(0, ch, 4)); inputs.Add(KeyEvent(0, ch, 6));
             }
-            if (inputs.Count >= 1000 || i == text.Length - 1)
+            if (inputs.Count >= 200 || i == text.Length - 1)
             {
                 Focus(); Send(inputs.ToArray()); inputs.Clear();
                 Thread.Sleep(10);
@@ -307,6 +314,7 @@ internal static class FluffyDesktop
     }
     private static void Run(DesktopAction action)
     {
+        CheckCancelled();
         if (backgroundControl && action.type == "uia_click") { InvokeAccessible(action); return; }
         if (backgroundControl && action.type == "uia_type") { SetAccessibleValue(action); return; }
         Focus();
@@ -318,7 +326,10 @@ internal static class FluffyDesktop
             int count = action.type == "double_click" ? 2 : 1;
             for (int i = 0; i < count; i++)
             {
-                Mouse(down, 0); Thread.Sleep(35); Mouse(up, 0);
+                CheckCancelled();
+                Mouse(down, 0);
+                try { Thread.Sleep(35); }
+                finally { Mouse(up, 0); }
                 if (i + 1 < count) Thread.Sleep(45);
             }
         }
@@ -330,6 +341,7 @@ internal static class FluffyDesktop
             {
                 for (int i = 1; i <= 8; i++)
                 {
+                    CheckCancelled();
                     Move(new Point { X = start.X + (end.X - start.X) * i / 8, Y = start.Y + (end.Y - start.Y) * i / 8 });
                     if (i < 8) Thread.Sleep(10);
                 }
@@ -427,6 +439,15 @@ internal static class FluffyDesktop
             ((InvokePattern)pattern).Invoke();
         else if (element.TryGetCurrentPattern(TogglePattern.Pattern, out pattern))
             ((TogglePattern)pattern).Toggle();
+        else if (element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pattern))
+            ((SelectionItemPattern)pattern).Select();
+        else if (element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out pattern))
+        {
+            ExpandCollapsePattern expansion = (ExpandCollapsePattern)pattern;
+            if (expansion.Current.ExpandCollapseState == ExpandCollapseState.Collapsed) expansion.Expand();
+            else if (expansion.Current.ExpandCollapseState == ExpandCollapseState.Expanded) expansion.Collapse();
+            else throw new InvalidOperationException("The selected control cannot be expanded or collapsed.");
+        }
         else
         {
             // Some Chromium and Electron controls expose a name and bounds but
@@ -584,6 +605,13 @@ internal static class FluffyDesktop
         try
         {
             try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
+            if (args.Length == 2 && args[0] == "--bounds")
+            {
+                target = new IntPtr(Int64.Parse(args[1]));
+                Rect rect = Bounds();
+                Console.WriteLine("{\"left\":" + rect.Left + ",\"top\":" + rect.Top + ",\"width\":" + (rect.Right - rect.Left) + ",\"height\":" + (rect.Bottom - rect.Top) + "}");
+                return 0;
+            }
             if (args.Length == 2 && args[0] == "--capture") { CaptureWindow(args[1]); return 0; }
             if (args.Length == 4 && args[0] == "--elements-window")
             {
@@ -602,7 +630,21 @@ internal static class FluffyDesktop
             Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
             JavaScriptSerializer serializer = new JavaScriptSerializer();
             serializer.MaxJsonLength = 2000000;
-            DesktopJob job = serializer.Deserialize<DesktopJob>(Console.In.ReadToEnd());
+            // The first line contains the job. A later cancel line interrupts
+            // input between chunks while allowing held mouse buttons to release.
+            DesktopJob job = serializer.Deserialize<DesktopJob>(Console.In.ReadLine());
+            Thread cancellationReader = new Thread(delegate()
+            {
+                try
+                {
+                    string command;
+                    while ((command = Console.In.ReadLine()) != null)
+                        if (command == "cancel") { cancelled = true; break; }
+                }
+                catch { }
+            });
+            cancellationReader.IsBackground = true;
+            cancellationReader.Start();
             long handle = 0;
             if (job == null || job.width < 1 || job.height < 1 || job.width > 16384 || job.height > 16384 ||
                 job.actions == null || job.actions.Length < 1 || job.actions.Length > 10)

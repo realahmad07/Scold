@@ -26,6 +26,7 @@ finally { Module._load = load; }
 
 test('connector read and write builders use fixed HTTPS service endpoints', () => {
   const reads = {
+    gmail: { query: 'is:unread' }, gcalendar: {}, gdrive: { query: 'notes' },
     outlook: { query: 'project' }, onedrive: { query: 'notes' }, teams: { teamId: 'team-1' },
     slack: { query: 'release' }, notion: { query: 'meeting' }, dropbox: { query: 'report' }
   };
@@ -33,6 +34,7 @@ test('connector read and write builders use fixed HTTPS service endpoints', () =
     const request = connectors.connectorRequest(name, 'read', reads[name]);
     assert.equal(new URL(request.url).protocol, 'https:');
     assert.equal(new URL(request.url).hostname, {
+      gmail: 'gmail.googleapis.com', gcalendar: 'www.googleapis.com', gdrive: 'www.googleapis.com',
       outlook: 'graph.microsoft.com', onedrive: 'graph.microsoft.com', teams: 'graph.microsoft.com',
       slack: 'slack.com', notion: 'api.notion.com', dropbox: 'api.dropboxapi.com'
     }[name]);
@@ -50,6 +52,16 @@ test('connector read and write builders use fixed HTTPS service endpoints', () =
     assert.equal(new URL(request.url).protocol, 'https:');
     assert.ok(request.body);
   }
+  const draft = connectors.connectorRequest('gmail', 'write', { to: 'user@example.test', subject: 'Hello', text: 'Body' });
+  assert.match(draft.url, /\/drafts$/);
+  assert.ok(JSON.parse(draft.body).message.raw);
+  assert.throws(() => connectors.connectorRequest('gmail', 'write', { to: 'bad', subject: 'Hi', text: 'Body' }));
+  const event = connectors.connectorRequest('gcalendar', 'write', {
+    title: 'Meeting', start: '2027-01-01T10:00:00Z', end: '2027-01-01T11:00:00Z'
+  });
+  assert.equal(JSON.parse(event.body).summary, 'Meeting');
+  assert.throws(() => connectors.connectorRequest('gcalendar', 'write', { title: 'Meeting', start: 'bad', end: 'bad' }));
+  assert.match(connectors.connectorRequest('gdrive', 'write', { filename: 'note.txt', text: 'Hello' }).headers['Content-Type'], /multipart/);
 });
 
 test('connector writes reject missing targets, path traversal and malformed identifiers', () => {
