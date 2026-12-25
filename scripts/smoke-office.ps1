@@ -1,4 +1,5 @@
-param([switch]$Live, [ValidateRange(0,9999)][int]$CaseIndex = 0, [switch]$RemoveFixtures)
+param([switch]$Live, [ValidateRange(0,9999)][int]$CaseIndex = 0, [switch]$RemoveFixtures,
+    [ValidateSet('word','excel','powerpoint')][string]$OnlyKind)
 $ErrorActionPreference = 'Stop'
 if (-not $Live) { throw 'Pass -Live to create disposable Office documents on Windows.' }
 if (Get-Process -Name WINWORD,EXCEL,POWERPNT -ErrorAction SilentlyContinue) {
@@ -83,7 +84,8 @@ function Invoke-OfficeHelper($Job, [switch]$ExpectFailure) {
 }
 
 $results = @()
-foreach ($kind in @('word','excel','powerpoint')) {
+$kinds = if ($OnlyKind) { @($OnlyKind) } else { @('word','excel','powerpoint') }
+foreach ($kind in $kinds) {
     $app = $null; $doc = $null; $slide = $null
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $marker = if ($CaseIndex -eq 0) { 'Added text' } else { "Added text $CaseIndex" }
