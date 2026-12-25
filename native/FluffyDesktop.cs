@@ -265,11 +265,21 @@ internal static class FluffyDesktop
             throw new InvalidOperationException("Windows did not accept the input for this app.");
     }
     private static void Mouse(uint flags, uint data) { Send(new Input[] { MouseEvent(flags, data) }); }
+    private static bool TryResolveKey(string key, out ushort vk)
+    {
+        if (Keys.TryGetValue(key, out vk)) return true;
+        if (key.Length == 1 && ((key[0] >= 'A' && key[0] <= 'Z') || (key[0] >= '0' && key[0] <= '9')))
+        { vk = (ushort)key[0]; return true; }
+        int function;
+        if (key.Length >= 2 && key[0] == 'F' && Int32.TryParse(key.Substring(1), out function) && function >= 1 && function <= 12)
+        { vk = (ushort)(111 + function); return true; }
+        vk = 0; return false;
+    }
     private static void PressKey(string name)
     {
         string[] parts = (name ?? "").ToUpperInvariant().Split('+');
         ushort vk;
-        if (parts.Length < 1 || parts.Length > 3 || !Keys.TryGetValue(parts[parts.Length - 1], out vk))
+        if (parts.Length < 1 || parts.Length > 3 || !TryResolveKey(parts[parts.Length - 1], out vk))
             throw new InvalidOperationException("Unsupported key.");
         List<ushort> modifiers = new List<ushort>();
         for (int i = 0; i < parts.Length - 1; i++)

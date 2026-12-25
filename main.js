@@ -5,7 +5,7 @@ const { presets, providerConfig } = require('./model-client');
 const { stopWindowsVoice } = require('./voice');
 const registerDesktop = require('./desktop');
 const { registerBrowser } = require('./browser');
-const { registerDocuments, getChosenFolder } = require('./documents');
+const { registerDocuments, getChosenFolder, warmAppCatalog } = require('./documents');
 const { registerArtifacts } = require('./artifacts');
 const { registerPlanner } = require('./planner');
 const { loadBundledPlugins, registerPlugins } = require('./plugin-sdk');
@@ -273,6 +273,7 @@ else {
       showAgent(); // Removes the legacy renderer chat keys after the database is committed.
     }
     createTray(); createCompanion();
+    if (process.platform === 'win32') void warmAppCatalog().catch(() => {});
     if (app.isPackaged) setTimeout(() => autoUpdater.checkForUpdates().catch(error =>
       agentWindow?.webContents.send('fluffy:updates:status', { text: 'Update check failed: ' + String(error.message || 'network error').slice(0, 180) })), 8000);
     globalShortcut.register('Control+Shift+Space', () => showAgent());

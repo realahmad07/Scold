@@ -15,7 +15,8 @@ function saveScreenTaskCheckpoint(task, state = 'ready') {
     displayId: String(task.displayId || ''), sourceId: String(task.sourceId || ''),
     progress: (task.progress || []).slice(-40).map(item => String(item).slice(0, 600)),
     pendingDirections: (task.pendingDirections || []).slice(-8).map(item => String(item).slice(0, 600)),
-    sessionSteps: Number(task.sessionSteps || 0), currentAction: String(task.currentAction || '').slice(0, 240),
+    handoffContext: String(task.handoffContext || '').slice(-6000),
+    sessionSteps: Number(task.sessionSteps || 0), handoffs: Number(task.handoffs || 0), nextApp: String(task.nextApp || '').slice(0,100), currentAction: String(task.currentAction || '').slice(0, 240),
     state, spaceId: String(task.spaceId || activeSpaceId || 'personal'), updatedAt: Date.now()
   };
   try {
@@ -65,11 +66,14 @@ function restoreScreenTaskCheckpoint(saved = null) {
       sourceId: checkpoint.sourceId || null, progress: (checkpoint.progress || []).slice(-40),
       pendingDirections: (checkpoint.pendingDirections || []).slice(-8),
       captureId: null, stopped: false, paused: false, busy: false, sessionSteps: 0,
-      spaceId: checkpoint.spaceId || activeSpaceId || 'personal'
+      spaceId: checkpoint.spaceId || activeSpaceId || 'personal', handoffs: checkpoint.handoffs || 0, nextApp: checkpoint.nextApp || '', handoffContext: checkpoint.handoffContext || ''
     };
     if (uncertain) task.progress.push('RECOVERY: The app stopped during an action batch. Inspect the current display and determine what actually happened. Do not repeat an irreversible action unless the user confirms it is still needed.');
     activeScreenTask = task;
-    await previewScreenRound(task);
+    if (checkpoint.state === 'handoff' && checkpoint.nextApp) {
+      task.paused = true;
+      await startDesktopRoute(task.text, card, task.mode, 'Continue in the next window.', { targetApp: checkpoint.nextApp, resumeTask: task });
+    } else await previewScreenRound(task);
   };
   card.append(button);
   $('#agent-thread')?.append(card);
@@ -165,10 +169,11 @@ async function executeInterruptibleScreenActions(task, payload, actions) {
 function readScreenPlan(raw, capture, backgroundControl = false) {
   const cleaned = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   const plan = JSON.parse(cleaned);
-  if (!['continue', 'done', 'needs_user'].includes(plan.status) || !Array.isArray(plan.actions)) {
+  if (!['continue', 'done', 'needs_user', 'handoff'].includes(plan.status) || !Array.isArray(plan.actions)) {
     throw new Error('The model did not return a usable next step. Try again.');
   }
   if (plan.actions.length > 3) throw new Error('The model proposed too many steps. Try again.');
+  if (plan.status === 'handoff' && (typeof plan.nextApp !== 'string' || !plan.nextApp.trim() || plan.nextApp.length > 100)) throw new Error('The next window was not identified.');
   if (plan.actions.length && plan.status === 'continue') {
     plan.actions = plan.actions.map(action => {
       if (!['click', 'double_click', 'right_click'].includes(action.type) || !Number.isInteger(action.elementId)) return action;
@@ -353,7 +358,28 @@ function finishScreenTask(task, message, mood = 'idle') {
   persistAgentThread();
 }
 
-async function analyzeScreenTask(text, body, answer, mode) {
+async function resumeScreenOnTarget(task, selection) {
+  if (!task || !selection || (activeScreenTask && activeScreenTask !== task)) return;
+  const fullDesktop = selection.startsWith('screen:');
+  Object.assign(task, { fullDesktop, displayId: fullDesktop ? selection.slice(7) : null,
+    sourceId: fullDesktop ? null : selection, backgroundControl: !fullDesktop && $('#background-window-control')?.checked !== false,
+    paused: false, stopped: false, shareSession: false, lastSignature: null, lastImage: null, unchanged: false,
+    currentAction: '', nextApp: '', sessionSteps: 0, captureId: null });
+  activeScreenTask = task;
+  saveScreenTaskCheckpoint(task, 'ready');
+  await previewScreenRound(task);
+}
+async function handoffScreenTask(task, nextApp, summary, context = '') {
+  if ((task.handoffs || 0) >= 8) return pauseForManualControl(task, 'The task reached its window handoff limit. Review progress before continuing.', false);
+  task.handoffs = (task.handoffs || 0) + 1;
+  task.nextApp = String(nextApp || '').slice(0,100);
+  if (typeof context === 'string' && context.trim()) task.handoffContext = [task.handoffContext, context.slice(0,4000)].filter(Boolean).join('\n').slice(-6000);
+  task.progress.push('Window handoff to ' + task.nextApp + ': ' + String(summary || '').slice(0,400));
+  task.paused = true; task.shareSession = false;
+  saveScreenTaskCheckpoint(task, 'handoff');
+  await startDesktopRoute(task.text, task.answer, task.mode, summary, { targetApp: task.nextApp, resumeTask: task });
+}
+async function analyzeScreenTask(text, body, answer, mode, observations = [], handoffContext = '') {
   if (activeScreenTask) {
     answer.textContent = 'A window task is already in progress. Finish or stop it first.';
     return;
@@ -365,11 +391,11 @@ async function analyzeScreenTask(text, body, answer, mode) {
   }
   const fullDesktop = selection.startsWith('screen:');
   const task = {
-    text, body, answer, mode, fullDesktop,
+    text, body, answer, mode, fullDesktop, handoffContext,
     backgroundControl: !fullDesktop && $('#background-window-control')?.checked !== false,
     displayId: fullDesktop ? selection.slice('screen:'.length) : null,
     sourceId: fullDesktop ? null : selection,
-    progress: [], captureId: null, stopped: false, pendingDirections: [],
+    progress: (Array.isArray(observations) ? observations : []).slice(-20).map(x => 'Prior tool result: ' + String(x).slice(0,550)), captureId: null, stopped: false, pendingDirections: [],
     sessionSteps: 0, currentAction: '', spaceId: activeSpaceId || 'personal'
   };
   saveScreenTaskCheckpoint(task, 'ready');
@@ -493,7 +519,7 @@ async function previewScreenRound(task) {
       try {
         const directions = task.pendingDirections.slice(0, 8);
         const result = await window.fluffy.analyzeDesktopWindow({
-          captureId: capture.captureId, taskId: task.taskId, prompt: task.text, progress: task.progress,
+          captureId: capture.captureId, taskId: task.taskId, prompt: task.text, progress: task.progress, handoffContext: task.handoffContext || '',
           directions, backgroundControl: task.backgroundControl,
           recovery: !!task.unchanged || !!task.recoveryAttempts || directions.length > 0,
           workspaceContext: typeof getActiveSpaceContext === 'function' ? getActiveSpaceContext() : ''
@@ -521,6 +547,7 @@ async function previewScreenRound(task) {
         const summary = document.createElement('p');
         summary.textContent = String(plan.summary || 'Here is the next step.');
         answer.append(summary);
+        if (plan.status === 'handoff') return handoffScreenTask(task, plan.nextApp, summary.textContent, plan.handoffContext);
         if (plan.status === 'done') return finishScreenTask(task, summary.textContent, 'happy');
         if (plan.status === 'needs_user' || requiresHumanReview(plan)) {
           task.progress.push('Human action required: ' + summary.textContent);

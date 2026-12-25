@@ -5,6 +5,8 @@ const { ipcMain, dialog, shell, app } = require('electron');
 let pdfLibrary;
 const readable = ['txt', 'md', 'csv', 'json', 'docx', 'pdf', 'xlsx', 'pptx'];
 let chosenFolder = null;
+const { AppCatalog, launchCatalogApp, publicApp } = require('./windows-apps');
+const appCatalog = new AppCatalog();
 async function extractDocumentText(buffer, extension) {
   const ext = extension.toLowerCase().replace(/^\./, '');
   if (['txt', 'md', 'csv', 'json'].includes(ext)) return buffer.toString('utf8').slice(0, 160000);
@@ -100,7 +102,12 @@ async function findStartMenuShortcut(query) {
   }).filter(item => item.score >= 45).sort((a, b) => b.score - a.score);
   return ranked[0]?.file || null;
 }
-async function openInstalledApplication(requestedName) {
+async function openInstalledApplication(requestedName, selectedId = '') {
+  if (selectedId) {
+    const match = await appCatalog.resolve('', selectedId);
+    if (!match.item) throw new Error(match.error);
+    return launchCatalogApp(match.item, target => shell.openPath(target));
+  }
   const name = normalizeAppName(requestedName);
   if (!name || name.length > 100) throw new Error('Tell Scold the name of the application to open.');
   const alias = appAliases[name] || name;
@@ -119,7 +126,7 @@ async function openInstalledApplication(requestedName) {
     const { spawn } = require('node:child_process');
     const child = spawn('explorer.exe', ['shell:AppsFolder\\' + packagedApps[alias]], { detached: true, windowsHide: true, stdio: 'ignore' });
     child.unref();
-    return { opened: alias };
+    return { opened: alias, launchRequested: true };
   }
   const executableRoots = [
     process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA
@@ -136,17 +143,15 @@ async function openInstalledApplication(requestedName) {
       const { spawn } = require('node:child_process');
       const child = spawn(candidate, [], { detached: true, windowsHide: false, stdio: 'ignore' });
       child.unref();
-      return { opened: alias, path: candidate };
+      return { opened: alias, launchRequested: true };
     } catch {}
   }
-  // Start Menu shortcuts provide a safe, generic fallback for installed apps.
-  const shortcut = await findStartMenuShortcut(requestedName);
-  if (shortcut) {
-    const error = await shell.openPath(shortcut);
-    if (error) throw new Error(error);
-    return { opened: path.basename(shortcut).replace(/\.(lnk|url|exe)$/i, ''), shortcut };
-  }
-  throw new Error('Could not find "' + requestedName + '" in the installed applications or Start Menu. Use the application chooser to select it once.');
+  const match = await appCatalog.resolve(requestedName);
+  if (match.item) return launchCatalogApp(match.item, target => shell.openPath(target));
+  const candidates = (match.candidates || []).map(publicApp);
+  if (candidates.length) throw new Error(match.error + ' Matches: ' + candidates.map(x => x.name).join(', ') + '. Use find_apps to select one.');
+  throw new Error('No installed application matched "' + requestedName + '". Use find_apps with a shorter name or choose an application.');
+
 }
 
 function registerDocuments(getWindow) {
@@ -162,20 +167,36 @@ function registerDocuments(getWindow) {
     const entries = await fs.promises.readdir(chosenFolder, { withFileTypes: true });
     return { name: path.basename(chosenFolder), entries: entries.slice(0, 200).map(item => ({ name: item.name, directory: item.isDirectory() })) };
   });
+  ipcMain.handle('fluffy:files:pick-open', async () => {
+    const picked = await dialog.showOpenDialog(getWindow(), { title: 'Choose a file to open', properties: ['openFile'] });
+    if (picked.canceled || !picked.filePaths[0]) return { canceled: true };
+    const error = await shell.openPath(picked.filePaths[0]);
+    if (error) throw new Error(error);
+    return { launchRequested: true, name: path.basename(picked.filePaths[0]) };
+  });
+  ipcMain.handle('fluffy:files:open-folder-file', async (_event, name) => {
+    if (!chosenFolder || typeof name !== 'string' || path.basename(name) !== name) throw new Error('Choose a folder and a file name first.');
+    const file = path.join(chosenFolder, name);
+    if (!(await fs.promises.stat(file)).isFile()) throw new Error('Choose a file in the selected folder.');
+    const error = await shell.openPath(file);
+    if (error) throw new Error(error);
+    return { launchRequested: true, name };
+  });
   ipcMain.handle('fluffy:files:read-folder', async (_event, name) => {
     if (!chosenFolder || typeof name !== 'string' || path.basename(name) !== name) throw new Error('Choose a folder and a file name first.');
     return readDocument(path.join(chosenFolder, name));
   });
-  ipcMain.handle('fluffy:files:open-app', async (_event, requestedName) => {
+  ipcMain.handle('fluffy:files:find-apps', async (_event, query, refresh) => appCatalog.search(String(query || '').slice(0,120), refresh === true));
+  ipcMain.handle('fluffy:files:open-app', async (_event, requestedName, selectedId) => {
     const name = String(requestedName || '').trim();
     if (name.toLowerCase() === 'choose') {
       const picked = await dialog.showOpenDialog(getWindow(), { title: 'Choose a Windows application', properties: ['openFile'], filters: [{ name: 'Windows applications', extensions: ['exe'] }] });
       if (picked.canceled || !picked.filePaths[0]) return { canceled: true };
       const error = await shell.openPath(picked.filePaths[0]);
       if (error) throw new Error(error);
-      return { opened: 'Selected application' };
+      return { opened: path.basename(picked.filePaths[0]).replace(/\.exe$/i, ''), launchRequested: true };
     }
-    return openInstalledApplication(name);
+    return openInstalledApplication(name, String(selectedId || '').slice(0,60));
   });
   ipcMain.handle('fluffy:files:open-url', async (_event, value) => {
     const url = new URL(String(value));
@@ -183,4 +204,4 @@ function registerDocuments(getWindow) {
     await shell.openExternal(url.toString()); return { opened: url.toString() };
   });
 }
-module.exports = { registerDocuments, extractDocumentText, getChosenFolder: () => chosenFolder };
+module.exports = { registerDocuments, extractDocumentText, getChosenFolder: () => chosenFolder, warmAppCatalog: () => appCatalog.list() };

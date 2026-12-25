@@ -1,6 +1,6 @@
 'use strict';
 // Decisions use observed action results, never the planner's claim of success.
-const readOnly = new Set(['browser_search','browser_navigate','browser_read_page','browser_tabs','read_folder_file',
+const readOnly = new Set(['find_apps','browser_search','browser_navigate','browser_read_page','browser_tabs','read_folder_file',
   'read_office_document','read_clipboard','parallel_analyze','research_sources','connector_read']);
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);

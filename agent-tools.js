@@ -13,7 +13,7 @@ const MAX_TASK_ROUNDS = 24;
 function parseAgentPlan(raw) {
   const plan = JSON.parse(String(raw || '').trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
   const allowed = ['research_sources', 'parallel_analyze', 'create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document', 'edit_office_document', 'save_office_document', 'open_app', 'open_url', 'browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_type', 'browser_press_key', 'browser_media', 'browser_youtube_play', 'browser_tabs', 'browser_start'];
-  allowed.push('parallel_work', 'connector_read', 'connector_write', 'plugin_run');
+  allowed.push('parallel_work', 'connector_read', 'connector_write', 'plugin_run', 'find_apps', 'pick_open_file', 'open_folder_file');
   if (!Array.isArray(plan.steps) || plan.steps.length > 5 || plan.steps.some(step => !allowed.includes(step.tool) || !step.args || typeof step.args !== 'object')) {
     throw new Error('The model returned an unusable plan. Try again.');
   }
@@ -28,6 +28,8 @@ function parseAgentPlan(raw) {
 function describeAgentStep(step) {
   const a = step.args;
   return ({
+    pick_open_file: 'Choose a file to open', open_folder_file: 'Open ' + (a.name || 'selected file'),
+    find_apps: 'Find installed applications' + (a.query ? ' matching ' + a.query : ''),
     plugin_run: 'Run integration ' + (a.name || ''),
     create_artifact: 'Create ' + (a.kind || 'document') + ': ' + (a.title || 'Untitled'),
     pick_file: 'Choose a file to read', pick_folder: 'Choose a folder to list',
@@ -449,7 +451,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         run.outcome = 'delegated';
         activeAgentRun = null;
         stop.remove();
-        await startDesktopRoute(text, answer, mode, summary.textContent);
+        await startDesktopRoute(text, answer, mode, summary.textContent, { targetApp: plan.targetApp, observations: run.observations.slice(-20) });
         return;
       }
       if (!plan.steps.length) {
@@ -508,7 +510,13 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         setMoodForTool(step.tool);
         let result;
         try {
-        if (step.tool === 'plugin_run') {
+        if (step.tool === 'pick_open_file' || step.tool === 'open_folder_file') {
+          const opened = step.tool === 'pick_open_file' ? await window.fluffy.pickOpenFile() : await window.fluffy.openFolderFile(step.args.name);
+          if (opened.canceled) { run.stopped = true; break; }
+          result = JSON.stringify(opened);
+        } else if (step.tool === 'find_apps') {
+          result = JSON.stringify(await window.fluffy.findApps(step.args.query, step.args.refresh === true));
+        } else if (step.tool === 'plugin_run') {
           result = JSON.stringify(await window.fluffy.runPlugin({ taskId: run.taskId, name: step.args.name, args: step.args.args }));
         } else if (step.tool === 'research_sources') {
           const sources = [], seen = new Set();
@@ -605,7 +613,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         } else if (step.tool === 'open_app') {
           const appName = String(step.args.name || '').trim().toLowerCase();
           let opened;
-          if (['chrome', 'google chrome', 'edge', 'microsoft edge'].includes(appName)) {
+          if (!step.args.appId && ['chrome', 'google chrome', 'edge', 'microsoft edge'].includes(appName)) {
             opened = await runBrowserAction({
               type: 'start', browser: appName.includes('edge') ? 'edge' : 'chrome', background: false
             });
@@ -615,11 +623,25 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
             outcome.textContent = summarizeBrowserResult('browser_start', opened);
             stage.append(outcome);
           } else {
-            opened = await window.fluffy.openApp(step.args.name);
+            opened = await window.fluffy.openApp(step.args.name, step.args.appId);
+            if (opened?.launchRequested && window.fluffy.listDesktopTargets) {
+              let observed = '';
+              for (let attempt=0; attempt<3 && !run.stopped; attempt++) {
+                try {
+                  const targets = await window.fluffy.listDesktopTargets();
+                  const id = globalThis.ScoldWindowTargets?.suggestWindow(targets.windows, opened.opened);
+                  if (id) { observed = targets.windows.find(w => w.id === id)?.name || ''; break; }
+                } catch { break; }
+                if (attempt<2) await new Promise(resolve => setTimeout(resolve, 500));
+              }
+              opened = { ...opened, windowObserved: !!observed, ...(observed ? { windowName: observed } : {}) };
+            }
             result = JSON.stringify(opened);
             const outcome = document.createElement('p');
             outcome.className = 'tool-result';
-            outcome.textContent = opened?.opened ? 'Opened ' + opened.opened + '.' : 'Application launch request completed.';
+            outcome.textContent = opened?.windowObserved ? 'Observed ' + opened.windowName + '.' :
+              opened?.launchRequested ? 'Launch requested for ' + opened.opened + '; no matching window observed yet.' :
+              opened?.opened ? 'Opened ' + opened.opened + '.' : 'Application launch request completed.';
             stage.append(outcome);
           }
         } else if (step.tool === 'browser_start') {

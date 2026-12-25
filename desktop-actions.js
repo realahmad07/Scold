@@ -13,6 +13,11 @@
     'CTRL+L', 'CTRL+T', 'CTRL+W', 'CTRL+R', 'CTRL+SHIFT+T', 'CTRL+TAB', 'CTRL+SHIFT+TAB', 'F5',
     'CTRL+SHIFT+ARROWLEFT', 'CTRL+SHIFT+ARROWRIGHT', 'ALT+TAB', 'ALT+F4', 'ALT+ARROWLEFT', 'ALT+ARROWRIGHT'
   ];
+  const baseKeys = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', ...Array.from({length:12}, (_,i) => 'F' + (i+1))];
+  const navigation = ['TAB','HOME','END','PAGEUP','PAGEDOWN','ARROWLEFT','ARROWRIGHT','ARROWUP','ARROWDOWN'];
+  for (const key of [...baseKeys, ...navigation]) {
+    keys.push(key, 'CTRL+' + key, 'SHIFT+' + key, 'ALT+' + key, 'CTRL+SHIFT+' + key);
+  }
   const keySet = new Set(keys);
   const point = (x, y, width, height) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < width && y < height;
   const optionalPoint = (item, width, height) => {

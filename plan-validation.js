@@ -1,7 +1,7 @@
 'use strict';
 
 const tools = new Set(['create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file',
-  'connector_read', 'connector_write', 'plugin_run',
+  'connector_read', 'connector_write', 'plugin_run', 'find_apps', 'pick_open_file', 'open_folder_file',
   'research_sources',
   'parallel_analyze', 'parallel_work',
   'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document',
@@ -32,7 +32,9 @@ function validStep(step) {
       try { require('./parallel-analysis').validateWork(a.tasks); return true; } catch { return false; }
     case 'parallel_work':
       try { require('./parallel-analysis').validateParallelWork(a.tasks); return true; } catch { return false; }
-    case 'open_app': case 'read_folder_file': return text(a.name);
+    case 'find_apps': return typeof a.query === 'string' && a.query.length <= 120;
+    case 'open_app': return text(a.name) && (a.appId == null || text(a.appId));
+    case 'read_folder_file': case 'open_folder_file': return text(a.name);
     case 'open_url': case 'browser_navigate': return webUrl(a.url);
     case 'browser_search': case 'browser_youtube_play': return text(a.query);
     case 'browser_click': return text(a.text) || (Number.isInteger(a.index) && a.index >= 0);

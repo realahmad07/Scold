@@ -28,9 +28,12 @@ contextBridge.exposeInMainWorld('fluffy', {
   analyzeWorker: payload => invoke('agent:worker', payload),
   cancelAgentTask: taskId => send('agent:cancel', String(taskId || '')),
   pickFile: () => invoke('files:pick'),
+  pickOpenFile: () => invoke('files:pick-open'),
+  openFolderFile: name => invoke('files:open-folder-file', name),
   pickFolder: () => invoke('files:folder'),
   readFolderFile: name => invoke('files:read-folder', name),
-  openApp: name => invoke('files:open-app', name),
+  findApps: (query, refresh = false) => invoke('files:find-apps', query, refresh),
+  openApp: (name, appId) => invoke('files:open-app', name, appId),
   openUrl: url => invoke('files:open-url', url),
   // Browser actions stay behind the main-process CDP controller and its URL/safety checks.
   browserAction: payload => invoke('browser:action', payload),

@@ -79,6 +79,7 @@ function registerAgentState(file) {
       return state.put('jobs', { id: item.id, prompt, state: cleanText(item.state, 30), kind: item.kind === 'desktop' ? 'desktop' : 'task',
         ...(item.kind === 'desktop' && item.desktop ? { desktop: {
           version: 1, taskId: cleanText(item.id, 100), startedAt: Number(item.desktop.startedAt) || Date.now(), text: prompt.slice(0, 8000), mode: cleanText(item.mode, 20),
+          handoffs: Math.max(0, Number(item.desktop.handoffs) || 0), nextApp: cleanText(item.desktop.nextApp,100), handoffContext: cleanText(item.desktop.handoffContext,6000),
           fullDesktop: item.desktop.fullDesktop === true, displayId: cleanText(item.desktop.displayId, 100),
           sourceId: cleanText(item.desktop.sourceId, 200), spaceId: cleanText(item.spaceId, 100),
           progress: (item.desktop.progress || []).slice(-40).map(x => cleanText(x, 600)),

@@ -391,43 +391,79 @@ async function sendTask(text, voicePlan = null) {
   return true;
 }
 
-async function startDesktopRoute(text, answer, mode, decisionSummary = '') {
-  const method = $('#task-method');
-  const panel = $('#screen-panel');
-  const select = $('#screen-window-select');
-  method.value = 'screen';
-  panel.hidden = false;
-
-  if (!select.value) await refreshWindows();
+async function startDesktopRoute(text, answer, mode, decisionSummary = '', options = {}) {
+  const method = $('#task-method'), panel = $('#screen-panel'), select = $('#screen-window-select');
+  method.value = 'screen'; panel.hidden = false;
+  await refreshWindows();
   if (isSubmittingTask && submissionCancelled) {
-    answer.textContent = 'Task stopped before desktop control started.';
-    return;
+    answer.textContent = 'Task stopped before desktop control started.'; return;
   }
-  if (!select.value) {
-    answer.replaceChildren();
-    const note = document.createElement('p');
-    note.textContent = (decisionSummary ? decisionSummary + ' ' : '') +
-      'Choose the display or app window Scold should control. This selection lets it inspect the right part of Windows before taking action.';
-    const refresh = document.createElement('button');
-    refresh.type = 'button';
-    refresh.className = 'secondary-button';
-    refresh.textContent = 'Refresh desktop targets';
-    refresh.onclick = async () => { refresh.disabled = true; await refreshWindows(); refresh.disabled = false; };
-    const start = document.createElement('button');
-    start.type = 'button';
-    start.className = 'primary-button';
-    start.textContent = 'Start desktop task';
-    start.onclick = async () => {
-      if (!select.value) { toast('Choose a display or app window first.'); select.focus(); return; }
-      start.disabled = true;
-      await analyzeScreenTask(text, $('#agent-thread'), answer, mode);
+  const targetApp = String(options.targetApp || '').trim().slice(0,100);
+  const choices = [...select.options].map(option => ({ id: option.value, name: option.textContent }));
+  select.value = globalThis.ScoldWindowTargets?.suggestWindow(choices, targetApp) || '';
+  answer.replaceChildren();
+  const note = document.createElement('p');
+  note.textContent = (decisionSummary ? decisionSummary + ' ' : '') +
+    (targetApp ? 'Select the window for ' + targetApp + ' and start the desktop task.' :
+      'Choose the display or app window Scold should control.');
+  const refresh = document.createElement('button'); refresh.type = 'button'; refresh.className = 'secondary-button';
+  refresh.textContent = 'Refresh desktop targets';
+  refresh.onclick = async () => { refresh.disabled = true; await refreshWindows(); refresh.disabled = false; };
+  const start = document.createElement('button'); start.type = 'button'; start.className = 'primary-button';
+  start.textContent = 'Start desktop task';
+  let contextChoice = null;
+  start.onclick = async () => {
+    if (!select.value) { toast('Choose a display or app window first.'); select.focus(); return; }
+    start.disabled = true;
+    if (options.resumeTask) {
+      if (contextChoice && !contextChoice.checked) {
+        options.resumeTask.handoffContext = '';
+        options.resumeTask.progress = (options.resumeTask.progress || []).filter(x => !String(x).startsWith('Prior tool result:'));
+      }
+      await resumeScreenOnTarget(options.resumeTask, select.value);
+    } else {
+      const observations = contextChoice && !contextChoice.checked ? [] : options.observations || [];
+      await analyzeScreenTask(text, $('#agent-thread'), answer, mode, observations,
+        contextChoice?.checked ? carriedContext : '');
+    }
+  };
+  answer.append(note, refresh);
+  const carriedContext = String(options.resumeTask?.handoffContext || (options.observations || []).join('\n')).slice(-6000);
+  if (carriedContext) {
+    const details = document.createElement('details'), title = document.createElement('summary');
+    const content = document.createElement('pre'), label = document.createElement('label');
+    title.textContent = 'Context carried from previous windows';
+    content.textContent = carriedContext;
+    contextChoice = document.createElement('input'); contextChoice.type = 'checkbox'; contextChoice.checked = true;
+    label.append(contextChoice, document.createTextNode(' Include this context with the next window task'));
+    details.append(title, content, label); answer.append(details);
+  }
+  if (targetApp && mode !== 'plan' && !select.value) {
+    const open = document.createElement('button'); open.type = 'button'; open.className = 'secondary-button';
+    open.textContent = 'Open ' + targetApp;
+    open.onclick = async () => {
+      open.disabled = true;
+      try {
+        await window.fluffy.openApp(targetApp);
+        for (let i=0;i<4;i++) {
+          await new Promise(resolve => setTimeout(resolve, 750)); await refreshWindows();
+          const items = [...select.options].map(option => ({id:option.value,name:option.textContent}));
+          const suggested = globalThis.ScoldWindowTargets?.suggestWindow(items,targetApp);
+          if (suggested) { select.value = suggested; break; }
+        }
+      } catch (error) { note.textContent = error.message || 'The application could not be opened.'; }
+      finally { open.disabled = false; }
     };
-    answer.append(note, refresh, start);
-    select.focus();
-    return;
+    answer.append(open);
   }
-  await analyzeScreenTask(text, $('#agent-thread'), answer, mode);
-}async function refreshWindows() {
+  if (options.resumeTask) {
+    const stop = document.createElement('button'); stop.type = 'button'; stop.textContent = 'Stop task';
+    stop.onclick = () => { options.resumeTask.stopped = true; finishScreenTask(options.resumeTask, 'Task stopped at the window handoff.'); };
+    answer.append(stop);
+  }
+  answer.append(start); select.focus();
+}
+async function refreshWindows() {
   const select = $('#screen-window-select'), previous = select.value;
   const status = $('#screen-target-status');
   try {

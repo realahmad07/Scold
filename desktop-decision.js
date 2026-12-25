@@ -3,9 +3,10 @@ const { parseDecision } = require('./decision-models');
 
 function parseDesktopDecision(raw) {
   const plan = parseDecision(raw);
-  if (!plan || !['continue', 'done', 'needs_user'].includes(plan.status) ||
+  if (!plan || !['continue', 'done', 'needs_user', 'handoff'].includes(plan.status) ||
       !Array.isArray(plan.actions) || plan.actions.length > 3 ||
-      (plan.status !== 'continue' && plan.actions.length)) throw new Error('Invalid desktop decision.');
+      (plan.status !== 'continue' && plan.actions.length) ||
+      (plan.status === 'handoff' && (typeof plan.nextApp !== 'string' || !plan.nextApp.trim() || plan.nextApp.length > 100))) throw new Error('Invalid desktop decision.');
   return plan;
 }
 
