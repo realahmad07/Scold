@@ -6,7 +6,7 @@ const { parseDesktopVerification, verifyToolOutcome } = require('../outcome-veri
 const { assessPlan, ledgerEntry, cleanLedger } = require('../decision-policy');
 const desktop = require('../desktop-workflow');
 const { windowsCases } = require('../benchmarks/windows-cases');
-const { cases: decisionCases, score } = require('../benchmarks/decision-cases');
+const { cases: decisionCases, sample: sampleDecisionCases, score } = require('../benchmarks/decision-cases');
 
 test('multi-outcome verification requires evidence for each requested clause', async () => {
   const goal = 'Open the report then save the summary';
@@ -57,6 +57,15 @@ test('decision benchmark covers held-out routes and grades tool arguments', () =
   const vague=items.find(x=>x.id==='vague-01');
   assert.equal(score(vague,{route:'chat',reply:'Which app should I open?',steps:[]}),true);
   assert.equal(score(vague,{route:'desktop',reply:'Opening the last app.',steps:[]}),false);
+});
+test('decision samples rotate to distinct topics while preserving every task family', () => {
+  const first = sampleDecisionCases(16), second = sampleDecisionCases(16, 16);
+  assert.equal(first.length, 16);
+  assert.equal(second.length, 16);
+  assert.deepEqual(first.map(item => item.id), decisionCases().slice(0,16).map(item => item.id));
+  assert.deepEqual(second.map(item => item.id), decisionCases().slice(16,32).map(item => item.id));
+  assert.equal(first.some(item => second.some(other => other.id === item.id)), false);
+  assert.equal(new Set(second.map(item => item.id.split('-')[0])).size, 16);
 });
 test('Windows corpus covers direct and review paths with and without attachment', () => {
   const cases = windowsCases(240);

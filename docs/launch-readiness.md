@@ -76,11 +76,17 @@ A live evaluation uses synthetic prompts and never executes proposed steps. It c
 npx electron scripts/benchmark-decisions.js --live --saved --limit=16 --pace=1500
 ~~~
 
+Use `--offset=16` to test the next disjoint block of sixteen held-out prompts instead of repeating the first topic block. For a slower provider-paced run:
+
+~~~powershell
+npx electron scripts/benchmark-decisions.js --live --saved --limit=16 --offset=16 --pace=30000
+~~~
+
 The default corpus contains 240 held-out prompts across sixteen request families, including chat, browser search, research, files, Office artifacts, app discovery, desktop routing, clipboard, connectors, spelling variants and ambiguous references. Each result includes tool and argument checks, latency, request counts, retry status and wait duration, and reported cost when provided. The run can incur model charges. Rate limits stop the run. Results and identifiers remain in the ignored `work` directory.
 
 This evaluation measures model planning and argument selection. It does not execute tasks or prove their end-to-end success. Do not combine it with the native Windows fixture score. Two 16-case Groq Qwen 3.8 27B samples across one prompt per family scored 16/16 at 1.5-second pacing and 15/16 at 3-second pacing. The latter's incorrect case added an unrequested page read after a URL-open request. After tightening the planner instruction, that same held-out URL case returned only `browser_navigate` in 472 ms with one HTTP request. Both broader samples encountered Groq HTTP 429 responses with an explicit 6.1-second retry wait (5 and 4 retries respectively), producing p95 latencies of 6.638 and 6.619 seconds. The benchmark now captures final streamed token usage, HTTP statuses, retry waits and transport errors without recording prompts or credentials.
 
-The compact prompt reduced the sampled chat request from 2,354 to 1,404 input tokens (40%). New-key live checks passed chat (344 ms), search (343 ms), research (1,034 ms) and document creation (469 ms), each in one request. A desktop plan first took three rounds and 2,364 ms after a constrained JSON repair received HTTP 400; switching repair to a JSON-only instruction without response-format constraints passed the same synthetic case in 356 ms with one request. These are single planning samples, not an end-to-end task benchmark. Subsequent 16-family samples stopped after nine and six cases on HTTP 429, even at 15-second pacing. The research prompt passed on a later targeted run but still needs repeated quota-safe evaluation. Details and failure counts are in [performance measurements](performance.md).
+The compact prompt reduced the sampled chat request from 2,354 to 1,404 input tokens (40%). New-key live checks passed chat (344 ms), search (343 ms), research (1,034 ms) and document creation (469 ms), each in one request. A 30-second-paced first topic block then scored 16/16, median 292 ms / p95 1.473 s, using 18 requests and no retries. A disjoint second topic block stopped after six prompts on HTTP 429; four of its five returned plans scored correct, and one confused a document request with research. Explicit creation-versus-research guidance was added, and a targeted rerun of that document case passed in 453 ms with one request. These are planning-only results and the full second block still needs a quota-safe rerun. Details are in [performance measurements](performance.md).
 
 ## Competitor comparison
 
@@ -105,6 +111,6 @@ No competitor was run against Scold in the same environment. Published vendor nu
 7. Verify artwork redistribution rights and publish privacy, support, issue-response and security-contact information.
 8. Re-run the test suite, held-out regression check, native build and release checks on the exact source commit used to make the installer.
 
-The current code checks passed **191/191 offline tests** and **20/20 scripted task regressions**. Earlier native helper, unpacked Windows Electron package, and unsigned NSIS build checks passed, but they have not yet been repeated on the latest commit. The latest native fixture run covered 240 unique WinForms cases on one PC, with two external-focus pauses that were resumed successfully. Clean-install, multi-PC, other app-framework and full live-task checks remain open.
+The current code checks passed **192/192 offline tests** and **20/20 scripted task regressions**. The native helper rebuilt and the local unsigned NSIS installer packaged successfully on this source state. The latest native fixture run covered 240 unique WinForms cases on one PC, with two external-focus pauses that were resumed successfully. Clean-install, multi-PC, other app-framework and full live-task checks remain open.
 
 A beta can gather these real-use observations. A broad launch should wait until the tested scope and failure rate are clear.

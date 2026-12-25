@@ -40,7 +40,8 @@ async function run() {
   }
   const limit=Math.min(240,Math.max(1,Number(opt('limit','16')) || 16));
   const selected=opt('case','');
-  const tasks=selected?cases().filter(item=>item.id===selected):sample(limit);
+  const offset=selected?0:Math.min(cases().length,Math.max(0,Number(opt('offset','0')) || 0));
+  const tasks=selected?cases().filter(item=>item.id===selected):sample(limit,offset);
   if (selected && !tasks.length) throw Error('Unknown case ID.');
   const pace=Math.min(60000,Math.max(0,Number(opt('pace','1500')) || 0));
   const {settings,key}=await configuration(), plan=planner(settings,key), metrics=[], rows=[];
@@ -73,7 +74,7 @@ async function run() {
     }
   } finally { setModelObserver(null); }
   const report={scope:'Live planning and argument selection only; no actions executed',provider:settings.provider,
-    model:settings.model || null,requested:selected?1:limit,selectedCase:selected || null,executed:rows.length,correct:rows.filter(r=>r.correct).length,
+    model:settings.model || null,requested:selected?1:limit,selectedCase:selected || null,offset:selected?null:offset,executed:rows.length,correct:rows.filter(r=>r.correct).length,
     failures:rows.filter(r=>r.error).length,medianMs:percentile(rows.map(r=>r.ms),.5),p95Ms:percentile(rows.map(r=>r.ms),.95),
     calls:rows.reduce((n,r)=>n+r.calls,0),requestRounds:rows.reduce((n,r)=>n+r.requestRounds,0),
     retries:rows.reduce((n,r)=>n+r.retries,0),rows};

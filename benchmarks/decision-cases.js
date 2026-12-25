@@ -32,14 +32,11 @@ function cases() {
       prompt:style.prompt(topic,title,app)};
   }));
 }
-function sample(limit) {
-  const all = cases(), out = [];
-  // Interleave task families so a short live run is not dominated by one route.
-  for (let i=0;i<topics.length;i++) for (const style of styles) {
-    if (out.length >= limit) return out;
-    out.push(all.find(c => c.id === style.id+'-'+String(i+1).padStart(2,'0')));
-  }
-  return out;
+function sample(limit, offset = 0) {
+  const all = cases();
+  const start = Math.max(0, Math.min(all.length, Math.floor(Number(offset) || 0)));
+  const size = Math.max(0, Math.min(all.length, Math.floor(Number(limit) || 0)));
+  return all.slice(start, start + size);
 }
 const norm = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 function score(item, plan) {

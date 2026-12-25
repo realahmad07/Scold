@@ -202,6 +202,8 @@ test('planner guidance keeps URL opening from expanding into an unrequested page
     assert.match(instructions, /URL opening ends at browser_navigate; read a page only when its content is requested/);
     assert.match(instructions, /research_sources\(\{queries:\[\.\.\.\]\}\)/);
     assert.match(instructions, /create_artifact\(\{kind:"document",title,body\}\)/);
+    assert.match(instructions, /For requests to create an editable document, spreadsheet, or presentation, use create_artifact/);
+    assert.match(instructions, /Use research_sources only when the user asks for research or source gathering/);
     assert.match(instructions, /gcalendar \{title,start,end\}/);
   } finally { global.fetch = original; }
 });
