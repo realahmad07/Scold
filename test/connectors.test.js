@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Module = require('node:module');
+const { validStep } = require('../plan-validation');
 
 const handlers = new Map();
 const electron = {
@@ -26,7 +27,7 @@ finally { Module._load = load; }
 
 test('connector read and write builders use fixed HTTPS service endpoints', () => {
   const reads = {
-    gmail: { query: 'is:unread' }, gcalendar: {}, gdrive: { query: 'notes' },
+    gmail: { query: 'is:unread' }, gcalendar: {}, gmeet: { query: 'conferenceRecords' }, gdrive: { query: 'notes' },
     outlook: { query: 'project' }, onedrive: { query: 'notes' }, teams: { teamId: 'team-1' },
     slack: { query: 'release' }, notion: { query: 'meeting' }, dropbox: { query: 'report' }
   };
@@ -35,6 +36,7 @@ test('connector read and write builders use fixed HTTPS service endpoints', () =
     assert.equal(new URL(request.url).protocol, 'https:');
     assert.equal(new URL(request.url).hostname, {
       gmail: 'gmail.googleapis.com', gcalendar: 'www.googleapis.com', gdrive: 'www.googleapis.com',
+      gmeet: 'meet.googleapis.com',
       outlook: 'graph.microsoft.com', onedrive: 'graph.microsoft.com', teams: 'graph.microsoft.com',
       slack: 'slack.com', notion: 'api.notion.com', dropbox: 'api.dropboxapi.com'
     }[name]);
@@ -61,6 +63,16 @@ test('connector read and write builders use fixed HTTPS service endpoints', () =
   });
   assert.equal(JSON.parse(event.body).summary, 'Meeting');
   assert.throws(() => connectors.connectorRequest('gcalendar', 'write', { title: 'Meeting', start: 'bad', end: 'bad' }));
+  const transcript = connectors.connectorRequest('gmeet', 'read', {
+    query: 'conferenceRecords/record-1/transcripts/transcript-1', pageToken: 'next/token=='
+  });
+  assert.equal(new URL(transcript.url).pathname, '/v2/conferenceRecords/record-1/transcripts/transcript-1/entries');
+  assert.equal(new URL(transcript.url).searchParams.get('pageSize'), '40');
+  assert.equal(new URL(transcript.url).searchParams.get('pageToken'), 'next/token==');
+  assert.throws(() => connectors.connectorRequest('gmeet', 'write', { filename: 'notes.txt', text: 'x' }), /read-only/);
+  assert.throws(() => connectors.connectorRequest('gmeet', 'read', { query: 'https://evil.test' }), /resource name/);
+  assert.equal(validStep({ tool: 'connector_read', args: { name: 'gmeet', query: 'conferenceRecords' } }), true);
+  assert.equal(validStep({ tool: 'connector_write', args: { name: 'gmeet', filename: 'x.txt', text: 'x' } }), false);
   assert.match(connectors.connectorRequest('gdrive', 'write', { filename: 'note.txt', text: 'Hello' }).headers['Content-Type'], /multipart/);
 });
 
@@ -80,16 +92,30 @@ test('connector IPC uses the encrypted token and reports HTTP errors without tok
   let status = 200;
   global.fetch = async (url, options) => {
     calls.push({ url, options });
-    return { ok: status < 400, status, text: async () => JSON.stringify({ ok: true, messages: [] }) };
+    const body = url.includes('meet.googleapis.com')
+      ? { transcriptEntries: [{ participant: 'participants/person-1', text: 'x'.repeat(20000), languageCode: 'en-US' }], nextPageToken: 'next-page' }
+      : { ok: true, messages: [] };
+    return { ok: status < 400, status, text: async () => JSON.stringify(body) };
   };
   try {
     connectors.registerConnectors(directory);
     await handlers.get('fluffy:connectors:save')({}, 'slack', 'fixture-secret-token');
-    assert.deepEqual(handlers.get('fluffy:connectors:list')(), ['slack']);
+    await handlers.get('fluffy:connectors:save')({}, 'gmeet', 'fixture-meet-token');
+    assert.deepEqual(handlers.get('fluffy:connectors:list')(), ['gmeet', 'slack']);
     const result = await handlers.get('fluffy:connectors:run')({}, 'slack', 'read', { query: 'release' });
     assert.deepEqual(JSON.parse(result), { ok: true, messages: [] });
     assert.equal(calls[0].options.headers.Authorization, 'Bearer fixture-secret-token');
     assert.match(calls[0].url, /^https:\/\/slack\.com\//);
+    const transcript = await handlers.get('fluffy:connectors:run')({}, 'gmeet', 'read', {
+      query: 'conferenceRecords/record-1/transcripts/transcript-1'
+    });
+    const normalized = JSON.parse(transcript);
+    assert.equal(normalized.entries.length, 1);
+    assert.equal(normalized.entries[0].text.length, 4000);
+    assert.equal(normalized.truncated, true);
+    assert.equal(normalized.nextPageToken, 'next-page');
+    assert.equal(calls[1].options.headers.Authorization, 'Bearer fixture-meet-token');
+    assert.match(calls[1].url, /^https:\/\/meet\.googleapis\.com\/v2\/conferenceRecords\/record-1\/transcripts\/transcript-1\/entries/);
     status = 401;
     await assert.rejects(handlers.get('fluffy:connectors:run')({}, 'slack', 'read', { query: 'release' }), error => {
       assert.match(error.message, /HTTP 401/);

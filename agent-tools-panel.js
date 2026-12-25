@@ -171,7 +171,7 @@
     const name = el('connector-name').value, button = el('connector-test');
     button.disabled = true; el('connector-status').textContent = 'Testing the saved connection…';
     try {
-      const query = name === 'slack' || name === 'dropbox' ? 'test' : '';
+      const query = name === 'slack' || name === 'dropbox' ? 'test' : name === 'gmeet' ? 'conferenceRecords' : '';
       await window.fluffy.connectors('run', name, 'read', { query });
       if (el('connector-name').value === name) el('connector-status').textContent = 'The saved connection responded successfully.';
     } catch (error) {

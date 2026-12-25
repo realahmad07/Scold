@@ -3,7 +3,7 @@ const { ipcMain, safeStorage, app, net } = require('electron');
 const { ProviderKeys } = require('./provider-keys');
 const { MeetingMonitor } = require('./meeting-monitor');
 const { discoverMeetingCalendars } = require('./meeting-calendar');
-const names = ['gmail', 'gcalendar', 'gdrive', 'outlook', 'onedrive', 'teams', 'slack', 'notion', 'dropbox'];
+const names = ['gmail', 'gcalendar', 'gmeet', 'gdrive', 'outlook', 'onedrive', 'teams', 'slack', 'notion', 'dropbox'];
 const registry = Object.fromEntries(names.map(name => [name, {}]));
 const short = value => String(value || '').trim().slice(0, 2000);
 function connectorRequest(name, action, args = {}) {
@@ -12,6 +12,32 @@ function connectorRequest(name, action, args = {}) {
   const required = (value, label) => { const text = short(value); if (!text) throw new Error(label + ' is required.'); return text; };
   const id = (value, label) => { const text = required(value, label); if (!/^[\w.-]{1,200}$/.test(text)) throw new Error('Invalid ' + label + '.'); return text; };
   const body = value => ({ method: 'POST', body: JSON.stringify(value) });
+  if (name === 'gmeet') {
+    if (action !== 'read') throw new Error('Google Meet transcript access is read-only.');
+    const resource = String(args.query || 'conferenceRecords').trim();
+    const segments = resource.split('/');
+    if (resource.length > 256 || segments[0] !== 'conferenceRecords' || segments.length > 5 ||
+      segments.slice(1).some((part, index) => index === 1 ? part !== 'transcripts' : index === 3 ? part !== 'entries' : !/^[\w-]{1,128}$/.test(part)))
+      throw new Error('Use a Google Meet conference record or transcript resource name.');
+    let path;
+    let pageSize = 10;
+    if (segments.length === 1) path = '/conferenceRecords';
+    else if (segments.length === 2) path = '/conferenceRecords/' + encodeURIComponent(segments[1]) + '/transcripts';
+    else if (segments.length === 3 && segments[2] === 'transcripts')
+      path = '/conferenceRecords/' + encodeURIComponent(segments[1]) + '/transcripts';
+    else if (segments.length === 4 && segments[2] === 'transcripts') {
+      path = '/conferenceRecords/' + encodeURIComponent(segments[1]) + '/transcripts/' + encodeURIComponent(segments[3]) + '/entries';
+      pageSize = 40;
+    } else if (segments.length === 5 && segments[2] === 'transcripts' && segments[4] === 'entries') {
+      path = '/conferenceRecords/' + encodeURIComponent(segments[1]) + '/transcripts/' + encodeURIComponent(segments[3]) + '/entries';
+      pageSize = 40;
+    } else throw new Error('Use a Google Meet conference record or transcript resource name.');
+    const pageToken = String(args.pageToken || '').trim();
+    if (pageToken && (pageToken.length > 2000 || !/^[A-Za-z0-9_./+=-]+$/.test(pageToken)))
+      throw new Error('Invalid Google Meet page token.');
+    return { url: 'https://meet.googleapis.com/v2' + path + '?pageSize=' + pageSize +
+      (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '') };
+  }
   if (action === 'read') {
     switch (name) {
       case 'gmail': return { url: 'https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=10' + (query ? '&q=' + enc(query) : '') };
@@ -101,6 +127,24 @@ function registerConnectors(directory, openExternal = async () => {}) {
     const text = await response.text();
     let result; try { result = JSON.parse(text); } catch { result = text; }
     if (result?.ok === false) throw new Error(name + ' could not complete the request.');
+    if (name === 'gmeet' && action === 'read' && Array.isArray(result?.transcriptEntries)) {
+      let remaining = 10000, truncated = false;
+      const entries = result.transcriptEntries.slice(0, 40).map(item => {
+        const source = String(item?.text || '');
+        const content = source.slice(0, Math.min(4000, remaining));
+        remaining -= content.length;
+        if (content.length < source.length) truncated = true;
+        return {
+          participant: String(item?.participant || '').slice(0, 160),
+          text: content,
+          languageCode: String(item?.languageCode || '').slice(0, 40),
+          startTime: String(item?.startTime || '').slice(0, 40),
+          endTime: String(item?.endTime || '').slice(0, 40)
+        };
+      });
+      if (result.transcriptEntries.length > entries.length) truncated = true;
+      return JSON.stringify({ entries, nextPageToken: result.nextPageToken || null, truncated });
+    }
     if (name === 'gmail' && action === 'read' && !args?.summaryOnly && Array.isArray(result.messages)) {
       const messages = await Promise.all(result.messages.slice(0, 10).map(async item => {
         const detail = await fetcher('https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent(item.id) + '?format=full',

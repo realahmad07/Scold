@@ -286,9 +286,9 @@
     <h3>Model measurements</h3><div id="metric-list"></div>
     <p id="agent-tools-status" role="status"></p>
     <h3>Connected services</h3>
-    <p>Choose a service and provide an access token issued for that service. Save it, then test the saved connection. Each service is configured separately.</p>
+    <p>Choose a service and provide an access token issued for that service. Save it, then test the saved connection. Each service is configured separately. Google Meet transcript access is read-only and needs the meetings.space.readonly scope.</p>
     <form id="connector-form"><label>Service<select id="connector-name">
-      <option value="gmail">Gmail</option><option value="gcalendar">Google Calendar</option><option value="gdrive">Google Drive</option><option value="outlook">Outlook</option><option value="onedrive">OneDrive</option><option value="teams">Microsoft Teams</option><option value="slack">Slack</option><option value="notion">Notion</option><option value="dropbox">Dropbox</option>
+      <option value="gmail">Gmail</option><option value="gcalendar">Google Calendar</option><option value="gmeet">Google Meet transcripts</option><option value="gdrive">Google Drive</option><option value="outlook">Outlook</option><option value="onedrive">OneDrive</option><option value="teams">Microsoft Teams</option><option value="slack">Slack</option><option value="notion">Notion</option><option value="dropbox">Dropbox</option>
     </select></label><label>Access token<input id="connector-token" type="password" autocomplete="off" required></label>
     <button id="connector-save" type="submit">Save connector token</button><button id="connector-test" type="button">Test saved connection</button></form><p id="connector-status" role="status"></p>
     <h3>Meeting calendar monitor</h3>

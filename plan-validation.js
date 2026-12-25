@@ -20,8 +20,11 @@ function validStep(step) {
   switch (step.tool) {
     case 'plugin_run': return text(a.name) && object(a.args);
     case 'connector_read': case 'connector_write':
-      if (!['gmail', 'gcalendar', 'gdrive', 'outlook', 'onedrive', 'teams', 'slack', 'notion', 'dropbox'].includes(a.name)) return false;
-      if (step.tool === 'connector_read') return a.query == null || typeof a.query === 'string';
+      if (!['gmail', 'gcalendar', 'gmeet', 'gdrive', 'outlook', 'onedrive', 'teams', 'slack', 'notion', 'dropbox'].includes(a.name)) return false;
+      if (step.tool === 'connector_read') return (a.query == null || typeof a.query === 'string' &&
+        (a.name !== 'gmeet' || a.query.length <= 256)) &&
+        (a.pageToken == null || typeof a.pageToken === 'string' && a.pageToken.length <= 2000);
+      if (a.name === 'gmeet') return false;
       return ['gmail', 'outlook'].includes(a.name) ? text(a.to) && text(a.subject) && text(a.text)
         : a.name === 'gcalendar' ? text(a.title) && text(a.start) && text(a.end)
         : ['slack', 'teams'].includes(a.name) ? text(a.channelId) && text(a.text) &&
