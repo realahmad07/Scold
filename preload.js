@@ -74,5 +74,10 @@ contextBridge.exposeInMainWorld('fluffy', {
   cancelDesktopAnalysis: id => send('desktop:cancel-analysis', id),
   cancelDesktopExecution: id => send('desktop:cancel-execution', id),
   executeDesktopActions: payload => invoke('desktop:execute-actions', payload),
+  onDesktopActionProgress: callback => {
+    const listener = (_event, value) => callback(value);
+    ipcRenderer.on('fluffy:desktop:action-progress', listener);
+    return () => ipcRenderer.removeListener('fluffy:desktop:action-progress', listener);
+  },
   discardDesktopPreview: id => send('desktop:discard-preview', id)
 });

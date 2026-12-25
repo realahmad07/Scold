@@ -16,17 +16,28 @@ function desktopExecutable() {
     ? path.join(process.resourcesPath, 'FluffyDesktop.exe')
     : path.join(__dirname, 'native', 'FluffyDesktop.exe');
 }
-function runDesktopHelper(job, signal) {
+function runDesktopHelper(job, signal, onActionComplete) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error('Desktop input cancelled.'));
     const child = spawn(desktopExecutable(), [], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-    let errorText = '', output = '', timedOut = false;
+    let errorText = '', stdoutPending = '', outputLines = [], timedOut = false;
     const cancel = () => { if (!child.stdin.destroyed) child.stdin.write('cancel\n'); };
     signal?.addEventListener('abort', cancel, { once: true });
     const timer = setTimeout(() => { timedOut = true; child.kill(); }, 45000);
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
-    child.stdout.on('data', chunk => { output = (output + chunk).slice(-2000); });
+    child.stdout.on('data', chunk => {
+      stdoutPending += chunk;
+      const lines = stdoutPending.split(/\r?\n/);
+      stdoutPending = lines.pop() || '';
+      for (const line of lines) {
+        const value = line.trim();
+        const progress = value.match(/^action:(\d+)$/);
+        if (progress) {
+          try { onActionComplete?.(Number(progress[1])); } catch {}
+        } else if (value) outputLines.push(value);
+      }
+    });
     child.stderr.on('data', chunk => { errorText = (errorText + chunk).slice(-2000); });
     child.stdin.on('error', () => {});
     child.once('error', () => {
@@ -37,9 +48,11 @@ function runDesktopHelper(job, signal) {
     child.once('close', code => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', cancel);
+      if (stdoutPending.trim()) outputLines.push(stdoutPending.trim());
+      const output = outputLines.join('\n');
       if (signal?.aborted) reject(new Error('Desktop input cancelled. The last action may have partially completed.'));
       else if (timedOut) reject(new Error('The Windows input helper timed out.'));
-      else if (code !== 0 || output.trim() !== 'ok') reject(new Error(errorText.trim() || 'Windows could not complete the selected-window actions.'));
+      else if (code !== 0 || !['first\nok', 'ok'].includes(output)) reject(new Error(errorText.trim() || 'Windows could not complete the selected-window actions.'));
       else resolve();
     });
     child.stdin.write(JSON.stringify(job) + '\n', 'utf8');
@@ -360,6 +373,10 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     const executionId = String(payload?.executionId || '').slice(0, 100);
     const executionKey = executionId ? event.sender.id + ':' + executionId : '';
     const controller = new AbortController();
+    const reportActionComplete = completed => {
+      if (!executionKey || event.sender.isDestroyed()) return;
+      event.sender.send('fluffy:desktop:action-progress', { executionId, completed });
+    };
     if (executionKey) executions.set(executionKey, controller);
     try {
     const width = Number(payload?.width), height = Number(payload?.height);
@@ -373,8 +390,8 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
         fullDesktop: true, width, height, backgroundControl: false,
         screenLeft: Math.round(bounds.x * scale), screenTop: Math.round(bounds.y * scale),
         screenWidth: Math.round(bounds.width * scale), screenHeight: Math.round(bounds.height * scale),
-        actions
-      }, controller.signal));
+        reportActionProgress: payload?.reportActionProgress === true, actions
+      }, controller.signal, reportActionComplete));
       return { count: actions.length, scope: 'screen', name: 'Full screen' };
     }
     const sourceId = String(payload?.sourceId || '');
@@ -382,7 +399,8 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     const handle = sourceId.match(/^window:(\d+):/);
     if (!source || !handle) throw new Error('The selected window closed. Choose it again before continuing.');
     await runDesktopHelper({ windowHandle: handle[1], width, height,
-      backgroundControl: payload?.backgroundControl === true, strictBackground: payload?.strictBackground === true, actions }, controller.signal);
+      backgroundControl: payload?.backgroundControl === true, strictBackground: payload?.strictBackground === true,
+      reportActionProgress: payload?.reportActionProgress === true, actions }, controller.signal, reportActionComplete);
     return { count: actions.length, scope: 'window', windowName: source.name };
     } finally {
       if (executionKey && executions.get(executionKey) === controller) executions.delete(executionKey);

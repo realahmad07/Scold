@@ -14,10 +14,16 @@ const root = path.resolve(__dirname,'..'), work = path.join(root,'work');
 const option = (name, fallback) => process.argv.find(x => x.startsWith('--' + name + '='))?.split('=').slice(1).join('=') || fallback;
 const count = Math.min(1000, Math.max(1, Number(option('count','240')) || 240));
 const label = String(option('machine','local')).replace(/[^a-zA-Z0-9_-]/g,'').slice(0,40) || 'local';
+const controlMode = option('control','strict');
+if (!['strict','foreground'].includes(controlMode)) throw Error('Choose --control=strict or --control=foreground.');
+const dispatchMode = option('dispatch','batch');
+if (!['batch','per-action'].includes(dispatchMode)) throw Error('Choose --dispatch=batch or --dispatch=per-action.');
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
 const native = path.resolve(root,option('helper','native\\FluffyDesktop.exe'));
+let helperCalls = 0;
 function helper(job) {
   return new Promise((resolve,reject) => {
+    helperCalls++;
     const child = spawn(native,[],{windowsHide:true,stdio:['pipe','pipe','pipe']});
     let out = '', err = '', first = null;
     const timer = setTimeout(() => { child.kill(); reject(Error('Native action timed out.')); },15000);
@@ -64,10 +70,12 @@ async function main() {
   try {
     await waitFile(path.join(dir,'ready.txt'),fixture);
     const handle = fs.readFileSync(path.join(dir,'ready.txt'),'utf8').trim(), resultFile = path.join(dir,'results.jsonl');
-    const job = actions => ({windowHandle:handle,width:10000,height:10000,backgroundControl:true,strictBackground:true,reportProgress:true,actions});
+    const job = actions => ({windowHandle:handle,width:10000,height:10000,backgroundControl:true,
+      strictBackground:controlMode === 'strict',reportProgress:true,actions});
     const offset = Math.max(0, Number(option('offset','0')) || 0);
     for (const item of windowsCases(count + offset).slice(offset)) {
       const start = performance.now(); let firstActionMs = null, retries = 0, passed = false, error = null, activationCount = null;
+      const helperCallsBefore = helperCalls;
       let failureType = null, externalFocusChange = false, targetActivation = false;
       try {
         let controls = await elements(handle);
@@ -85,7 +93,14 @@ async function main() {
         ];
         if (item.attachment) actions.push(action('Include attachment','CheckBox',controls));
         actions.push(action(item.reviewed ? 'Review record' : 'Commit record','Button',controls));
-        const first = await helper(job(actions)); firstActionMs = first == null ? null : Math.round(first-start);
+        let first = null;
+        if (dispatchMode === 'per-action') {
+          for (const plannedAction of actions) {
+            const marker = await helper(job([plannedAction]));
+            if (first === null) first = marker;
+          }
+        } else first = await helper(job(actions));
+        firstActionMs = first == null ? null : Math.round(first-start);
         if (item.reviewed) {
           controls = await elements(handle);
           await helper(job([action('Confirm record','Button',controls)]));
@@ -106,8 +121,10 @@ async function main() {
           failureType = targetActivation ? 'target-activated' : 'external-focus-change';
         } else if (error) failureType = 'action-or-verification-failed';
       }
-      rows.push({id:item.id,passed,firstActionMs,elapsedMs:Math.round(performance.now()-start),retries,activationCount,
-        failureType,externalFocusChange,targetActivation,error});
+      let fixtureState = null;
+      try { fixtureState = JSON.parse(fs.readFileSync(path.join(dir,'state.json'),'utf8')); } catch {}
+      rows.push({id:item.id,passed,firstActionMs,elapsedMs:Math.round(performance.now()-start),helperCalls:helperCalls-helperCallsBefore,retries,activationCount,
+        failureType,externalFocusChange,targetActivation,fixtureState,error});
       if (rows.length % 20 === 0) console.log('Windows fixture cases:',rows.length,'/',count);
       // A failed action may have partially changed the fixture. Stop to avoid contaminating later cases.
       if (!passed) break;
@@ -115,9 +132,10 @@ async function main() {
   } finally { fixture.kill(); }
   const times = rows.map(r => r.elapsedMs), first = rows.map(r => r.firstActionMs).filter(Number.isFinite);
   const report = {scope:'Native UI Automation on a disposable Windows fixture; no model inference or third-party app benchmark',
-    started,fixture:fixtureKind,machine:label,os:os.release(),arch:os.arch(),cpu:os.cpus()[0]?.model,requested:count,executed:rows.length,
+    started,fixture:fixtureKind,controlMode,dispatchMode,machine:label,os:os.release(),arch:os.arch(),cpu:os.cpus()[0]?.model,requested:count,executed:rows.length,
     passed:rows.filter(r=>r.passed).length,medianMs:percentile(times,.5),p95Ms:percentile(times,.95),
     firstActionMedianMs:percentile(first,.5),firstActionP95Ms:percentile(first,.95),
+    meanHelperCalls:rows.length ? Math.round(rows.reduce((n,r)=>n+r.helperCalls,0)/rows.length*100)/100 : 0,
     retries:rows.reduce((n,r)=>n+r.retries,0),maxFixtureActivations:Math.max(0,...rows.map(r=>r.activationCount || 0)),
     externalFocusPauses:rows.filter(r=>r.externalFocusChange).length,
     targetActivationFailures:rows.filter(r=>r.targetActivation).length,rows};

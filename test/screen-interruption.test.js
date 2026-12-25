@@ -9,32 +9,42 @@ const helper = source.match(/async function executeInterruptibleScreenActions\([
 
 function setup(execute) {
   const checkpoints = [];
+  let progressListener = null;
   const context = vm.createContext({
-    window: { fluffy: { executeDesktopActions: execute } },
+    window: { fluffy: {
+      executeDesktopActions: execute,
+      onDesktopActionProgress(callback) { progressListener = callback; return () => { progressListener = null; }; },
+      cancelDesktopExecution(id) { context.cancelled = id; }
+    } },
     describeScreenAction: action => action.type,
     saveScreenTaskCheckpoint: (_task, state) => checkpoints.push(state)
   });
   vm.runInContext(helper, context);
-  return { context, checkpoints, run: () => vm.runInContext('executeInterruptibleScreenActions(task, {}, actions)', context) };
+  return { context, checkpoints, progress: value => progressListener?.(value), run: () => vm.runInContext('executeInterruptibleScreenActions(task, {}, actions)', context) };
 }
 const actions = [{ type: 'click' }, { type: 'type' }, { type: 'key' }];
 
-test('screen actions yield at a stop or redirect before sending the next input', async () => {
+test('batched screen actions checkpoint progress and cancel remaining inputs on stop or redirect', async () => {
   for (const interrupt of ['stop', 'redirect']) {
     const sent = [];
     let h;
     h = setup(async payload => {
-      sent.push(payload.actions[0].type);
+      sent.push(payload.actions.map(action => action.type));
+      assert.equal(payload.reportActionProgress, true);
+      h.progress({ executionId: payload.executionId, completed: 1 });
       if (interrupt === 'stop') h.context.task.stopped = true;
       else h.context.task.pendingDirections.push('Use another tab');
+      h.context.window.fluffy.cancelDesktopExecution(payload.executionId);
+      throw Error('Desktop input cancelled.');
     });
     h.context.task = { stopped: false, pendingDirections: [], progress: [], sessionSteps: 0 };
     h.context.actions = actions;
-    assert.equal(await h.run(), 1);
-    assert.deepEqual(sent, ['click']);
+    await assert.rejects(h.run(), /cancelled/);
+    assert.deepEqual(sent, [['click', 'type', 'key']]);
     assert.equal(h.context.task.sessionSteps, 1);
-    assert.equal(h.context.task.currentAction, '');
-    assert.deepEqual(h.checkpoints, ['executing', 'ready']);
+    assert.equal(h.context.task.currentAction, 'type');
+    assert.deepEqual(h.checkpoints, ['executing', 'executing']);
+    assert.ok(h.context.cancelled);
   }
 });
 

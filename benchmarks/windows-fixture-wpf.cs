@@ -15,6 +15,13 @@ sealed class Fixture : Window
     bool reviewed;
     int activations;
     readonly Canvas canvas = new Canvas();
+    void WriteState(string step)
+    {
+        File.WriteAllText(Path.Combine(directory, "state.json"), new JavaScriptSerializer().Serialize(new {
+            step = step, reference = reference.Text, description = description.Text,
+            attachment = attachment.IsChecked == true, reviewed = reviewed, activations = activations
+        }));
+    }
     void Place(FrameworkElement item, string name, int x, int y, int w, int h)
     {
         if (name != null) AutomationProperties.SetName(item, name);
@@ -33,11 +40,18 @@ sealed class Fixture : Window
         review.Content = "Review record"; Place(review, "Review record", 15, 135, 130, 32);
         confirm.Content = "Confirm record"; Place(confirm, "Confirm record", 155, 135, 130, 32); confirm.Visibility = Visibility.Collapsed;
         commit.Content = "Commit record"; Place(commit, "Commit record", 295, 135, 130, 32);
-        review.Click += delegate { reviewed = true; confirm.Visibility = Visibility.Visible; };
-        confirm.Click += delegate { if (reviewed) Save(); };
+        reference.TextChanged += delegate { WriteState("reference changed"); };
+        description.TextChanged += delegate { WriteState("description changed"); };
+        attachment.Checked += delegate { WriteState("attachment checked"); };
+        attachment.Unchecked += delegate { WriteState("attachment unchecked"); };
+        review.Click += delegate { reviewed = true; confirm.Visibility = Visibility.Visible; WriteState("review clicked"); };
+        confirm.Click += delegate { if (reviewed) Save(); else WriteState("confirm without review"); };
         commit.Click += delegate { reviewed = false; Save(); };
         Activated += delegate { activations++; };
-        ContentRendered += delegate { File.WriteAllText(Path.Combine(directory, "ready.txt"), new WindowInteropHelper(this).Handle.ToInt64().ToString()); };
+        ContentRendered += delegate {
+            File.WriteAllText(Path.Combine(directory, "ready.txt"), new WindowInteropHelper(this).Handle.ToInt64().ToString());
+            WriteState("ready");
+        };
     }
     void Save()
     {
@@ -47,6 +61,7 @@ sealed class Fixture : Window
         });
         File.AppendAllText(Path.Combine(directory, "results.jsonl"), line + Environment.NewLine);
         reference.Clear(); description.Clear(); attachment.IsChecked = false; reviewed = false; confirm.Visibility = Visibility.Collapsed;
+        WriteState("saved and reset");
     }
     [STAThread] static void Main(string[] args) { new Application().Run(new Fixture(args[0])); }
 }

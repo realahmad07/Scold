@@ -132,7 +132,7 @@ test('full-screen target discovery, capture and action dispatch use the selected
     thumbnail
   }];
   const windowSources = [{ id: 'window:123:0', name: 'Notepad', thumbnail }];
-  let actionPayload = null;
+  let actionPayload = null; const actionProgress = [];
 
   const childSpawn = () => {
     const child = new EventEmitter();
@@ -144,7 +144,7 @@ test('full-screen target discovery, capture and action dispatch use the selected
     child.stdin.write = input => {
       actionPayload = JSON.parse(input);
       process.nextTick(() => {
-        child.stdout.emit('data', 'ok');
+        child.stdout.emit('data', actionPayload.reportActionProgress ? 'action:1\nok\n' : 'ok');
         child.emit('close', 0);
       });
     };
@@ -194,11 +194,14 @@ test('full-screen target discovery, capture and action dispatch use the selected
   assert.equal(capture.width, 1600);
   assert.equal(capture.height, 900);
 
-  const result = await handlers.get('fluffy:desktop:execute-actions')(null, {
+  const sender = { id: 7, isDestroyed: () => false, send: (channel, value) => actionProgress.push({ channel, value }) };
+  const result = await handlers.get('fluffy:desktop:execute-actions')( { sender }, {
     fullDesktop: true,
     displayId: 'display-7',
     width: capture.width,
     height: capture.height,
+    executionId: 'batch-1',
+    reportActionProgress: true,
     actions: [{ type: 'click', x: 800, y: 450 }]
   });
   assert.deepEqual(result, { count: 1, scope: 'screen', name: 'Full screen' });
@@ -207,5 +210,7 @@ test('full-screen target discovery, capture and action dispatch use the selected
   assert.equal(actionPayload.screenTop, 0);
   assert.equal(actionPayload.screenWidth, 2400);
   assert.equal(actionPayload.screenHeight, 1350);
+  assert.equal(actionPayload.reportActionProgress, true);
   assert.equal(actionPayload.actions[0].x, 800);
+  assert.deepEqual(actionProgress, [{ channel: 'fluffy:desktop:action-progress', value: { executionId: 'batch-1', completed: 1 } }]);
 });

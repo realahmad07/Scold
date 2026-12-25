@@ -34,9 +34,13 @@ npm run benchmark:windows -- --count=240 --machine=local
 
 The runner compiles a disposable WinForms fixture into the ignored `work` folder. It writes synthetic records, compares every record with its expected reference, subject, checkbox and review state, checks that the selected app did not become foreground, and deliberately checks that stale controls are rejected. It stops on the first unexpected state or external foreground change to avoid carrying an uncertain fixture into later samples.
 
+Use `--dispatch=batch` (default) or `--dispatch=per-action` to compare helper-process counts and fixture completion times with the same Windows cases. Strict control mode is the default. The runner stops when another window changes foreground; an interrupted report is not a valid timing sample.
+
 On this Windows 11 test machine (Intel i5-10210U, one display, WinForms), the same first 24 cases passed on both the prior helper and strict background helper. The prior helper activated the fixture 84 times; strict background mode recorded zero activations. Median fixture time was 6.158 s before and 4.639 s after; p95 was 7.954 s before and 7.563 s after. This is one matched run. It measures native control handling only and does not include model inference. A later 240-case attempt paused at case 2 when a different window became foreground; the selected fixture was not the window that became foreground. The external-focus pause is a safe stop, but the 240-case set remains incomplete.
 
-A strict-background WPF smoke test stopped before typing because that control exposed no native child window handle. The fixture recorded zero foreground activations. This confirms the guard declines unsupported background input; foreground-mode WPF task success has not been benchmarked.
+A strict-background WPF smoke test stopped before typing because that control exposed no native child window handle. The fixture recorded zero foreground activations. A later foreground-mode smoke case completed 1/1 synthetic workflows and verified the fixture state, with one activation. This is a narrow check; it does not establish general WPF support.
+
+Scold now sends a short multi-action desktop plan through one native helper process and receives an event after each completed action. For a three-action plan this reduces helper launches from three to one, while keeping checkpoints and stop/redirect cancellation between actions. This is a code-path reduction, not a measured latency claim. A new strict-mode comparison was stopped on its first case when the foreground guard detected another window becoming active, so there is no before/after timing result for batching yet.
 
 To compare multiple labelled PCs, copy the resulting JSON reports to one machine and run:
 

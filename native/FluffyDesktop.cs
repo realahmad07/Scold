@@ -18,6 +18,7 @@ public sealed class DesktopJob
     public bool backgroundControl { get; set; }
     public bool strictBackground { get; set; }
     public bool reportProgress { get; set; }
+    public bool reportActionProgress { get; set; }
     public int screenLeft { get; set; }
     public int screenTop { get; set; }
     public int screenWidth { get; set; }
@@ -730,8 +731,9 @@ internal static class FluffyDesktop
             }
             IntPtr foregroundBefore = strictBackground ? GetForegroundWindow() : IntPtr.Zero;
             bool firstAction = true;
-            foreach (DesktopAction action in job.actions)
+            for (int actionIndex = 0; actionIndex < job.actions.Length; actionIndex++)
             {
+                DesktopAction action = job.actions[actionIndex];
                 Run(action);
                 if (strictBackground)
                 {
@@ -741,6 +743,7 @@ internal static class FluffyDesktop
                 }
                 if (firstAction && job.reportProgress) { Console.WriteLine("first"); Console.Out.Flush(); }
                 firstAction = false;
+                if (job.reportActionProgress) { Console.WriteLine("action:" + (actionIndex + 1)); Console.Out.Flush(); }
             }
             Console.WriteLine("ok");
             return 0;

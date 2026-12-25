@@ -270,7 +270,9 @@ The same first 24 synthetic WinForms cases ran on the prior native helper and on
 
 A later 240-case run paused at case 2 because Windows foreground focus changed to another window. The target fixture was not the newly foreground window. Scold stopped and reported the change. This is an expected safety pause, not evidence that the action completed. A full 240-case result is still outstanding.
 
-A strict-background WPF smoke case also stopped before typing because Windows exposed no native child window handle. It made zero fixture activations. Scold can continue with ordinary foreground control when the user disables strict background mode, but successful WPF foreground completion has not been measured.
+A strict-background WPF smoke case stopped before typing because Windows exposed no native child window handle. It made zero fixture activations. A later foreground-mode WPF smoke case completed 1/1 synthetic workflows, verified the fixture's written state, and recorded one activation. That is a one-case control-path check, not broad WPF coverage.
+
+Short desktop plans now go through one native helper process instead of starting a helper for each action. The helper reports action completions as they happen, so Scold can retain per-action checkpoints and cancel remaining actions on stop or redirect. A three-action plan therefore uses one helper launch instead of three. The expected two-launch reduction is structural; no valid before/after end-to-end latency measurement is available yet. A new strict-mode fixture comparison was stopped at its first case by the foreground-change guard, so it did not produce comparable timing data.
 
 One live Groq Qwen 3.8 27B planning request returned a valid `browser_start` plus `browser_search` plan for the synthetic `search-01` prompt in 729 ms (one HTTP request). The first scorer rejected the setup step; the benchmark now accepts `browser_start` as a valid browser prerequisite. Re-scoring the captured plan passed. No desktop or browser action was executed. The 240-case live model set was not run, so this is not a decision-accuracy claim.
 

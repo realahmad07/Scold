@@ -146,22 +146,36 @@ function cancelScreenExecution(task) {
   if (task?.executionId) window.fluffy.cancelDesktopExecution?.(task.executionId);
 }
 
-// Yield between input actions so a stop or new direction can discard the rest
-// of a planned batch. An action already sent to Windows may finish first.
+// Execute a short plan in one helper process. Native progress events preserve
+// per-action checkpoints and let stop/redirect cancel before the next action.
 async function executeInterruptibleScreenActions(task, payload, actions) {
   let completed = 0;
-  for (const action of actions) {
-    if (task.stopped || task.pendingDirections.length) break;
-    task.currentAction = describeScreenAction(action);
-    saveScreenTaskCheckpoint(task, 'executing');
-    task.executionId = globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random();
-    try { await window.fluffy.executeDesktopActions({ ...payload, executionId: task.executionId, actions: [action] }); }
-    finally { task.executionId = ''; }
-    completed++;
-    task.sessionSteps++;
-    task.progress.push('Completed: ' + describeScreenAction(action));
-    task.currentAction = '';
-    saveScreenTaskCheckpoint(task, 'ready');
+  if (!actions.length || task.stopped || task.pendingDirections.length) return completed;
+  const executionId = globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random();
+  task.executionId = executionId;
+  task.currentAction = describeScreenAction(actions[0]);
+  saveScreenTaskCheckpoint(task, 'executing');
+  const recordCompleted = count => {
+    const target = Math.min(actions.length, Math.max(completed, Number(count) || 0));
+    while (completed < target) {
+      task.progress.push('Completed: ' + describeScreenAction(actions[completed]));
+      completed++;
+      task.sessionSteps++;
+    }
+    task.currentAction = completed < actions.length ? describeScreenAction(actions[completed]) : '';
+    saveScreenTaskCheckpoint(task, completed < actions.length ? 'executing' : 'ready');
+  };
+  const unsubscribe = window.fluffy.onDesktopActionProgress?.(event => {
+    if (event?.executionId === executionId) recordCompleted(event.completed);
+  });
+  try {
+    await window.fluffy.executeDesktopActions({ ...payload, executionId, reportActionProgress: true, actions });
+    // Keep compatibility with a helper that completed successfully but did not
+    // deliver progress events (for example, an older packaged native helper).
+    recordCompleted(actions.length);
+  } finally {
+    unsubscribe?.();
+    task.executionId = '';
   }
   return completed;
 }
