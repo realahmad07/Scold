@@ -16,6 +16,7 @@ function element() {
 function harness(plans, browserResult = {}) {
   const calls = { plans: [], artifacts: [], browser: [], apps: [], checkpoints: [], replies: [], cancelled: [] };
   const context = vm.createContext({
+    setTimeout,
     document: { createElement: element, createTextNode: text => ({ textContent: text }) },
     window: { crypto: { randomUUID: () => 'test-task' }, fluffy: {
       planTask: async payload => {
@@ -67,6 +68,31 @@ test('verified playback ends immediately, unverified playback replans', async ()
   await failed.run();
   assert.equal(failed.calls.plans.length, 2);
   assert.equal(failed.calls.plans[1].recovery, true);
+});
+test('a transient read can recover once and still requires outcome verification', async () => {
+  const step = { tool: 'browser_read_page', args: {} };
+  const h = harness([plan([step]), plan([step]), chat]);
+  h.context.ScoldDecisionPolicy = require('../decision-policy');
+  h.context.ScoldRecovery = require('../recovery-policy');
+  let reads = 0, checks = 0;
+  h.context.window.fluffy.browserAction = async () => {
+    if (++reads === 1) throw Error('temporary timeout');
+    return { url: 'https://example.org', title: 'Fixture', text: 'Observed content' };
+  };
+  h.context.window.fluffy.verifyTask = async () => { checks++; return { complete: true, evidence: 'Fixture observed' }; };
+  await h.run();
+  assert.equal(reads, 2); assert.equal(checks, 1);
+  assert.ok(h.calls.plans[1].ledger.some(entry => entry.status === 'failed' && entry.retryable === true));
+});
+test('a second transient read failure blocks another identical action', async () => {
+  const step = { tool: 'browser_read_page', args: {} };
+  const h = harness([plan([step]), plan([step]), plan([step])]);
+  h.context.ScoldDecisionPolicy = require('../decision-policy');
+  h.context.ScoldRecovery = require('../recovery-policy');
+  let reads = 0;
+  h.context.window.fluffy.browserAction = async () => { reads++; throw Error('temporary timeout'); };
+  await h.run();
+  assert.equal(reads, 2);
 });
 
 test('a requested page heading is returned from the observed page without replanning', async () => {

@@ -1,6 +1,6 @@
 'use strict';
-const readOnly = new Set(['browser_search', 'browser_navigate', 'browser_read_page', 'browser_tabs',
-  'read_folder_file', 'read_office_document', 'read_clipboard', 'parallel_analyze']);
+const readOnly = new Set(['find_apps', 'browser_search', 'browser_navigate', 'browser_read_page', 'browser_tabs',
+  'read_folder_file', 'read_office_document', 'read_clipboard', 'parallel_analyze', 'connector_read', 'research_sources']);
 function recoveryAdvice(step, error) {
   const safeRead = readOnly.has(step?.tool) && (step.tool !== 'browser_tabs' || step.args?.action === 'list');
   const temporary = /timeout|timed out|temporar|disconnected|429|503|unavailable/i.test(String(error?.message || error));

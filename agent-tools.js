@@ -486,7 +486,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         setAgentMood('happy', 'Reply ready');
         return;
       }
-      if (verifying && plan.steps.some(step => lastBatch.has(JSON.stringify(step)))) {
+      if (verifying && plan.steps.some(step => lastBatch.has(JSON.stringify(step)) &&
+        !globalThis.ScoldDecisionPolicy?.canRetryStep(step, run.ledger))) {
         summary.textContent = 'The requested outcome could not be verified. I stopped before repeating the previous action.';
         clearAgentTaskCheckpoint(run.spaceId);
         setAgentMood('paused', 'Outcome needs review');
@@ -730,7 +731,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           list.children[index].classList.remove('running');
           list.children[index].classList.add('failed');
           const advice = globalThis.ScoldRecovery?.recoveryAdvice(step, error);
-          if (policy && policy.isReadOnly(step)) run.ledger.push(policy.ledgerEntry(step, 'failed'));
+          if (policy && policy.isReadOnly(step)) run.ledger.push(policy.ledgerEntry(step, 'failed', advice?.retry === true));
           run.retries++;
           observations.push(describeAgentStep(step) + ' failed: ' + String(error.message || error).slice(0, 1000) +
             '. ' + (advice?.instruction || 'Inspect the outcome before repeating.'));

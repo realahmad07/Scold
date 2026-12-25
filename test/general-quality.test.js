@@ -30,6 +30,19 @@ test('uncertain writes block changed payloads to the same destination after relo
   assert.equal(assessPlan({steps:[{...changed,args:{...changed.args,name:'Other.txt'}}]},ledger).accepted,true);
   assert.equal(assessPlan({steps:[changed]},cleanLedger([ledgerEntry(first,'completed')])).accepted,true);
 });
+test('transient reads can retry once after reload and writes cannot', () => {
+  const read = { tool: 'connector_read', args: { name: 'gcalendar' } };
+  const failed = ledgerEntry(read, 'failed', true);
+  assert.equal(assessPlan({ steps: [read] }, cleanLedger([failed])).accepted, true);
+  assert.equal(require('../decision-policy').canRetryStep(read, [failed]), true);
+  assert.equal(require('../decision-policy').canRetryStep(read, [failed, failed]), false);
+  assert.equal(assessPlan({ steps: [read] }, cleanLedger([failed, failed])).accepted, false);
+  assert.equal(assessPlan({ steps: [read] }, [ledgerEntry(read, 'failed')]).accepted, false);
+  const write = { tool: 'write_folder_file', args: { name: 'notes.txt', content: 'text' } };
+  const writeFailure = ledgerEntry(write, 'failed', true);
+  assert.equal(writeFailure.retryable, undefined);
+  assert.equal(assessPlan({ steps: [write] }, [writeFailure]).accepted, false);
+});
 test('Windows workflows resolve unique fresh controls and keep values out of saved steps', () => {
   const control = {id:4,name:'Reference field',role:'Edit',automationId:'ref',enabled:true};
   const step = desktop.fromControl(control,'type','reference');

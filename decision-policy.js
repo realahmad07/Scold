@@ -48,21 +48,34 @@ function assessPlan(plan, ledger = []) {
       problems.push('Outcome of ' + step.tool + ' is uncertain. Inspect the current state before repeating it.');
     else if (prior.status === 'completed' && !isReadOnly(step))
       problems.push('Already completed ' + step.tool + '. Use its recorded result.');
-    else if (prior.status === 'failed' && key === prior.key)
-      problems.push('This exact ' + step.tool + ' failed. Change the approach or report the blocker.');
+    else if (prior.status === 'failed' && key === prior.key) {
+      const failures = entries.filter(entry => entry.key === key && entry.status === 'failed').length;
+      if (!(isReadOnly(step) && prior.retryable === true && failures < 2))
+        problems.push('This exact ' + step.tool + ' failed. Change the approach or report the blocker.');
+    }
   }
   return { accepted: problems.length === 0, problems: problems.slice(0, 5) };
 }
-function ledgerEntry(step, status) {
+function ledgerEntry(step, status, retryable = false) {
   return { key: actionKey(step).slice(0, 12000), ...(resourceKey(step) ? { resource: resourceKey(step) } : {}), tool: String(step.tool).slice(0, 80),
+    ...(status === 'failed' && retryable && isReadOnly(step) ? { retryable: true } : {}),
     status: ['completed','failed','uncertain'].includes(status) ? status : 'uncertain' };
+}
+function canRetryStep(step, ledger) {
+  if (!isReadOnly(step)) return false;
+  const entries = (Array.isArray(ledger) ? ledger : []).filter(entry => entry.key === actionKey(step));
+  const last = entries.at(-1);
+  return last?.status === 'failed' && last.retryable === true &&
+    entries.filter(entry => entry.status === 'failed').length < 2;
 }
 function cleanLedger(value) {
   return (Array.isArray(value) ? value : []).slice(-40).filter(x => x && typeof x.key === 'string' &&
     ['completed','failed','uncertain'].includes(x.status)).map(x => ({
-      key: x.key.slice(0,12000), ...(typeof x.resource === 'string' ? { resource:x.resource.slice(0,100) } : {}), tool: String(x.tool || '').slice(0,80), status: x.status
+      key: x.key.slice(0,12000), ...(typeof x.resource === 'string' ? { resource:x.resource.slice(0,100) } : {}),
+      tool: String(x.tool || '').slice(0,80), status: x.status,
+      ...(x.status === 'failed' && x.retryable === true && readOnly.has(x.tool) ? { retryable: true } : {})
     }));
 }
-const policy = { actionKey, resourceKey, isReadOnly, assessPlan, ledgerEntry, cleanLedger };
+const policy = { actionKey, resourceKey, isReadOnly, assessPlan, ledgerEntry, cleanLedger, canRetryStep };
 if (typeof module === 'object' && module.exports) module.exports = policy;
 else globalThis.ScoldDecisionPolicy = policy;
