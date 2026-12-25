@@ -1,0 +1,102 @@
+# Launch readiness and evaluation
+
+Updated 25 December 2026.
+
+## Current release position
+
+Scold has enough functionality for a small, clearly labeled Windows beta. It is not yet supported by evidence for a broad general-purpose launch or for outperforming market leaders.
+
+The passing offline unit suite proves code-level behavior covered by local fixtures. It does not measure the success rate of arbitrary natural-language Windows tasks. Native UI Automation fixture tests exercise a disposable WinForms app on one Windows PC. The live model benchmark evaluates synthetic plans and arguments without executing them. Competitor results below are published by those vendors and were not reproduced on Scold.
+
+## Ten launch priorities
+
+| Priority | Current work | Evidence and remaining gap |
+| --- | --- | --- |
+| Decision quality | Separate fast and complex planning, validate tool schemas, keep action history, require evidence from observed tool results, and check every explicit outcome clause in multi-part goals. Added 240 synthetic planning cases for held-out live evaluation. | Offline scripted checks and a live benchmark command exist. Real model choices still need a measured run, with errors reported by task family. |
+| Real-world benchmarks | Added a disposable Windows form with text fields, a checkbox, review and commit flows. Cases vary values, review requirements and checkbox state. Added per-case verification from written fixture state and report aggregation for identical cases on multiple machines. | This is one machine and one controlled WinForms app. It does not represent hundreds of arbitrary third-party apps, different Windows setups, or competitor systems. Run matching cases on more PCs to compare local execution. |
+| Execution speed | Reports task-to-first-action-acknowledgement and end-to-end fixture latency, including median and p95. | Desktop fixture times exclude model planning and startup and are not comparable to a complete user task. Measure live provider runs and actual workflows before making a speed claim. |
+| Independent verification | A separate verifier checks recorded results. Multi-part task claims need evidence for each clause, and each satisfied tool claim must quote a real observation. | A model verifier can still misunderstand evidence. Full Windows end-to-end outcomes need diverse live fixtures and independent ground truth. |
+| Background control | Added strict selected-window mode. Supported standard native controls use window messages; Scold checks for foreground changes. It stops when a target requires foreground input. | UI frameworks without suitable native controls, elevated screens, games, some custom canvases and full-display tasks can still need foreground control. An unrelated focus change pauses the run so Scold does not continue across the user's new window. |
+| Recovery | Existing checkpoints retain goals, progress and the current uncertain action. New learned workflows resolve each control from a fresh accessibility scan and verify a newly appearing completion marker when recorded. | Changed layouts, custom UI controls and uncertain writes still need manual inspection. Restart, loading, dialog, network and application crash cases need a broader fault-injection suite. |
+| Installation | The unpacked package and local NSIS installer (`dist/Scold-Setup.exe`) built successfully with Electron Builder. | The installer is unsigned because no certificate is configured. It was not installed. A clean-machine install, upgrade, signature, rollback and uninstall matrix still needs completion. |
+| Onboarding | Added a first-use provider setup prompt, in-app provider connection test and direct support link. | Connector tokens still require users to obtain tokens and paste them manually. First-run experience needs testing with non-developers. |
+| Workflow learning | Added guided recording of named accessibility clicks and parameterized fields in selected Windows windows. Values are excluded from the recording. Import and export continue to use JSON skills. | Recording supports Windows apps with usable accessibility labels. Browser recording remains available. It does not learn arbitrary gestures or infer undocumented workflows. |
+| Launch preparation | Added this status report and an in-app explanation of provider, screen, file, voice and local-data handling. Existing MIT license and release documentation remain in place. | Confirm redistribution rights for the companion artwork, review the connector and cloud data handling against live deployments, and publish signed builds with support and incident procedures. |
+
+## Windows fixture benchmark
+
+Run:
+
+~~~powershell
+npm run prestart
+npm run benchmark:windows -- --count=240 --machine=local
+~~~
+
+The runner compiles a disposable WinForms fixture into the ignored `work` folder. It writes synthetic records, compares every record with its expected reference, subject, checkbox and review state, checks that the selected app did not become foreground, and deliberately checks that stale controls are rejected. It stops on the first unexpected state or external foreground change to avoid carrying an uncertain fixture into later samples.
+
+On this Windows 11 test machine (Intel i5-10210U, one display, WinForms), the same first 24 cases passed on both the prior helper and strict background helper. The prior helper activated the fixture 84 times; strict background mode recorded zero activations. Median fixture time was 6.158 s before and 4.639 s after; p95 was 7.954 s before and 7.563 s after. This is one matched run. It measures native control handling only and does not include model inference. A later 240-case attempt paused at case 2 when a different window became foreground; the selected fixture was not the window that became foreground. The external-focus pause is a safe stop, but the 240-case set remains incomplete.
+
+A strict-background WPF smoke test stopped before typing because that control exposed no native child window handle. The fixture recorded zero foreground activations. This confirms the guard declines unsupported background input; foreground-mode WPF task success has not been benchmarked.
+
+To compare multiple labelled PCs, copy the resulting JSON reports to one machine and run:
+
+~~~powershell
+npm run compare:windows -- work\windows-benchmark-deviceA.json work\windows-benchmark-deviceB.json
+~~~
+
+To reproduce the before/after helper comparison from this pass, compile the saved pre-change helper and use it in the same fixture runner:
+
+~~~powershell
+node scripts/build-baseline-helper.js
+node scripts/benchmark-windows.js --count=24 --machine=baseline --helper=work/baseline-helper/FluffyDesktop.exe
+node scripts/benchmark-windows.js --count=24 --machine=strict
+~~~
+
+The reports only compare matching case IDs and fixture types. Use operator-supplied labels and include Windows build, CPU, display scaling, app framework and test time in release evidence. The script records OS and CPU automatically. It does not emulate independent computers.
+
+A WinForms benchmark cannot establish WPF, Chromium, Office, custom-rendered, elevated or arbitrary app support. A focus change or uncertain action is a failure that needs investigation.
+
+## Synthetic decision benchmark
+
+Inventory the current held-out corpus:
+
+~~~powershell
+npm run benchmark:decisions
+~~~
+
+A live evaluation uses synthetic prompts and never executes proposed steps. It can use the saved provider key from Scold's current Windows user profile:
+
+~~~powershell
+npx electron scripts/benchmark-decisions.js --live --saved --limit=16 --pace=1500
+~~~
+
+The default corpus contains 240 held-out prompts across sixteen request families, including chat, browser search, research, files, Office artifacts, app discovery, desktop routing, clipboard, connectors, spelling variants and ambiguous references. Each result includes tool and argument checks, latency, request counts and reported cost when provided. The run can incur model charges. Rate limits stop the run. Results and identifiers remain in the ignored `work` directory.
+
+This evaluation measures model planning and argument selection. It does not execute tasks or prove their end-to-end success. Do not combine it with the native Windows fixture score. One saved Groq request for `search-01` returned a valid browser-start plus web-search plan in 729 ms with one request. The first report called it incorrect because the scorer rejected the valid browser setup step; the scorer now allows `browser_start` for browser tasks, with a regression test. This single case is not a representative accuracy or latency benchmark.
+
+## Competitor comparison
+
+OpenAI says Skydive responds to new screen information 17 times faster on its Default tier and 26 times faster on its Fastest tier than the previous ChatGPT computer-use interface. Its OSWorld 2.1 report says about two minutes per task versus eleven minutes with similar accuracy. These are OpenAI's results on OpenAI's system. Scold has no matched OSWorld run or reproducible head-to-head result. [OpenAI's Skydive report](https://openai.com/index/meet-skydive/)
+
+Claude's current Cowork documentation describes desktop, web and mobile access, connected services, scheduled tasks, browser and computer use, and sessions that can continue in its cloud. Scold has a local Windows task runner and optional separately deployed cloud pieces. [Claude Cowork availability and surfaces](https://support.claude.com/en/articles/15520349-use-claude-cowork-on-web-desktop-and-mobile)
+
+Microsoft documents computer-use runs on a hosted browser, a Cloud PC pool or a machine supplied by the user. Its hosted Windows resources remove the requirement to run each task on the user's interactive PC, subject to environment and licensing conditions. Scold does not provision an equivalent hosted Windows computer. [Microsoft computer-use environments](https://learn.microsoft.com/en-us/microsoft-copilot-studio/configure-where-computer-use-runs)
+
+Google's Gemini desktop computer-use demonstration operates in a separate background window on Mac and lets users choose access and review actions. Scold is Windows-focused, but its supported native background mode has a smaller control surface and needs more app-framework testing. [Gemini computer use on Mac](https://blog.google/innovation-and-ai/products/gemini-app/computer-use-mac/)
+
+No competitor was run against Scold in the same environment. Published vendor numbers cannot establish that Scold is faster or more accurate. The practical route to a fair comparison is to run the same task definitions and independent outcome checks on each product, recording product versions, model, network, hardware, failures and human intervention.
+
+## Before a broad public launch
+
+1. Repeat the 240-case native Windows run when the foreground is stable, then investigate every failed or paused case.
+2. Run the synthetic live planning set with the saved provider at a quota-safe pace and report per-family failures, scoring details, costs and rate limits.
+3. Repeat the same fixture cases on at least three Windows PCs and at more than one display scale.
+4. Add fixtures for WPF, a Chromium app, dialogs, loading delays, focus loss, restart recovery and a save confirmation.
+5. Test a clean installer, upgrade from a previous packaged version, update failure, uninstall and key/chat retention.
+6. Ask new users to set up a provider, complete a browser task, complete a local Windows task, recover a paused task and remove local data.
+7. Verify artwork redistribution rights and publish privacy, support, issue-response and security-contact information.
+8. Re-run the test suite, held-out regression check, native build and release checks on the exact source commit used to make the installer.
+
+The current code checks passed **186/186 offline tests**, **20/20 scripted task regressions**, the native helper build, an unpacked Windows Electron package build, and a local unsigned NSIS installer build. These checks cover local behavior; the clean-install, multi-PC and full live-task checks above remain open.
+
+A beta can gather these real-use observations. A broad launch should wait until the tested scope and failure rate are clear.

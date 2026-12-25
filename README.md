@@ -10,6 +10,8 @@ The interaction draws inspiration from [Freefall](https://github.com/walidboulan
 
 See [performance and decision quality](docs/performance.md) for the Skydive comparison, measured local benchmarks and live-test limitations.
 
+See [launch readiness](docs/launch-readiness.md) for measured Windows fixture results, market comparisons, unresolved release checks, and the evidence needed before a broad launch.
+
 ## What it does
 
 - Open a frameless chat workspace from the animated corner companion, system tray, or global shortcut. Minimize or hide the chat without dismissing the companion; expand the same conversation when you need more space.
@@ -30,7 +32,7 @@ See [performance and decision quality](docs/performance.md) for the Skydive comp
 - Open installed desktop applications by name using known Windows paths or Start Menu shortcuts.
 - Computer control can target an entire selected display or one app window. It supports pointer actions, typing, scrolling, keyboard shortcuts, and app switching (for example Alt+Tab), then captures a fresh preview for the next decision.
 - Desktop previews gather Windows accessibility labels and control bounds alongside the screenshot. Labels may be partial when Windows responds slowly. Scold can use these labels to locate a search box or result, and falls back to screenshot coordinates when the app does not expose a usable label. Expand **Accessibility labels included with preview** to inspect the labels before sharing.
-- For an app-window task, **Use background app controls when supported** lets Scold use Windows UI Automation patterns without bringing that app forward. Some Chromium and Electron controls expose labels and bounds but no action patterns; Scold checks the target again and uses native input in the selected window, which may bring that app forward.
+- For an app-window task, **Use background app controls when supported** uses Windows accessibility controls without taking focus when the target exposes supported native controls. Scold now checks that the foreground window stayed unchanged and pauses if it did not. Turn this off when an app needs normal foreground input. Custom-rendered controls, Chromium/Electron controls without usable native handles, elevated screens, and full-display work can still require foreground control.
 - Ask the agent to choose a local file or folder, read supported documents, open an app or web page, and work through a multi-step plan.
 - Create editable documents, presentations, and spreadsheets in the conversation. Save them as Word, PDF, text, Markdown, PowerPoint, or Excel files as appropriate.
 - Choose a working folder and ask the agent to create files there. It can also propose replacements for text, Markdown, CSV, and JSON files for your approval.

@@ -12,7 +12,10 @@
     "dist:win": "electron-builder --win nsis --publish never",
     "test": "node --test",
     "benchmark:tasks": "node scripts/benchmark-tasks.js",
-"regression:tasks": "node scripts/benchmark-tasks.js --check"
+    "regression:tasks": "node scripts/benchmark-tasks.js --check",
+    "benchmark:windows": "node scripts/benchmark-windows.js",
+    "benchmark:decisions": "node scripts/benchmark-decisions.js",
+    "compare:windows": "node scripts/compare-windows-benchmarks.js"
   },
   "dependencies": {
     "docx": "^9.19.0",
@@ -31,7 +34,13 @@
     "appId": "io.github.realahmad07.fluffyscold",
     "productName": "Fluffy Scold",
     "artifactName": "Scold-Setup.${ext}",
-    "publish": [{ "provider": "github", "owner": "realahmad07", "repo": "Scold" }],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "realahmad07",
+        "repo": "Scold"
+      }
+    ],
     "extraResources": [
       {
         "from": "cloud/apps-script",

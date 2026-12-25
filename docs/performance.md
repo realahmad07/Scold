@@ -263,3 +263,15 @@ Start-Process .\node_modules\electron\dist\electron.exe -ArgumentList 'scripts/b
 ~~~
 
 Live calls may incur provider charges. The script stops after two consecutive timeouts. Reports are written under work/ and contain timing and route checks only. The live benchmark does not operate the desktop or send personal screen content.
+
+## December 25, 2026: launch-readiness recheck
+
+The same first 24 synthetic WinForms cases ran on the prior native helper and on strict background mode on this Windows 11 PC (Intel Core i5-10210U). Both runs passed 24/24. The prior helper activated the fixture 84 times. The strict background helper recorded zero activations and reduced median fixture time from 6.158 seconds to 4.639 seconds. p95 changed from 7.954 seconds to 7.563 seconds. These are single-run, fixture-only measurements; the slower repeat showed substantial environment variability. They exclude model time and do not predict arbitrary app performance.
+
+A later 240-case run paused at case 2 because Windows foreground focus changed to another window. The target fixture was not the newly foreground window. Scold stopped and reported the change. This is an expected safety pause, not evidence that the action completed. A full 240-case result is still outstanding.
+
+A strict-background WPF smoke case also stopped before typing because Windows exposed no native child window handle. It made zero fixture activations. Scold can continue with ordinary foreground control when the user disables strict background mode, but successful WPF foreground completion has not been measured.
+
+One live Groq Qwen 3.8 27B planning request returned a valid `browser_start` plus `browser_search` plan for the synthetic `search-01` prompt in 729 ms (one HTTP request). The first scorer rejected the setup step; the benchmark now accepts `browser_start` as a valid browser prerequisite. Re-scoring the captured plan passed. No desktop or browser action was executed. The 240-case live model set was not run, so this is not a decision-accuracy claim.
+
+The expanded offline suite passed 186/186 and the scripted planner regression set passed 20/20. These results are local checks, not a matched Skydive or competitor run. OpenAI reports Skydive's screen response is 17x faster in Default and 26x in Fastest than its prior computer-use interface, and about two minutes per OSWorld task versus eleven minutes at similar accuracy. Those are OpenAI's measurements on its own system; Scold has no equivalent matched OSWorld score. [OpenAI Skydive report](https://openai.com/index/meet-skydive/)

@@ -20,6 +20,8 @@ For example, ask Scold to open a document, summarize it, then put the summary in
 
 Supported desktop actions include clicks, dragging, scrolling, text entry, common application shortcuts and accessibility controls when Windows exposes them. The shortcut set includes letter and number keys, F1–F12, navigation keys, and supported Ctrl, Shift and Alt combinations. The app can also operate a user-selected full display. Each new window requires a fresh sharing decision.
 
+For app-window tasks, **Use background app controls when supported** is on by default. When the selected window exposes standard native edit and button controls, Scold sends the control message directly and verifies that the foreground window did not change. It pauses if focus changes. Turn the option off when the target needs ordinary keyboard or pointer input. This mode does not provide background input for arbitrary application frameworks, custom canvases, protected screens, or a full display.
+
 ## Limits
 
 The catalog covers registered Start apps and Start Menu shortcuts. Portable apps can be selected with the executable chooser. Window titles may be ambiguous, so the user may need to select the correct window. Some applications expose limited accessibility information and require visual interaction. Elevated or protected Windows screens, disconnected remote sessions and apps without a usable visible interface may require manual control. External services require their configured connectors or a visible app session. Scold cannot guarantee every application or task will work.
