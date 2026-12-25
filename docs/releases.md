@@ -13,4 +13,6 @@ GitHub releases contain the Electron NSIS installer, its blockmap, and `latest.y
 
 The workflow skips publishing if the version already has a release. Increment the version for each desktop release. Build outputs under `dist/` and local test data under `work/` stay outside Git.
 
+The 0.3.0 publishing run removes the superseded 0.2.0 build release entries after verifying the new desktop assets. Their Git tags remain available. Later releases are not automatically pruned.
+
 Local builds are unsigned unless the distributor supplies signing credentials. Windows may show a publisher warning for unsigned installers.

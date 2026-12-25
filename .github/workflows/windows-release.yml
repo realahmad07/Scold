@@ -80,3 +80,24 @@ jobs:
           prerelease: false
           make_latest: true
           fail_on_unmatched_files: true
+
+      - name: Remove superseded 0.2 desktop release entries
+        if: steps.release.outputs.publish == 'true' && steps.release.outputs.version == '0.3.0'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $release = gh release view v0.3.0 --repo $env:GITHUB_REPOSITORY --json assets | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "Could not verify the new release." }
+          $names = @($release.assets | ForEach-Object { $_.name })
+          foreach ($name in @("Scold-Setup.exe", "Scold-Setup.exe.blockmap", "latest.yml")) {
+            if ($name -notin $names) { throw "New release is missing $name; keeping old releases." }
+          }
+          $tags = @(gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if ($LASTEXITCODE -ne 0) { throw "Could not list releases." }
+          foreach ($tag in $tags) {
+            if ($tag -match '^v0\.2\.0-build\.\d+$') {
+              gh release delete $tag --repo $env:GITHUB_REPOSITORY --yes
+              if ($LASTEXITCODE -ne 0) { throw "Could not remove release $tag" }
+            }
+          }
