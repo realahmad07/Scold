@@ -264,7 +264,7 @@ function scoldAdvance(book, store, task) {
         throw new Error('Invalid connector request.');
       var pending = { id: Utilities.getUuid().slice(0, 12), kind: spec.kind, tool: decision.tool, args: args };
       if (decision.tool === 'computer.run') {
-        task.computerJob = scoldComputerQueue(book, args.steps);
+        task.computerJob = scoldComputerQueue(book, args.steps, args.workspace || task.id);
         task.status = 'awaiting_computer';
       } else if (spec.kind === 'write') {
         task.pending = pending; task.status = 'awaiting_approval';

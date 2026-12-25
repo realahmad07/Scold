@@ -12,18 +12,26 @@ function scoldComputerUrl(value) {
 function scoldComputerSteps(steps) {
   if (!Array.isArray(steps) || !steps.length || steps.length > 8) throw new Error('Use one to eight browser steps.');
   return steps.map(function(step) {
-    if (!step || ['navigate', 'search', 'read', 'click'].indexOf(step.type) < 0) throw new Error('Unsupported cloud browser step.');
+    if (!step || ['navigate', 'search', 'read', 'click', 'history', 'note'].indexOf(step.type) < 0) throw new Error('Unsupported cloud browser step.');
+    if (step.type === 'note') return { type: 'note', text: scoldRequired(step.text, 'Workspace note', 2000) };
+    if (step.type === 'history') return { type: 'history' };
     if (step.type === 'search') return { type: 'search', query: scoldRequired(step.query, 'Query', 500) };
     if (step.type === 'click') return { type: 'click', text: scoldRequired(step.text, 'Link text', 160) };
     if (step.type === 'navigate') return { type: 'navigate', url: scoldComputerUrl(step.url) };
     return { type: 'read' };
   });
 }
-function scoldComputerQueue(book, steps) {
+function scoldWorkspaceName(value) {
+  var name = String(value || '').toLowerCase();
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name)) throw new Error('Use a workspace name of 1–64 letters, numbers, underscores or hyphens.');
+  return name;
+}
+function scoldComputerQueue(book, steps, workspace) {
   var sheet = book.getSheetByName('_Computer');
   if (!sheet) throw new Error('Run setupScoldCloud to initialize the cloud computer queue.');
   var id = Utilities.getUuid();
-  sheet.appendRow([id, 'queued', JSON.stringify(scoldComputerSteps(steps)), '', scoldNow()]);
+  var payload = { steps: scoldComputerSteps(steps), workspace: scoldWorkspaceName(workspace || id) };
+  sheet.appendRow([id, 'queued', JSON.stringify(payload), '', scoldNow()]);
   return id;
 }
 function scoldComputerRow(sheet, id) {
@@ -62,7 +70,9 @@ function doPost(event) {
       var rows = sheet.getDataRange().getValues();
       for (var i = 1; i < rows.length; i++) if (rows[i][1] === 'queued') {
         sheet.getRange(i + 1, 2).setValue('running'); sheet.getRange(i + 1, 5).setValue(scoldNow());
-        return reply({ job: { id: rows[i][0], steps: JSON.parse(rows[i][2]) } });
+        var payload = JSON.parse(rows[i][2]);
+        return reply({ job: { id: rows[i][0], steps: Array.isArray(payload) ? payload : payload.steps,
+          workspace: Array.isArray(payload) ? '' : scoldWorkspaceName(payload.workspace) } });
       }
       return reply({ job: null });
     }

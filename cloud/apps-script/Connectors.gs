@@ -2,8 +2,8 @@
 // Write operations are only called after the runner receives an approval.
 function scoldConnectorCatalog() {
   return {
-    'computer.run': { kind: 'read', args: '{steps:[{type:"navigate",url},{type:"read"}]}',
-      description: 'Run bounded read-only web research in the optional independent cloud computer. Supports navigate, search, read and link click.' },
+    'computer.run': { kind: 'read', args: '{workspace?,steps:[{type:"navigate",url},{type:"read"}]}',
+      description: 'Use a persistent named cloud browser workspace. Supports navigate, search, read, link click, history and note with text. Reuse the workspace name to retain browser state.' },
     'gmail.search': { kind: 'read', args: '{query, limit?}', description: 'Find Gmail threads. Uses Gmail search syntax.' },
     'gmail.read': { kind: 'read', args: '{messageId}', description: 'Read one Gmail message returned by search.' },
     'gmail.draft': { kind: 'write', args: '{to, subject, body, cc?}', description: 'Create an unsent Gmail draft.' },
