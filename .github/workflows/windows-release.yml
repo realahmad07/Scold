@@ -35,6 +35,17 @@ jobs:
       - name: Build Windows installer
         run: npm run dist:win
 
+      - name: Upload verified Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Scold-Windows-${{ github.sha }}
+          path: |
+            dist/Scold-Setup.exe
+            dist/Scold-Setup.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Check desktop release files and version
         id: release
         shell: pwsh

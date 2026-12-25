@@ -4,6 +4,8 @@ Download [Scold-Setup.exe](https://github.com/realahmad07/Scold/releases/latest/
 
 GitHub releases contain the Electron NSIS installer, its blockmap, and `latest.yml`. The latter two files support automatic updates in packaged installations. GitHub also generates source archive links automatically.
 
+The latest release can lag behind `main`. To obtain a build of a newer commit, open its **Build and publish Windows installer** workflow run and download the `Scold-Windows-<commit>` artifact. Artifacts expire after 14 days and do not update installed copies automatically.
+
 ## Publish a version
 
 1. Update the version in `package.json` and `package-lock.json`.
