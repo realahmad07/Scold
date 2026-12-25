@@ -21,7 +21,11 @@ for (const file of [installer, ...requiredFiles]) {
   if (!fs.existsSync(file) || !fs.statSync(file).size) throw new Error('Windows package is missing a required file: ' + path.relative(root, file));
 }
 const entries = new Set(asar.listPackage(archive).map(item => item.replace(/\\/g, '/').replace(/^\//, '')));
-for (const entry of ['main.js', 'desktop-workflow-ui.js', 'plan-validation.js', 'meeting-candidates.js']) {
+const bundledApplicationFiles = [
+  'main.js', 'desktop-workflow-ui.js', 'plan-validation.js', 'meeting-candidates.js',
+  'meeting-calendar.js', 'meeting-monitor.js', 'workspace.js', 'decision-policy.js', 'recovery-policy.js'
+];
+for (const entry of bundledApplicationFiles) {
   if (!entries.has(entry)) throw new Error('Windows package is missing an application file: ' + entry);
 }
 const digest = crypto.createHash('sha256').update(fs.readFileSync(installer)).digest('hex').toUpperCase();
@@ -30,6 +34,6 @@ console.log(JSON.stringify({
   installer: path.relative(root, installer),
   installerBytes: fs.statSync(installer).size,
   sha256: digest,
-  bundledApplicationFiles: ['main.js', 'desktop-workflow-ui.js', 'plan-validation.js', 'meeting-candidates.js'],
+  bundledApplicationFiles,
   nativeResources: ['FluffyDesktop.exe', 'FluffyVoice.exe', 'FluffyOffice.exe']
 }, null, 2));
