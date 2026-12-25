@@ -38,6 +38,31 @@ function connectorRequest(name, action, args = {}) {
     return { url: 'https://meet.googleapis.com/v2' + path + '?pageSize=' + pageSize +
       (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '') };
   }
+  if (name === 'teams' && action === 'read') {
+    if (args.joinUrl) {
+      let meetingUrl;
+      try { meetingUrl = new URL(String(args.joinUrl)); } catch { throw new Error('Provide a valid Teams meeting URL.'); }
+      if (meetingUrl.protocol !== 'https:' || !/(^|\.)teams\.microsoft\.com$/i.test(meetingUrl.hostname))
+        throw new Error('Use an HTTPS Teams meeting URL.');
+      const encoded = encodeURIComponent(meetingUrl.href).replace(/'/g, '%27');
+      return { url: 'https://graph.microsoft.com/v1.0/me/onlineMeetings?$filter=JoinWebUrl%20eq%20%27' + encoded + '%27&$top=1' };
+    }
+    if (args.meetingId) {
+      const meetingId = String(args.meetingId).trim();
+      if (meetingId.length > 1800 || /[\u0000-\u001f\u007f/\\]/.test(meetingId) || meetingId === '.' || meetingId === '..')
+        throw new Error('Invalid Teams meeting ID.');
+      const meetingPath = '/me/onlineMeetings/' + encodeURIComponent(meetingId);
+      if (args.transcriptId) {
+        const transcriptId = String(args.transcriptId).trim();
+        if (!transcriptId || transcriptId.length > 500 || /[\u0000-\u001f\u007f/\\]/.test(transcriptId))
+          throw new Error('Invalid Teams transcript ID.');
+        return { url: 'https://graph.microsoft.com/v1.0' + meetingPath + '/transcripts/' +
+          encodeURIComponent(transcriptId) + '/content', headers: { Accept: 'text/vtt' } };
+      }
+      return { url: 'https://graph.microsoft.com/v1.0' + meetingPath + '/transcripts?$top=10' };
+    }
+    if (args.transcriptId) throw new Error('Provide the Teams meeting ID with its transcript ID.');
+  }
   if (action === 'read') {
     switch (name) {
       case 'gmail': return { url: 'https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=10' + (query ? '&q=' + enc(query) : '') };
@@ -144,6 +169,10 @@ function registerConnectors(directory, openExternal = async () => {}) {
       });
       if (result.transcriptEntries.length > entries.length) truncated = true;
       return JSON.stringify({ entries, nextPageToken: result.nextPageToken || null, truncated });
+    }
+    if (name === 'teams' && action === 'read' && args?.meetingId && args?.transcriptId && typeof result === 'string') {
+      const transcript = result.slice(0, 16000);
+      return JSON.stringify({ contentType: 'text/vtt', transcript, truncated: transcript.length < result.length });
     }
     if (name === 'gmail' && action === 'read' && !args?.summaryOnly && Array.isArray(result.messages)) {
       const messages = await Promise.all(result.messages.slice(0, 10).map(async item => {

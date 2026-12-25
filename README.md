@@ -65,6 +65,7 @@ See [performance and decision quality](docs/performance.md) for measured benchma
 - Use Gmail, Google Calendar, Google Meet transcripts, Google Drive, Outlook, OneDrive, Teams, Slack, Notion and Dropbox from the connector panel. Google connectors can read data, create drafts, events and text files. Bring a service access token with the required permissions and use the connection test. Expired tokens need to be replaced.
 - Monitor upcoming Teams, Zoom and Meet links from connected calendars. Select **Open meeting** during its join window to launch the link. Scold does not yet join or speak as an AI participant. See [Meeting assistant](docs/meeting-assistant.md).
 - Retrieve Google Meet conference records and transcript entries when your token has the required Meet scope and the meeting generated a transcript. Transcript text is shown for review before it is shared with the configured model.
+- Look up an accessible Teams meeting from its link and retrieve an available post-meeting transcript with Microsoft Graph `OnlineMeetings.Read` and `OnlineMeetingTranscript.Read.All` delegated permissions. Scold previews transcript text before sharing it with the model. This does not join the meeting or handle live audio.
 - Start a new conversation from the sidebar and restore archived chats and unsent drafts from History. Settings → Local conversation data → Manage history clears conversations and chat archives. Spaces, drafts, activity, task checkpoints, model settings, API keys, and files are preserved.
 - Run scheduled cloud tasks, use Gmail and Calendar connectors, and delegate coordinated read-only workers. Control cloud tasks from Google Sheets on a phone. Optional hosted browser workspaces retain their profiles and results.
 - Optionally send bounded read-only browser jobs to an independently hosted cloud Chromium worker. This needs a separate Apps Script deployment and a Node host; Scold does not run that service for you.
@@ -204,6 +205,8 @@ Replace bracketed details with your own topic, app, text, or file. For desktop w
 - “Start monitoring my connected calendar for upcoming Teams, Zoom, or Meet links.”
 - “Check my calendar for my next Zoom call and open its link.”
 - “Look for the Teams meeting in my calendar and open it when it is ready.”
+- “Read the transcript for this Teams meeting and summarize the decisions and action items: [meeting link].”
+- “Find the latest accessible Teams meeting transcript and list its follow-up tasks.”
 - “Find the Meet link for [event title] and open it.”
 - “Run my saved [skill name] workflow with [values].”
 - “Choose **Plan only** and show me the steps for [task] without running them.”

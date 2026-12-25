@@ -22,8 +22,13 @@ function validStep(step) {
     case 'connector_read': case 'connector_write':
       if (!['gmail', 'gcalendar', 'gmeet', 'gdrive', 'outlook', 'onedrive', 'teams', 'slack', 'notion', 'dropbox'].includes(a.name)) return false;
       if (step.tool === 'connector_read') return (a.query == null || typeof a.query === 'string' &&
-        (a.name !== 'gmeet' || a.query.length <= 256)) &&
-        (a.pageToken == null || typeof a.pageToken === 'string' && a.pageToken.length <= 2000);
+        a.query.length <= (a.name === 'gmeet' ? 256 : 2000)) &&
+        (a.pageToken == null || typeof a.pageToken === 'string' && a.pageToken.length <= 2000) &&
+        (a.name === 'teams'
+          ? (a.joinUrl == null || typeof a.joinUrl === 'string' && a.joinUrl.length <= 2048) &&
+            (a.meetingId == null || typeof a.meetingId === 'string' && a.meetingId.length <= 1800) &&
+            (a.transcriptId == null || typeof a.transcriptId === 'string' && a.transcriptId.length <= 500)
+          : a.joinUrl == null && a.meetingId == null && a.transcriptId == null);
       if (a.name === 'gmeet') return false;
       return ['gmail', 'outlook'].includes(a.name) ? text(a.to) && text(a.subject) && text(a.text)
         : a.name === 'gcalendar' ? text(a.title) && text(a.start) && text(a.end)

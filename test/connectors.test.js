@@ -73,6 +73,21 @@ test('connector read and write builders use fixed HTTPS service endpoints', () =
   assert.throws(() => connectors.connectorRequest('gmeet', 'read', { query: 'https://evil.test' }), /resource name/);
   assert.equal(validStep({ tool: 'connector_read', args: { name: 'gmeet', query: 'conferenceRecords' } }), true);
   assert.equal(validStep({ tool: 'connector_write', args: { name: 'gmeet', filename: 'x.txt', text: 'x' } }), false);
+  const joinUrl = 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_test?context=secret';
+  const lookup = connectors.connectorRequest('teams', 'read', { joinUrl });
+  assert.equal(new URL(lookup.url).hostname, 'graph.microsoft.com');
+  assert.equal(new URL(lookup.url).searchParams.get('$filter'), "JoinWebUrl eq '" + joinUrl + "'");
+  const transcriptList = connectors.connectorRequest('teams', 'read', { meetingId: 'meeting-1' });
+  assert.equal(new URL(transcriptList.url).pathname, '/v1.0/me/onlineMeetings/meeting-1/transcripts');
+  const transcriptContent = connectors.connectorRequest('teams', 'read', { meetingId: 'meeting-1', transcriptId: 'transcript-1' });
+  assert.equal(new URL(transcriptContent.url).pathname, '/v1.0/me/onlineMeetings/meeting-1/transcripts/transcript-1/content');
+  assert.equal(transcriptContent.headers.Accept, 'text/vtt');
+  assert.throws(() => connectors.connectorRequest('teams', 'read', { joinUrl: 'https://evil.test/meeting' }), /Teams meeting URL/);
+  assert.throws(() => connectors.connectorRequest('teams', 'read', { meetingId: '../other' }), /Invalid Teams meeting ID/);
+  assert.equal(validStep({ tool: 'connector_read', args: { name: 'teams', joinUrl } }), true);
+  assert.equal(validStep({ tool: 'connector_read', args: { name: 'teams', meetingId: 'meeting-1', transcriptId: 'transcript-1' } }), true);
+  assert.equal(validStep({ tool: 'connector_read', args: { name: 'teams', joinUrl: 'x'.repeat(2049) } }), false);
+  assert.equal(validStep({ tool: 'connector_read', args: { name: 'gmail', joinUrl } }), false);
   assert.match(connectors.connectorRequest('gdrive', 'write', { filename: 'note.txt', text: 'Hello' }).headers['Content-Type'], /multipart/);
 });
 
@@ -94,14 +109,18 @@ test('connector IPC uses the encrypted token and reports HTTP errors without tok
     calls.push({ url, options });
     const body = url.includes('meet.googleapis.com')
       ? { transcriptEntries: [{ participant: 'participants/person-1', text: 'x'.repeat(20000), languageCode: 'en-US' }], nextPageToken: 'next-page' }
+      : url.includes('?$filter=JoinWebUrl') ? { value: [{ id: 'meeting-1' }] }
+      : url.endsWith('/transcripts?$top=10') ? { value: [{ id: 'transcript-1' }] }
       : { ok: true, messages: [] };
-    return { ok: status < 400, status, text: async () => JSON.stringify(body) };
+    const vtt = 'WEBVTT\n\n' + '00:00:01.000 --> 00:00:02.000\nHello\n'.repeat(500);
+    return { ok: status < 400, status, text: async () => url.endsWith('/content') ? vtt : JSON.stringify(body) };
   };
   try {
     connectors.registerConnectors(directory);
     await handlers.get('fluffy:connectors:save')({}, 'slack', 'fixture-secret-token');
     await handlers.get('fluffy:connectors:save')({}, 'gmeet', 'fixture-meet-token');
-    assert.deepEqual(handlers.get('fluffy:connectors:list')(), ['gmeet', 'slack']);
+    await handlers.get('fluffy:connectors:save')({}, 'teams', 'fixture-teams-token');
+    assert.deepEqual(handlers.get('fluffy:connectors:list')(), ['gmeet', 'teams', 'slack']);
     const result = await handlers.get('fluffy:connectors:run')({}, 'slack', 'read', { query: 'release' });
     assert.deepEqual(JSON.parse(result), { ok: true, messages: [] });
     assert.equal(calls[0].options.headers.Authorization, 'Bearer fixture-secret-token');
@@ -116,6 +135,23 @@ test('connector IPC uses the encrypted token and reports HTTP errors without tok
     assert.equal(normalized.nextPageToken, 'next-page');
     assert.equal(calls[1].options.headers.Authorization, 'Bearer fixture-meet-token');
     assert.match(calls[1].url, /^https:\/\/meet\.googleapis\.com\/v2\/conferenceRecords\/record-1\/transcripts\/transcript-1\/entries/);
+    const meeting = await handlers.get('fluffy:connectors:run')({}, 'teams', 'read', {
+      joinUrl: 'https://teams.microsoft.com/l/meetup-join/meeting-1?context=secret'
+    });
+    assert.equal(JSON.parse(meeting).value[0].id, 'meeting-1');
+    assert.equal(calls[2].options.headers.Authorization, 'Bearer fixture-teams-token');
+    assert.match(calls[2].url, /^https:\/\/graph\.microsoft\.com\/v1\.0\/me\/onlineMeetings\?/);
+    const transcriptList = await handlers.get('fluffy:connectors:run')({}, 'teams', 'read', { meetingId: 'meeting-1' });
+    assert.equal(JSON.parse(transcriptList).value[0].id, 'transcript-1');
+    const transcriptContent = await handlers.get('fluffy:connectors:run')({}, 'teams', 'read', {
+      meetingId: 'meeting-1', transcriptId: 'transcript-1'
+    });
+    const vtt = JSON.parse(transcriptContent);
+    assert.equal(vtt.contentType, 'text/vtt');
+    assert.equal(vtt.transcript.length, 16000);
+    assert.equal(vtt.truncated, true);
+    assert.equal(calls[4].options.headers.Accept, 'text/vtt');
+    assert.equal(calls[4].options.headers.Authorization, 'Bearer fixture-teams-token');
     status = 401;
     await assert.rejects(handlers.get('fluffy:connectors:run')({}, 'slack', 'read', { query: 'release' }), error => {
       assert.match(error.message, /HTTP 401/);

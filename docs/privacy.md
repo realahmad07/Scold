@@ -8,7 +8,7 @@ Desktop previews are resized locally to at most 1024 × 640 pixels and encoded a
 
 Connected services receive the requests you authorize using their configured accounts. Calendar monitoring is opt-in and checks accessible calendars while Scold is open. The optional Google Apps Script runner and hosted browser have separate deployments and data handling. Review their settings and service policies before enabling them.
 
-The Google Meet connector retrieves transcript entries from conference records accessible to the connected account. Scold limits the amount kept in a connector result and shows transcript text for review before sending it to the configured model. The connector is read-only; it does not join a meeting or transmit audio.
+The Google Meet connector retrieves transcript entries from conference records accessible to the connected account. Scold limits the amount kept in a connector result and shows transcript text for review before sending it to the configured model. The Teams connector can resolve an accessible meeting link and retrieve its generated transcript as capped VTT text. Both transcript connectors are read-only; they do not join a meeting or transmit audio. Microsoft Graph access requires the relevant delegated permissions and tenant consent.
 
 Use **Settings → Local conversation data → Manage history** to clear chats and archives. Other task records, memories, settings, connector credentials and files remain. Review and remove those records separately in the relevant controls. To remove the entire local profile, quit Scold and remove its application data folder after backing up anything you need. Removing the profile also removes locally saved keys. External services retain their own copies under their own policies.
 
