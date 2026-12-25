@@ -438,7 +438,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         taskMode: mode,
         verifyCompletion: verifying,
         recovery: recovering,
-        ledger: run.ledger, selectedDesktopTarget: $('#screen-window-select')?.value || ''
+        ledger: run.ledger, selectedDesktopTarget: $('#screen-window-select')?.value || '',
+        selectedOfficeKind: officeContext?.kind || ''
       });
       if (run.stopped) break;
       const plan = parseAgentPlan(response.output);

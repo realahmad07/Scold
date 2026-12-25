@@ -2,6 +2,14 @@
 
 Updated 25 December 2026.
 
+### Latest targeted check
+
+The matched Office helper run was stopped early at the user's request to skip similar tests. **54 of 240** cases completed and all 54 saved outputs passed independent verification on this PC. Median / p95 first edit acknowledgement was 6.965 / 9.644 seconds, and completion was 9.882 / 13.713 seconds. These measurements exclude model planning and app startup and include concurrent checks. Unattempted and interrupted cases are not successes.
+
+Selected Office edits now have a direct route for fully specified, single operations. Two live planner-path checks passed with zero model calls. Before this route, a six-case Groq planning sample improved from 4/6 to 5/6 after clearer selected-file instructions. A separate held-out run stopped on a provider-busy response after three completed cases. Its original strict scorer marked an equivalent Excel sum expression incorrect. The scorer now accepts both forms. These samples do not establish general accuracy.
+
+The latest code passed 235 offline tests and the scripted regression check. A broad multi-PC test and matched competitor runs remain outstanding. OpenAI documents interruptible Skydive control, Claude documents background windows on supported Macs, Gemini documents Windows tasks and Microsoft offers Cloud PC pools in preview. Scold has no measured lead over these products. [OpenAI](https://openai.com/index/meet-skydive/), [Claude](https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork), [Gemini](https://support.google.com/gemini/answer/18263854), [Microsoft](https://learn.microsoft.com/microsoft-copilot-studio/use-cloud-pc-pool)
+
 ## Current release position
 
 Scold has enough functionality for a small, clearly labeled Windows beta. It is not yet supported by evidence for a broad general-purpose launch or for outperforming market leaders.

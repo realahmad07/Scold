@@ -3,6 +3,7 @@
 const fs=require('node:fs'), path=require('node:path'), Module=require('node:module');
 const {performance}=require('node:perf_hooks');
 const {sample,score,cases}=require('../benchmarks/decision-cases');
+const {officeCases,scoreOffice}=require('../benchmarks/office-decision-cases');
 const {validatePlan}=require('../plan-validation');
 const {assessPlan}=require('../decision-policy');
 const {summarizeDecisionRows}=require('../benchmarks/decision-summary');
@@ -35,13 +36,16 @@ async function configuration() {
   return {settings:{provider,model:opt('model',process.env.SCOLD_BENCH_MODEL),apiBase:process.env.SCOLD_BENCH_BASE,fallbackProvider:''},key};
 }
 async function run() {
+  const suite=opt('suite','general');
+  if (!['general','office'].includes(suite)) throw Error('Choose the general or office suite.');
+  const inventory=suite==='office'?officeCases():cases();
   if (!args.includes('--live')) {
-    console.log(JSON.stringify({scope:'Corpus inventory only',cases:cases().length},null,2)); return;
+    console.log(JSON.stringify({scope:'Corpus inventory only',suite,cases:inventory.length},null,2)); return;
   }
   const limit=Math.min(240,Math.max(1,Number(opt('limit','16')) || 16));
   const selected=opt('case','');
-  const offset=selected?0:Math.min(cases().length,Math.max(0,Number(opt('offset','0')) || 0));
-  const tasks=selected?cases().filter(item=>item.id===selected):sample(limit,offset);
+  const offset=selected?0:Math.min(inventory.length,Math.max(0,Number(opt('offset','0')) || 0));
+  const tasks=selected?inventory.filter(item=>item.id===selected):suite==='office'?inventory.slice(offset,offset+limit):sample(limit,offset);
   if (selected && !tasks.length) throw Error('Unknown case ID.');
   const pace=Math.min(60000,Math.max(0,Number(opt('pace','1500')) || 0));
   const {settings,key}=await configuration(), plan=planner(settings,key), metrics=[], rows=[];
@@ -52,9 +56,11 @@ async function run() {
       let correct=false, error=null, actualPlan=null, failureCode=null, validationIssue=null;
       try {
         const result=await plan({sender:{id:1}},{taskId:item.id,prompt:item.prompt,workMethod:'tools',taskMode:'act',
-          ...(item.route==='desktop'?{selectedDesktopTarget:'BenchmarkApp'}:{})});
+          ...(item.route==='desktop'?{selectedDesktopTarget:'BenchmarkApp'}:{}),
+          ...(suite==='office'?{selectedOfficeKind:item.kind,observations:['Selected Office file ('+item.kind+'): Benchmark '+item.kind+
+            '\n'+(item.kind==='word'?'Status: Pending. Draft. Meeting postponed.':item.kind==='excel'?'Sheet: Summary':'Presentation with one slide.')]}:{})});
         const p=validatePlan(result.output); actualPlan=p;
-        correct=assessPlan(p,[]).accepted && score(item,p);
+        correct=assessPlan(p,[]).accepted && (suite==='office'?scoreOffice(item,p):score(item,p));
       } catch(e) {
         failureCode=String(e.code || e.name || 'Error').slice(0,80);
         const message=String(e.message || '');
@@ -75,7 +81,7 @@ async function run() {
       if (pace) await new Promise(r=>setTimeout(r,pace));
     }
   } finally { setModelObserver(null); }
-  const report={scope:'Live planning and argument selection only; no actions executed',provider:settings.provider,
+  const report={scope:'Live planning and argument selection only; no actions executed',suite,provider:settings.provider,
     model:settings.model || null,requested:selected?1:limit,selectedCase:selected || null,offset:selected?null:offset,
     ...summarizeDecisionRows(rows),rows};
   const dir=path.join(root,'work');fs.mkdirSync(dir,{recursive:true});

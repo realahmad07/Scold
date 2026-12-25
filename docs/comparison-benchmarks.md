@@ -25,3 +25,17 @@ npm run compare:corpus -- work/office-corpus/runs/scold/verification.json work/o
 Verification reads the saved Office packages and checks the requested edit and selected original content. Comparison uses only cases attempted in every supplied report and reports the total corpus size. Latencies include verified completions with recorded timings. Examine completion and intervention counts alongside latency. Keep separate reports for each PC and product version. The protocol does not automatically operate competitors or measure their internal decisions.
 
 The separate `benchmark:office` command exercises Scold's Office helper directly on disposable documents. It measures tool execution without model planning and cannot by itself establish a competitor win.
+
+## Run Scold's Office helper on the matched corpus
+
+With Word, Excel and PowerPoint closed, initialize a dedicated run and explicitly start the Windows helper runner from an STA PowerShell session.
+
+~~~powershell
+npm run benchmark:corpus -- init --dir=work/office-corpus --run=scold-helper '--product=Scold Office helper' --version=0.3.0 --machine=pc1
+.\scripts\run-scold-office-corpus.ps1 -Live -Corpus work\office-corpus -Run scold-helper -Limit 6
+npm run benchmark:corpus -- verify --dir=work/office-corpus --run=scold-helper
+~~~
+
+Run the script again to continue unattempted cases. It copies inputs into the run's output directory, checkpoints each task and stops on an error. Inspect paused or failed cases and existing outputs before manually resolving them. The runner never overwrites an existing output. Office may display windows. Avoid using Office during the run.
+
+The runner records elapsed time from before copying and opening each document through the save acknowledgement, excluding application startup. Its first-action metric is the first edit acknowledgement, which excludes mouse movement. It invokes Scold's native helper with known changes, so these timings exclude natural-language planning and general desktop interaction. Compare these figures only with measurements using the same boundaries. The separate `--suite=office` option for `benchmark:decisions` evaluates 12 selected-document prompts without executing edits. Live planning requires a configured provider and sends synthetic prompts to it.

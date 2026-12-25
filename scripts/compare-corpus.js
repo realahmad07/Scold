@@ -10,6 +10,6 @@ try {
   if (!shared.size) throw Error('Reports have no shared attempted cases.');
   console.log(JSON.stringify({scope:'Shared attempted Office cases',sharedCases:shared.size,
     reports:reports.map(r => ({product:r.product,version:r.version,machine:r.machine,os:r.os,cpu:r.cpu,arch:r.arch,
-      totalCases:r.rows.length,summary:summarizeComparison(r.rows.filter(row => shared.has(row.id)))})),
-    limitations:'Timing and interventions are operator recorded. Outcomes are checked from saved files. Compare matching hardware and starting conditions.'},null,2));
+      timingSource:r.timingSource,totalCases:r.rows.length,summary:summarizeComparison(r.rows.filter(row => shared.has(row.id)))})),
+    limitations:'Timing sources may differ. Outcomes are checked from saved files. Compare matching hardware and starting conditions.'},null,2));
 } catch (error) { console.error(error.message); process.exitCode = 1; }

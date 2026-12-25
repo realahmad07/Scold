@@ -9,6 +9,7 @@ const { verifyToolOutcome } = require('./outcome-verification');
 const { planningSettings, isComplexTask } = require('./model-routing');
 const { assessPlan, cleanLedger } = require('./decision-policy');
 const { validateInput } = require('./plugin-sdk');
+const { selectedOfficePlan } = require('./office-fast-plan');
 
 const activeRequests = new Map();
 
@@ -128,6 +129,12 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
     const prompt = String(payload?.prompt || '').trim().slice(0, 16000);
     const planSettings = planningSettings(settings, prompt, payload);
     if (!prompt) throw new Error('Enter a request first.');
+    if (!payload?.ledger?.length && !payload?.verifyCompletion && !payload?.recovery &&
+        Array.isArray(payload?.observations) && payload.observations.length === 1 &&
+        String(payload.observations[0]).startsWith('Selected Office file (')) {
+      const office = selectedOfficePlan(prompt, payload.selectedOfficeKind);
+      if (office) return { output: JSON.stringify(office), provider: providerDestination(settings) };
+    }
     // An explicit command already selects the desktop route. The screen agent
     // still validates the command and obtains the required preview approval.
     if (!payload?.ledger?.length && (/^\/desktop(?:\s|$)/i.test(prompt) || explicitlyTargetsDesktop(prompt, payload?.selectedDesktopTarget)) && !payload?.verifyCompletion &&
@@ -218,6 +225,7 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
     }
     instructions += '\nUse browser_search when the user asks to search or look up information without providing a URL. Use browser_navigate only for a user-provided URL or a URL observed in a verified result.';
     instructions += '\nClipboard access is independent of desktop targeting: for an explicit request to read or summarize clipboard contents, use read_clipboard without asking the user to select a window or display. Use write_clipboard for explicit copy requests; follow the clipboard preview and approval flow before sending clipboard contents to the model.';
+    instructions += '\nWhen selected Office file content is already supplied, use edit_office_document or read_office_document on that file directly. Do not pick it again unless the user requests another file. Preserve quoted text exactly in edits, including punctuation. Describe the proposed action in future tense and leave any required approval to the local interface.';
     const pluginTools = getPluginTools();
     if (pluginTools.length) instructions += '\nAvailable contributor tools. Use plugin_run({name,args}) with the declared input fields: ' + JSON.stringify(pluginTools);
     const ledger = cleanLedger(payload?.ledger);

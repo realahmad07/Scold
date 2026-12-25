@@ -58,7 +58,7 @@ async function main() {
   }
   const report = {schemaVersion:1,corpusVersion:manifest.corpusVersion,product:run.product,version:run.version,
     machine:run.machine,os:run.os,arch:run.arch,cpu:run.cpu,summary:summarizeComparison(rows),rows,
-    timingSource:'Operator recorded; saved outcomes independently checked.'};
+    timingSource:run.timingSource || 'Operator recorded; saved outcomes independently checked.'};
   write(path.join(runDir,'verification.json'),report);
   console.log(JSON.stringify(report.summary,null,2));
 }
