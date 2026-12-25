@@ -17,7 +17,7 @@ function Read-OfficePackagePart($Archive, $Name) {
     try { return [xml]$reader.ReadToEnd() } finally { $reader.Dispose() }
 }
 
-function Confirm-OfficeFixtureFile($File, $Kind, $Expected) {
+function Confirm-OfficeFixtureFile($File, $Kind, $Expected, $ExpectedChartTitle = '') {
     # Read the saved OOXML directly, independently of Scold's Office helper.
     $stream = [System.IO.File]::Open($File, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
     $archive = $null
@@ -38,6 +38,12 @@ function Confirm-OfficeFixtureFile($File, $Kind, $Expected) {
                 $text = ($item.SelectNodes(".//*[local-name()='t']") | ForEach-Object { $_.InnerText }) -join ''
             } else {
                 $text = ($cell.SelectNodes(".//*[local-name()='t' or local-name()='v']") | ForEach-Object { $_.InnerText }) -join ''
+            }
+            if ($ExpectedChartTitle) {
+                $charts = @($archive.Entries | Where-Object { $_.FullName -match '^xl/charts/chart[0-9]+\.xml$' })
+                if ($charts.Count -ne 1) { throw 'Saved spreadsheet does not contain exactly one chart.' }
+                $chart = Read-OfficePackagePart $archive $charts[0].FullName
+                if (-not $chart.OuterXml.Contains($ExpectedChartTitle)) { throw 'Saved spreadsheet chart title does not match.' }
             }
         } else {
             $slide = Read-OfficePackagePart $archive 'ppt/slides/slide2.xml'
@@ -97,7 +103,10 @@ foreach ($kind in @('word','excel','powerpoint')) {
         } elseif ($kind -eq 'excel') {
             $app.DisplayAlerts = $false
             $doc = $app.Workbooks.Add()
-            $doc.Worksheets.Item(1).Range('A1').Value2 = 'Synthetic seed text'
+            $doc.Worksheets.Item(1).Range('A1').Value2 = 'Month'
+            $doc.Worksheets.Item(1).Range('B1').Value2 = 'Sales'
+            $doc.Worksheets.Item(1).Range('A2').Value2 = 'January'
+            $doc.Worksheets.Item(1).Range('B2').Value2 = 10
             $doc.SaveAs($file, 51)
             $change = @{ type='set_cells'; sheet=[string]$doc.Worksheets.Item(1).Name; cells=@(@{ address='B1'; value=$marker }) }
         } else {
@@ -119,16 +128,29 @@ foreach ($kind in @('word','excel','powerpoint')) {
         if (-not $listed) { throw 'The helper could not find the disposable document in the running Office instance.' }
         $target = @{ kind=$kind; locator=$locator }
         $read = Invoke-OfficeHelper ($target + @{ operation='read' })
-        if ($read.text -notmatch 'Synthetic seed text') { throw 'Initial read did not match the fixture.' }
+        $initialText = if ($kind -eq 'excel') { 'Month' } else { 'Synthetic seed text' }
+        if ($read.text -notmatch [regex]::Escape($initialText)) { throw 'Initial read did not match the fixture.' }
         $prepared = Invoke-OfficeHelper ($target + @{ operation='prepare'; change=$change })
         $apply = $target + @{ operation='apply'; change=$change; expected=$prepared.expected }
         $null = Invoke-OfficeHelper $apply
         $firstActionMs = $taskWatch.ElapsedMilliseconds
         Invoke-OfficeHelper $apply -ExpectFailure
-        $null = Invoke-OfficeHelper ($target + @{ operation='save' })
         $read = Invoke-OfficeHelper ($target + @{ operation='read' })
         if (-not $read.text.Contains($marker)) { throw 'Edited text was not present after save.' }
-        Confirm-OfficeFixtureFile $file $kind $marker
+        $chartTitle = ''
+        if ($kind -eq 'excel') {
+            $chartTitle = 'Synthetic sales'
+            $chartChange = @{ type='create_chart'; chartType='column'; title=$chartTitle; range='A1:B2'; sheet=[string]$doc.Worksheets.Item(1).Name }
+            $chartPrepared = Invoke-OfficeHelper ($target + @{ operation='prepare'; change=$chartChange })
+            $chartApply = $target + @{ operation='apply'; change=$chartChange; expected=$chartPrepared.expected }
+            $chartResult = Invoke-OfficeHelper $chartApply
+            if (-not $chartResult.verification -or $chartResult.verification.title -ne $chartTitle -or $chartResult.verification.seriesCount -lt 1) {
+                throw 'The chart action did not return its expected verification.'
+            }
+            Invoke-OfficeHelper $chartApply -ExpectFailure
+        }
+        $null = Invoke-OfficeHelper ($target + @{ operation='save' })
+        Confirm-OfficeFixtureFile $file $kind $marker $chartTitle
         $results += [pscustomobject]@{ kind=$kind; caseIndex=$CaseIndex; passed=$true; setupMs=$setupMs; firstActionMs=$firstActionMs;
             taskMs=$taskWatch.ElapsedMilliseconds; ms=$watch.ElapsedMilliseconds; savedPackageVerified=$true }
     } catch {

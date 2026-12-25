@@ -76,11 +76,13 @@ function parseOfficeCommand(text, file) {
     else cell.value = /^-?\d+(?:\.\d+)?$/.test(value) ? Number(value) : value;
     return { tool: 'edit_office_document', args: { type: 'set_cells', sheet: match[1], cells: [cell] } };
   }
+  if (file.kind === 'excel' && (match = command.match(/^chart\s+(column|bar|line|pie)\s+([^!\r\n]{1,80})!([A-Z]{1,3}[1-9]\d{0,6}(?::[A-Z]{1,3}[1-9]\d{0,6})?)\s+=>\s+([\s\S]{1,160})$/i)))
+    return { tool: 'edit_office_document', args: { type: 'create_chart', chartType: match[1].toLowerCase(), sheet: match[2].trim(), range: match[3].toUpperCase(), title: match[4].trim() } };
   if (file.kind === 'powerpoint' && (match = command.match(/^slide\s+([\s\S]+)$/i))) {
     const [title, ...bullets] = match[1].split('|').map(part => part.trim());
     return { tool: 'edit_office_document', args: { type: 'append_slide', title, bullets } };
   }
-  throw new Error('Use /office append, replace, cell, slide, save, or save as with a matching Office file.');
+  throw new Error('Use /office append, replace, cell, chart, slide, save, or save as with a matching Office file.');
 }
 async function takeOfficeContext(local = false) {
   if (!pendingOfficeContext) return local ? localOfficeFile : null;
@@ -139,6 +141,10 @@ async function runOfficeChange(stage, step, run) {
     const result = await window.fluffy.commitOfficeAction(prepared.id);
     if (localOfficeFile && localOfficeFile.name === prepared.name) {
       localOfficeFile = { ...localOfficeFile, name: result.name }; showOfficeContext();
+    }
+    if (result.verification?.sourceRange) {
+      return 'Created and verified the ' + result.verification.title + ' chart from ' +
+        result.verification.sourceRange + ' in ' + result.name + ' (' + result.verification.seriesCount + ' series).';
     }
     return (step.tool === 'save_office_document' ? 'Saved ' : 'Updated ') + result.name + '.';
   } finally { window.fluffy.discardOfficeAction(prepared.id); panel.remove(); }

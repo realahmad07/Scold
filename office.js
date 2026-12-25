@@ -105,7 +105,7 @@ function registerOffice({ getWindow, getSettings }) {
       const previous = item.item;
       selected = { ...previous, ...result.info };
     }
-    return { name: result.info?.name || item.item.name };
+    return { name: result.info?.name || item.item.name, verification: result.verification || null };
   });
   ipcMain.on('fluffy:office:discard', (_event, id) => prepared.delete(String(id)));
 }

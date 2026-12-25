@@ -57,12 +57,13 @@ Local commands work without a model request. Choose a file with **Office** befor
 /office replace Tuesday => Wednesday
 /office cell Sheet1!B2 = 42
 /office cell Sheet1!C2 = =B2*2
+/office chart line Summary!A1:B5 => Monthly sales
 /office slide Project update | Timeline confirmed | Next review Friday
 /office save
 /office save as
 ~~~
 
-Word replacement requires text that occurs exactly once. Excel accepts a single cell address in a local command. PowerPoint adds a title and bullet list at the end of the presentation. The model can propose changes to up to 100 Excel cells at once.
+Word replacement requires text that occurs exactly once. Excel accepts a single cell address in a local command and can add column, bar, line, or pie charts from a selected range of up to 500 cells. Chart previews name the source range; Scold rechecks that data and the worksheet's chart count before applying, then verifies the created chart title, series, and count. PowerPoint adds a title and bullet list at the end of the presentation. The model can propose changes to up to 100 Excel cells at once.
 
 The connector reads text from the open application. Previews include up to 23,000 characters, with additional limits of 12 worksheets, 100 rows and 20 columns per used range, or 80 slides. Formatting, charts, and embedded objects are outside the text preview. A file in Protected View or an Office instance unavailable to the connector may not appear. Close Office dialogs and try again if the file is missing. Inspect the open file if an edit or save reports an error before retrying.
 

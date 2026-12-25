@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
@@ -23,6 +24,8 @@ public sealed class OfficeChange
     public string find { get; set; }
     public string replacement { get; set; }
     public string sheet { get; set; }
+    public string range { get; set; }
+    public string chartType { get; set; }
     public OfficeCell[] cells { get; set; }
     public string title { get; set; }
     public string[] bullets { get; set; }
@@ -45,6 +48,7 @@ public sealed class OfficeExpected
     public string text { get; set; }
     public int count { get; set; }
     public CellState[] cells { get; set; }
+    public string fingerprint { get; set; }
 }
 public sealed class OfficeInfo
 {
@@ -192,6 +196,52 @@ internal static class FluffyOffice
             valueType = value == null ? "" : value.GetType().FullName
         };
     }
+    private static string FingerprintChartRange(dynamic source)
+    {
+        int rows = (int)source.Rows.Count, columns = (int)source.Columns.Count;
+        int total = rows * columns;
+        Require(total >= 2 && total <= 500, "Choose a chart range with 2 to 500 cells.");
+        StringBuilder snapshot = new StringBuilder();
+        int populated = 0;
+        snapshot.Append(rows).Append("x").Append(columns).Append("|");
+        for (int row = 1; row <= rows; row++)
+        {
+            for (int column = 1; column <= columns; column++)
+            {
+                dynamic cell = source.Cells[row, column];
+                bool hasFormula = Convert.ToBoolean(cell.HasFormula, CultureInfo.InvariantCulture);
+                object formula = hasFormula ? cell.Formula : null;
+                object value = cell.Value2;
+                string formulaText = formula == null ? "" : Convert.ToString(formula, CultureInfo.InvariantCulture) ?? "";
+                string valueText = value == null ? "" : Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+                string valueType = value == null ? "" : value.GetType().FullName;
+                if (!String.IsNullOrWhiteSpace(valueText)) populated++;
+                AppendPart(snapshot, hasFormula ? "formula" : "value");
+                AppendPart(snapshot, formulaText);
+                AppendPart(snapshot, valueText);
+                AppendPart(snapshot, valueType);
+            }
+        }
+        Require(populated >= 2, "The selected range needs at least two populated cells to make a chart.");
+        using (SHA256 sha = SHA256.Create())
+        {
+            byte[] digest = sha.ComputeHash(Encoding.UTF8.GetBytes(snapshot.ToString()));
+            return BitConverter.ToString(digest).Replace("-", "");
+        }
+    }
+    private static void AppendPart(StringBuilder target, string value)
+    {
+        value = value ?? "";
+        target.Append(value.Length).Append(":").Append(value);
+    }
+    private static int ChartTypeNumber(string chartType)
+    {
+        if (chartType == "column") return 51;
+        if (chartType == "bar") return 57;
+        if (chartType == "line") return 4;
+        if (chartType == "pie") return 5;
+        throw new InvalidOperationException("Choose a column, bar, line, or pie chart.");
+    }
     private static object Prepare(dynamic doc, string kind, OfficeChange change)
     {
         Require(change != null, "Choose an edit.");
@@ -233,6 +283,24 @@ internal static class FluffyOffice
             }
             return new { description = "Update cells in " + change.sheet, before = String.Join("\n", before.ToArray()), after = String.Join("\n", after.ToArray()), expected = new OfficeExpected { cells = states.ToArray() } };
         }
+        if (kind == "excel" && change.type == "create_chart")
+        {
+            Require(!String.IsNullOrWhiteSpace(change.sheet), "Choose the worksheet for the chart.");
+            Require(!String.IsNullOrWhiteSpace(change.title) && change.title.Length <= 160, "Provide a chart title of up to 160 characters.");
+            change.chartType = (change.chartType ?? "").ToLowerInvariant();
+            ChartTypeNumber(change.chartType);
+            Require(Regex.IsMatch(change.range ?? "", "^[A-Z]{1,3}[1-9][0-9]{0,6}(:[A-Z]{1,3}[1-9][0-9]{0,6})?$", RegexOptions.IgnoreCase), "Use a single-cell or rectangular A1 range such as A1:B8.");
+            dynamic sheet = doc.Worksheets[change.sheet];
+            dynamic source = sheet.Range[change.range];
+            string fingerprint = FingerprintChartRange(source);
+            int count = (int)sheet.ChartObjects().Count;
+            return new {
+                description = "Create a " + change.chartType + " chart in " + change.sheet,
+                before = "Source data: " + change.sheet + "!" + change.range + "; existing charts: " + count,
+                after = change.title + " (" + change.chartType + ", using " + change.sheet + "!" + change.range + ")",
+                expected = new OfficeExpected { count = count, fingerprint = fingerprint }
+            };
+        }
         if (kind == "powerpoint" && change.type == "append_slide")
         {
             Require(!String.IsNullOrWhiteSpace(change.title) && change.title.Length <= 160 && change.bullets != null && change.bullets.Length <= 10, "Provide a slide title and up to ten bullets.");
@@ -243,8 +311,30 @@ internal static class FluffyOffice
         }
         throw new InvalidOperationException("That edit does not match the selected Office app.");
     }
-    private static void Apply(dynamic doc, string kind, OfficeChange change)
+    private static object Apply(dynamic doc, string kind, OfficeChange change)
     {
+        if (kind == "excel" && change.type == "create_chart")
+        {
+            dynamic sheet = doc.Worksheets[change.sheet];
+            dynamic source = sheet.Range[change.range];
+            dynamic used = sheet.UsedRange;
+            dynamic charts = sheet.ChartObjects();
+            int before = (int)charts.Count;
+            double left = Convert.ToDouble(used.Left, CultureInfo.InvariantCulture);
+            double top = Convert.ToDouble(used.Top, CultureInfo.InvariantCulture) + Convert.ToDouble(used.Height, CultureInfo.InvariantCulture) + 18.0;
+            dynamic chartObject = charts.Add(left, top, 420.0, 260.0);
+            dynamic chart = chartObject.Chart;
+            chart.ChartType = ChartTypeNumber(change.chartType);
+            chart.SetSourceData(source);
+            chart.HasTitle = true;
+            chart.ChartTitle.Text = change.title;
+            int count = (int)sheet.ChartObjects().Count;
+            int seriesCount = (int)chart.SeriesCollection().Count;
+            string actualTitle = Convert.ToString(chart.ChartTitle.Text, CultureInfo.InvariantCulture);
+            Require(count == before + 1 && seriesCount > 0 && actualTitle == change.title,
+                "Excel did not confirm the new chart. Inspect the workbook before retrying.");
+            return new { ok = true, verification = new { chartCount = count, seriesCount = seriesCount, title = actualTitle, sourceRange = change.sheet + "!" + change.range } };
+        }
         if (kind == "word" && change.type == "append_text")
         {
             int end = (int)doc.Content.End;
@@ -278,6 +368,7 @@ internal static class FluffyOffice
             slide.Shapes.Placeholders[2].TextFrame.TextRange.Text = String.Join("\r", change.bullets);
         }
         else throw new InvalidOperationException("Unsupported edit.");
+        return new { ok = true };
     }
     private static object Execute(OfficeJob job, JavaScriptSerializer json)
     {
@@ -292,8 +383,7 @@ internal static class FluffyOffice
             OfficeExpected expected = json.Deserialize<OfficeExpected>(json.Serialize(prepared.expected));
             if (job.expected == null || json.Serialize(expected) != json.Serialize(job.expected))
                 throw new InvalidOperationException("The file changed after the preview. Prepare the edit again.");
-            Apply(doc, job.kind, job.change);
-            return new { ok = true };
+            return Apply(doc, job.kind, job.change);
         }
         if (job.operation == "save")
         {

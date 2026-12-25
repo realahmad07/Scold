@@ -15,6 +15,10 @@ function selectedOfficePlan(prompt,kind) {
   } else if (kind==='excel') {
     m=match('set\\s+([A-Z]{1,3}[1-9]\\d*)\\s+to\\s+(?:'+quoted+'|(-?\\d+(?:\\.\\d+)?))\\s+in\\s+the\\s+(?:selected\\s+)?workbook\\s+on\\s+the\\s+([\\w -]{1,80})\\s+sheet');
     if (m) change={type:'set_cells',sheet:m[4],cells:[{address:m[1].toUpperCase(),value:m[2]===undefined?Number(m[3]):m[2]}]};
+    if (!change) {
+      m=text.match(/^create\s+(?:a\s+)?(column|bar|line|pie)\s+chart\s+titled\s+["“]([^"“”\r\n]{1,160})["”]\s+from\s+([A-Z]{1,3}[1-9]\d{0,6}(?::[A-Z]{1,3}[1-9]\d{0,6})?)\s+in\s+(?:the\s+)?(?:selected\s+)?workbook\s+on\s+the\s+([\w -]{1,80})\s+sheet[.!]?$/i);
+      if (m) change={type:'create_chart',chartType:m[1].toLowerCase(),title:m[2],range:m[3].toUpperCase(),sheet:m[4].trim()};
+    }
   } else if (kind==='powerpoint') {
     m=match('add a slide titled\\s+'+quoted+'\\s+with the bullet\\s+'+quoted+'\\s+to this presentation');
     if (m) change={type:'append_slide',title:m[1],bullets:[m[2]]};

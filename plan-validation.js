@@ -55,6 +55,9 @@ function validStep(step) {
       if (a.type === 'set_cells') return text(a.sheet) && Array.isArray(a.cells) && a.cells.length > 0 &&
         a.cells.every(cell => object(cell) && text(cell.address) && (Object.hasOwn(cell, 'value') || text(cell.formula)));
       if (a.type === 'append_slide') return text(a.title) && Array.isArray(a.bullets) && a.bullets.every(text);
+      if (a.type === 'create_chart') return text(a.sheet) && text(a.title) && a.title.length <= 160 &&
+        ['column', 'bar', 'line', 'pie'].includes(String(a.chartType).toLowerCase()) &&
+        typeof a.range === 'string' && /^[A-Z]{1,3}[1-9]\d{0,6}(?::[A-Z]{1,3}[1-9]\d{0,6})?$/i.test(a.range);
       return false;
     case 'save_office_document': return a.saveAs == null || typeof a.saveAs === 'boolean';
     default: return true;
