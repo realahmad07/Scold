@@ -9,14 +9,14 @@ function saveScreenTaskCheckpoint(task, state = 'ready') {
   if (!task) return null;
   const checkpoint = {
     version: 1, taskId: task.taskId ||= 'desktop-' + (globalThis.crypto?.randomUUID?.() || Date.now()),
-    startedAt: task.startedAt ||= Date.now(),
+    startedAt: task.startedAt ||= Date.now(), firstActionMs: task.firstActionMs ?? null,
     text: String(task.text || '').slice(0, 8000),
     mode: task.mode || 'ask', fullDesktop: task.fullDesktop === true,
     displayId: String(task.displayId || ''), sourceId: String(task.sourceId || ''),
     progress: (task.progress || []).slice(-40).map(item => String(item).slice(0, 600)),
     pendingDirections: (task.pendingDirections || []).slice(-8).map(item => String(item).slice(0, 600)),
     handoffContext: String(task.handoffContext || '').slice(-6000),
-    sessionSteps: Number(task.sessionSteps || 0), handoffs: Number(task.handoffs || 0), nextApp: String(task.nextApp || '').slice(0,100), currentAction: String(task.currentAction || '').slice(0, 240),
+    sessionSteps: Number(task.sessionSteps || 0), waitAttempts: Number(task.waitAttempts || 0), handoffs: Number(task.handoffs || 0), nextApp: String(task.nextApp || '').slice(0,100), currentAction: String(task.currentAction || '').slice(0, 240),
     state, spaceId: String(task.spaceId || activeSpaceId || 'personal'), updatedAt: Date.now()
   };
   try {
@@ -61,11 +61,11 @@ function restoreScreenTaskCheckpoint(saved = null) {
     if (activeScreenTask) return;
     button.disabled = true;
     const task = {
-      taskId: checkpoint.taskId, startedAt: checkpoint.startedAt, text: checkpoint.text, body: $('#agent-thread'), answer: card, mode: checkpoint.mode || 'ask',
+      taskId: checkpoint.taskId, startedAt: checkpoint.startedAt, firstActionMs: checkpoint.firstActionMs ?? null, text: checkpoint.text, body: $('#agent-thread'), answer: card, mode: checkpoint.mode || 'ask',
       fullDesktop: checkpoint.fullDesktop === true, displayId: checkpoint.displayId || null,
       sourceId: checkpoint.sourceId || null, progress: (checkpoint.progress || []).slice(-40),
       pendingDirections: (checkpoint.pendingDirections || []).slice(-8),
-      captureId: null, stopped: false, paused: false, busy: false, sessionSteps: 0,
+      captureId: null, stopped: false, paused: false, busy: false, sessionSteps: 0, waitAttempts: checkpoint.waitAttempts || 0,
       spaceId: checkpoint.spaceId || activeSpaceId || 'personal', handoffs: checkpoint.handoffs || 0, nextApp: checkpoint.nextApp || '', handoffContext: checkpoint.handoffContext || ''
     };
     if (uncertain) task.progress.push('RECOVERY: The app stopped during an action batch. Inspect the current display and determine what actually happened. Do not repeat an irreversible action unless the user confirms it is still needed.');
@@ -152,6 +152,7 @@ async function executeInterruptibleScreenActions(task, payload, actions) {
   let completed = 0;
   if (!actions.length || task.stopped || task.pendingDirections.length) return completed;
   const executionId = globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random();
+  task.firstActionMs ??= Date.now() - task.startedAt;
   task.executionId = executionId;
   task.currentAction = describeScreenAction(actions[0]);
   saveScreenTaskCheckpoint(task, 'executing');
@@ -183,7 +184,7 @@ async function executeInterruptibleScreenActions(task, payload, actions) {
 function readScreenPlan(raw, capture, backgroundControl = false) {
   const cleaned = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   const plan = JSON.parse(cleaned);
-  if (!['continue', 'done', 'needs_user', 'handoff'].includes(plan.status) || !Array.isArray(plan.actions)) {
+  if (!['continue', 'done', 'needs_user', 'handoff', 'wait'].includes(plan.status) || !Array.isArray(plan.actions)) {
     throw new Error('The model did not return a usable next step. Try again.');
   }
   if (plan.actions.length > 3) throw new Error('The model proposed too many steps. Try again.');
@@ -294,6 +295,7 @@ function pauseForManualControl(task, reason = '', hideAgent = false) {
     task.paused = false;
     task.stopped = false;
     task.sessionSteps = 0;
+    task.waitAttempts = 0;
     if (task.currentAction) {
       task.progress.push('The previous action batch may have partially completed. Inspect the current display before deciding whether to repeat anything.');
       task.currentAction = '';
@@ -344,7 +346,7 @@ function finishScreenTask(task, message, mood = 'idle') {
   task.answer.textContent = message;
   const status = task.stopped ? 'paused' : task.mode === 'plan' ? 'planned' : mood === 'happy' ? 'completed' : 'failed';
   if (task.taskId) window.fluffy.agentState?.('save', 'taskMetrics', { id: task.taskId, kind: 'desktop', status,
-    elapsedMs: Date.now() - (task.startedAt || Date.now()), retries: (task.frameRetries || 0) + (task.recoveryAttempts || 0) }).catch(() => {});
+    elapsedMs: Date.now() - (task.startedAt || Date.now()), firstActionMs: task.firstActionMs, retries: (task.frameRetries || 0) + (task.recoveryAttempts || 0) }).catch(() => {});
   if (task.stopped || mood === 'sad') saveScreenTaskCheckpoint(task, task.stopped ? 'paused' : 'failed');
   else clearScreenTaskCheckpoint(task.spaceId || activeSpaceId || 'personal');
   if (task.progress.length) {
@@ -565,6 +567,24 @@ async function previewScreenRound(task) {
         answer.append(summary);
         if (plan.status === 'handoff') return handoffScreenTask(task, plan.nextApp, summary.textContent, plan.handoffContext);
         if (plan.status === 'done') return finishScreenTask(task, summary.textContent, 'happy');
+        if (plan.status === 'wait') {
+          if (task.mode === 'plan') return finishScreenTask(task, summary.textContent + ' The app is still processing.');
+          const delay = globalThis.ScoldDesktopWait.desktopWaitDelay(task.waitAttempts || 0);
+          if (!delay) return pauseForManualControl(task, 'The app is still loading after several checks. Inspect it before resuming.', false);
+          task.waitAttempts = (task.waitAttempts || 0) + 1;
+          task.progress.push('Waiting for a fresh view: ' + summary.textContent.slice(0,300));
+          task.busy = true;
+          saveScreenTaskCheckpoint(task, 'ready');
+          addScreenSteeringControls(answer, task);
+          const stopWait = document.createElement('button');
+          stopWait.type = 'button'; stopWait.textContent = 'Stop task';
+          stopWait.onclick = () => { task.stopped = true; stopWait.disabled = true; };
+          answer.append(stopWait);
+          const waited = await globalThis.ScoldDesktopWait.waitForDesktopRefresh(task, delay);
+          if (!waited && task.pendingDirections.length) task.waitAttempts = 0;
+          task.busy = false;
+          return previewScreenRound(task);
+        }
         if (plan.status === 'needs_user' || requiresHumanReview(plan)) {
           task.progress.push('Human action required: ' + summary.textContent);
           return pauseForManualControl(task, 'Fluffy stopped before a potentially sensitive action. Review and complete the action yourself if appropriate. ' + summary.textContent);
@@ -624,6 +644,7 @@ async function previewScreenRound(task) {
               fullDesktop: task.fullDesktop, backgroundControl: task.backgroundControl, strictBackground: task.strictBackground, displayId: task.displayId,
               sourceId: result.sourceId, width: result.width, height: result.height
             }, plan.actions);
+            if (completed > 0) task.waitAttempts = 0;
             if (task.stopped) return finishScreenTask(task, 'Task stopped. Completed actions were recorded.');
             if (completed < plan.actions.length || task.pendingDirections.length) {
               task.progress.push('Remaining actions were discarded after a new direction.');

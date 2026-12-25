@@ -79,7 +79,7 @@ function registerAgentState(file) {
       if (!prompt) throw new Error('A task needs a goal.');
       return state.put('jobs', { id: item.id, prompt, state: cleanText(item.state, 30), kind: item.kind === 'desktop' ? 'desktop' : 'task',
         ...(item.kind === 'desktop' && item.desktop ? { desktop: {
-          version: 1, taskId: cleanText(item.id, 100), startedAt: Number(item.desktop.startedAt) || Date.now(), text: prompt.slice(0, 8000), mode: cleanText(item.mode, 20),
+          version: 1, taskId: cleanText(item.id, 100), startedAt: Number(item.desktop.startedAt) || Date.now(), firstActionMs: typeof item.desktop.firstActionMs === 'number' ? Math.max(0,item.desktop.firstActionMs) : null, waitAttempts: Math.max(0,Number(item.desktop.waitAttempts) || 0), text: prompt.slice(0, 8000), mode: cleanText(item.mode, 20),
           handoffs: Math.max(0, Number(item.desktop.handoffs) || 0), nextApp: cleanText(item.desktop.nextApp,100), handoffContext: cleanText(item.desktop.handoffContext,6000),
           fullDesktop: item.desktop.fullDesktop === true, displayId: cleanText(item.desktop.displayId, 100),
           sourceId: cleanText(item.desktop.sourceId, 200), spaceId: cleanText(item.spaceId, 100),
@@ -91,7 +91,7 @@ function registerAgentState(file) {
         mode: cleanText(item.mode, 20), workspaceContext: cleanText(item.workspaceContext, 6000),
         history: (Array.isArray(item.history) ? item.history : []).slice(-12).map(row => ({
           role: row.role === 'assistant' ? 'assistant' : 'user', content: cleanText(row.content, 4000) })),
-        round: Number(item.round) || 0, ledger: cleanLedger(item.ledger), startedAt: Number(item.startedAt) || Date.now(), observations: (item.observations || []).slice(-10).map(x => cleanText(x, 2000)) }, 100);
+        round: Number(item.round) || 0, ledger: cleanLedger(item.ledger), startedAt: Number(item.startedAt) || Date.now(), firstActionMs: typeof item.firstActionMs === 'number' ? Math.max(0,item.firstActionMs) : null, observations: (item.observations || []).slice(-10).map(x => cleanText(x, 2000)) }, 100);
     }
     if (collection === 'taskMetrics') {
       const metric = cleanTaskMetric(item);

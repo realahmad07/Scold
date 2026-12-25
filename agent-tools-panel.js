@@ -2,15 +2,22 @@
 (() => {
   const el = id => document.getElementById(id);
   const api = (action, ...args) => window.fluffy.agentState(action, ...args);
-  let editingMemory = '', editingSkill = '';
+  let editingMemory = '', editingSkill = '', configuredConnectors = [];
+  function showConnectorStatus() {
+    const name = el('connector-name').value;
+    el('connector-status').textContent = configuredConnectors.includes(name)
+      ? 'A token is saved for this service. Test the saved connection to check access.'
+      : 'No token is saved for this service yet.';
+    el('connector-test').disabled = !configuredConnectors.includes(name);
+  }
   const status = message => { el('agent-tools-status').textContent = message; };
   const button = (label, handler) => {
     const node = document.createElement('button'); node.type = 'button'; node.textContent = label; node.onclick = handler; return node;
   };
   async function refresh() {
     const state = await api('list');
-    const connectors = await window.fluffy.connectors('list');
-    el('connector-status').textContent = connectors.length ? 'Configured: ' + connectors.join(', ') : 'No services configured.';
+    configuredConnectors = await window.fluffy.connectors('list');
+    showConnectorStatus();
     for (const id of ['memory-list', 'skill-list', 'job-list', 'metric-list', 'task-metric-list']) el(id).replaceChildren();
     el('writing-text').value = state.preferences.writing || '';
     el('cursor-overlay-enabled').checked = state.preferences.cursorOverlay !== false;
@@ -52,6 +59,7 @@
     taskRow.textContent = summary.completed + ' completed · ' + summary.failed + ' failed · ' +
       (summary.successRate == null ? '—' : Math.round(summary.successRate * 100) + '% success') +
       ' · median ' + ms(summary.medianMs) + ' · p95 ' + ms(summary.p95Ms) + ' · ' + summary.retries + ' retries' +
+      ' · first action median ' + ms(summary.firstActionMedianMs) + ' / p95 ' + ms(summary.firstActionP95Ms) + ' (' + summary.firstActionCount + ' measured)' +
       ' · reported cost ' + (summary.cost == null ? 'unavailable' : summary.cost.toFixed(4));
     el('task-metric-list').append(taskRow);
     const groups = new Map();
@@ -141,17 +149,31 @@
   el('writing-form').onsubmit = handle(async () => {
     await api('save', 'preferences', { writing: el('writing-text').value }); status('Preferences saved.');
   });
-  el('connector-form').onsubmit = handle(async () => {
-    const token = el('connector-token').value;
-    await window.fluffy.connectors('save', el('connector-name').value, token);
-    el('connector-token').value = ''; await refresh(); status('Connector token saved.');
-  });
-  el('connector-test').onclick = handle(async () => {
-    const name = el('connector-name').value;
-    const query = name === 'slack' || name === 'dropbox' ? 'test' : '';
-    await window.fluffy.connectors('run', name, 'read', { query });
-    status('The saved ' + name + ' connection responded successfully.');
-  });
+  el('connector-name').onchange = () => { el('connector-token').value = ''; showConnectorStatus(); };
+  el('connector-form').onsubmit = async event => {
+    event.preventDefault();
+    const name = el('connector-name').value, token = el('connector-token').value, button = el('connector-save');
+    button.disabled = true; el('connector-status').textContent = 'Saving the selected service token…';
+    try {
+      await window.fluffy.connectors('save', name, token);
+      if (el('connector-name').value === name && el('connector-token').value === token) el('connector-token').value = '';
+      await refresh();
+      if (el('connector-name').value === name) el('connector-status').textContent = 'Token saved. Test the connection to check access.';
+    } catch (error) {
+      if (el('connector-name').value === name) el('connector-status').textContent = error.message || 'Could not save the token.';
+    } finally { button.disabled = false; }
+  };
+  el('connector-test').onclick = async () => {
+    const name = el('connector-name').value, button = el('connector-test');
+    button.disabled = true; el('connector-status').textContent = 'Testing the saved connection…';
+    try {
+      const query = name === 'slack' || name === 'dropbox' ? 'test' : '';
+      await window.fluffy.connectors('run', name, 'read', { query });
+      if (el('connector-name').value === name) el('connector-status').textContent = 'The saved connection responded successfully.';
+    } catch (error) {
+      if (el('connector-name').value === name) el('connector-status').textContent = error.message || 'Connection test failed.';
+    } finally { button.disabled = !configuredConnectors.includes(el('connector-name').value); }
+  };
   el('skill-form').onsubmit = handle(async () => {
     const raw = el('skill-workflow').value.trim();
     const workflow = raw ? normalizeSkillWorkflow(JSON.parse(raw)) : null;

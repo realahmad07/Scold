@@ -2,6 +2,12 @@
 
 Updated 25 December 2026.
 
+### Recovery and onboarding update
+
+Desktop tasks can wait through visible loading states with three bounded refreshes. Recorded Windows workflows also refresh a missing control before stopping. Neither path repeats the previous action while waiting. The task panel now reports first-action dispatch latency for measured tasks, including review time. Connector setup reports save and test results next to the selected service.
+
+Focused tests cover loading cancellation, ambiguous workflow controls and missing first-action measurements. These checks use simulated conditions. Clean-machine installs, diverse app testing and matched competitor runs still require separate environments.
+
 ### Latest targeted check
 
 The matched Office helper run was stopped early at the user's request to skip similar tests. **54 of 240** cases completed and all 54 saved outputs passed independent verification on this PC. Median / p95 first edit acknowledgement was 6.965 / 9.644 seconds, and completion was 9.882 / 13.713 seconds. These measurements exclude model planning and app startup and include concurrent checks. Unattempted and interrupted cases are not successes.

@@ -386,7 +386,8 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
         capture.scope === 'screen'
           ? 'Control the selected display. The user approved this preview; you may switch visible apps if required.'
           : 'Control only the selected app window using the screenshot and prior progress.',
-        'Return JSON only {"summary":"brief next step","status":"continue|done|needs_user|handoff","actions":[],"evidence":"visible evidence when done","nextApp":"only for handoff"}.',
+        'Return JSON only {"summary":"brief next step","status":"continue|done|needs_user|handoff|wait","actions":[],"evidence":"visible evidence when done","nextApp":"only for handoff"}.',
+        'If the app is visibly loading or a requested operation is still processing, return wait with no actions and describe the visible indicator. Wait only for a transient state; do not use it to dismiss unexpected dialogs. The client will refresh with a limited delay.',
         'When a selected app window cannot finish the next part of the goal, return handoff with the exact app or dialog name in nextApp, no actions, a summary of observed progress, and optional handoffContext containing relevant visible text needed in the next window. The user will select and approve that window. On a full display, switch visible apps when appropriate. Never include credentials in handoff context.',
         'Infer the intended outcome from the whole request and context, including spelling variants. Identify the relevant app, control and expected result before choosing an action. Do not match song names or other targets by exact text alone.',
         'Choose the shortest useful next action, or up to three actions whose targets remain stable. Prefer accessible controls with matching meaning and exact elementId and expectedName in uia_click or uia_type. Use screenshot coordinates when labels do not identify the target. Interpret ordinal targets by visible order.',

@@ -5,7 +5,8 @@ const crypto = require('node:crypto');
 const asar = require('@electron/asar');
 
 const root = path.resolve(__dirname, '..');
-const output = path.join(root, 'dist');
+const selectedOutput = process.argv.find(arg => arg.startsWith('--output='))?.slice('--output='.length);
+const output = selectedOutput ? path.resolve(root, selectedOutput) : path.join(root, 'dist');
 const unpacked = path.join(output, 'win-unpacked');
 const resources = path.join(unpacked, 'resources');
 const installer = path.join(output, 'Scold-Setup.exe');
@@ -24,10 +25,13 @@ const entries = new Set(asar.listPackage(archive).map(item => item.replace(/\\/g
 const bundledApplicationFiles = [
   'main.js', 'desktop-workflow-ui.js', 'plan-validation.js', 'meeting-candidates.js',
   'meeting-calendar.js', 'meeting-monitor.js', 'workspace.js', 'decision-policy.js', 'recovery-policy.js',
-  'desktop.js', 'desktop-actions.js', 'desktop-workflow.js'
+  'desktop.js', 'desktop-actions.js', 'desktop-context.js', 'desktop-workflow.js', 'desktop-wait.js', 'desktop-decision.js',
+  'screen-agent.js', 'quality-metrics.js', 'agent-state.js', 'agent-tools.js', 'agent-tools-panel.js', 'index.html'
 ];
 for (const entry of bundledApplicationFiles) {
   if (!entries.has(entry)) throw new Error('Windows package is missing an application file: ' + entry);
+  if (!asar.extractFile(archive, entry).equals(fs.readFileSync(path.join(root, entry))))
+    throw new Error('Windows package contains a stale or damaged application file: ' + entry);
 }
 const digest = crypto.createHash('sha256').update(fs.readFileSync(installer)).digest('hex').toUpperCase();
 console.log(JSON.stringify({

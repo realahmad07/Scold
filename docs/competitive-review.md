@@ -2,6 +2,8 @@
 
 **Research checked:** December 25, 2026. Product capabilities, access and platform availability change frequently; use the official sources at the end of this document for current eligibility.
 
+The latest Scold update adds bounded loading recovery for desktop tasks and recorded workflows, along with first-action dispatch metrics. [Skydive](https://openai.com/index/meet-skydive/) describes live steering and real-time interaction. [Claude](https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork) documents background windows on supported Macs, [Gemini](https://support.google.com/gemini/answer/18263854) documents Windows tasks, and [Microsoft](https://learn.microsoft.com/microsoft-copilot-studio/use-cloud-pc-pool) offers Cloud PC pools in preview. Scold still needs matched end-to-end measurements to establish a performance lead.
+
 The latest review confirms that [Skydive](https://openai.com/index/meet-skydive/) reports roughly two minutes per OSWorld task against eleven for its prior interface. Its live screen and audio streams support interruption while actions run. [Claude Cowork](https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork) documents background windows on macOS 15 or later. [Gemini for Windows](https://support.google.com/gemini/answer/18263854) documents shared app windows and ongoing tasks, with device and availability requirements. [Copilot Studio](https://learn.microsoft.com/microsoft-copilot-studio/use-cloud-pc-pool) documents preview Cloud PC pools. Scold's local fixture timings and Office helper timings cannot establish a win against these products. A matched task corpus, equal starting conditions and independent outcome checks are still needed.
 
 ## Executive summary

@@ -20,6 +20,12 @@ For example, ask Scold to open a document, summarize it, then put the summary in
 
 Supported desktop actions include clicks, dragging, scrolling, text entry, common application shortcuts and accessibility controls when Windows exposes them. The shortcut set includes letter and number keys, F1–F12, navigation keys, and supported Ctrl, Shift and Alt combinations. The app can also operate a user-selected full display. Each new window requires a fresh sharing decision.
 
+When a visible operation is still loading, Scold can wait and capture a fresh view after 1, 2 and 4 seconds. Stop and redirect remain available during the wait. If loading persists, Scold pauses for inspection. Automatic sharing follows the existing selection for the current window.
+
+For requests such as “the second result,” Scold can suggest a visible control using its position and label. The suggestion is a hint for the planner. It does not establish that the control is the intended result when the page has ambiguous labels or a complex layout.
+
+The task metrics panel reports median and p95 time to the first tool-step start or desktop action dispatch when available. This measures from task start, including any review time before that point. A tool step can still require review before it acts. Dispatch alone does not prove that the action succeeded. Completion timing and independent outcome checks are recorded separately.
+
 For app-window tasks, **Use background app controls when supported** is on by default. When the selected window exposes standard native edit and button controls, Scold sends the control message directly and verifies that the foreground window did not change. It pauses if focus changes. Turn the option off when the target needs ordinary keyboard or pointer input. This mode does not provide background input for arbitrary application frameworks, custom canvases, protected screens, or a full display.
 
 ## Limits

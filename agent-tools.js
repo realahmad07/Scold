@@ -130,7 +130,7 @@ function saveAgentTaskCheckpoint(run, state, currentStep = '') {
       content: String(item.content || '').slice(0, 8000)
     })),
     observations: (run.observations || []).slice(-10).map(item => String(item).slice(0, 6000)),
-    ledger: (run.ledger || []).slice(-40), startedAt: run.startedAt,
+    ledger: (run.ledger || []).slice(-40), startedAt: run.startedAt, firstActionMs: run.firstActionMs ?? null,
     workspaceContext: String(run.workspaceContext || '').slice(0, 6000),
     spaceId: String(run.spaceId || 'personal'), round: Number(run.round || 0),
     state, currentStep: String(currentStep || '').slice(0, 240),
@@ -359,6 +359,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
     spaceId: resumeCheckpoint?.spaceId || (typeof activeSpaceId === 'string' ? activeSpaceId : 'personal'),
     round: Number(resumeCheckpoint?.round || 0), mode, persistable: !isLocalOfficeCommand(text), currentStep: '',
     ledger: (resumeCheckpoint?.ledger || []).slice(-40), startedAt: Number(resumeCheckpoint?.startedAt) || Date.now(),
+    firstActionMs: resumeCheckpoint?.firstActionMs ?? null,
     outcome: null, retries: 0
   };
   let verifying = false;
@@ -508,6 +509,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         if (run.stopped) break;
         list.children[index].classList.add('running');
         run.currentStep = describeAgentStep(step);
+        run.firstActionMs ??= Date.now() - run.startedAt;
         const policy = globalThis.ScoldDecisionPolicy;
         if (policy) run.ledger.push(policy.ledgerEntry(step, 'uncertain'));
         record('Started ' + run.currentStep);
@@ -814,7 +816,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
     stop.remove();
     const status = run.stopped ? 'paused' : run.outcome || 'failed';
     try { await window.fluffy.agentState?.('save', 'taskMetrics', { id: run.taskId, status,
-      kind: run.outcome === 'delegated' ? 'desktop' : 'tools', elapsedMs: Date.now() - run.startedAt, retries: run.retries }); } catch {}
+      kind: run.outcome === 'delegated' ? 'desktop' : 'tools', elapsedMs: Date.now() - run.startedAt, firstActionMs: run.firstActionMs, retries: run.retries }); } catch {}
     if (activeAgentRun === run) activeAgentRun = null;
     persistAgentThread();
   }

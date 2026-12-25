@@ -36,6 +36,11 @@ async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
   for (const step of w.steps) if (step.type === 'type') ScoldDesktopWorkflow.actionFor(step,
     [{ id:0, name:step.name, role:step.role, automationId:step.automationId }], values);
   let capture = await window.fluffy.captureDesktopWindow(sourceId);
+  const refreshCapture = async () => {
+    if (capture?.captureId) window.fluffy.discardDesktopPreview(capture.captureId);
+    capture = null;
+    capture = await window.fluffy.captureDesktopWindow(sourceId);
+  };
   let expectedWasVisible = false;
   if (w.expected) {
     try { ScoldDesktopWorkflow.resolveControl(w.expected, capture.elements); expectedWasVisible = true; } catch {}
@@ -49,20 +54,23 @@ async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
     preview.remove();
     for (const step of w.steps) {
       if (run.stopped) break;
+      const control = await ScoldDesktopWorkflow.waitForControl(step, () => capture.elements, refreshCapture, () => run.stopped);
+      if (run.stopped) break;
+      if (!control) throw Error('The workflow control did not appear: ' + step.name + '. Inspect the window before retrying.');
       const action = ScoldDesktopWorkflow.actionFor(step, capture.elements, values, true);
       const row = document.createElement('p'); row.textContent = step.type + ' ' + step.name; answer.append(row);
       if ((mode === 'ask' || ScoldDesktopWorkflow.needsReview(step)) && !await chooseRunAction(row, 'Approve ' + step.name, run)) break;
       if (run.stopped) break;
       await window.fluffy.executeDesktopActions({ sourceId, width:capture.width, height:capture.height,
         backgroundControl:true, strictBackground:true, actions:[action] });
-      window.fluffy.discardDesktopPreview(capture.captureId); capture = null;
       row.textContent += ' · action sent';
-      capture = await window.fluffy.captureDesktopWindow(sourceId);
+      await refreshCapture();
     }
     if (run.stopped) { answer.append(document.createTextNode(' Workflow stopped. Inspect the window before resuming.')); return false; }
     if (w.expected && !expectedWasVisible) {
       try {
-        ScoldDesktopWorkflow.resolveControl(w.expected, capture.elements);
+        const indicator = await ScoldDesktopWorkflow.waitForControl(w.expected, () => capture.elements, refreshCapture, () => run.stopped);
+        if (!indicator) throw Error('Completion indicator not found.');
         answer.append(document.createTextNode(' Verified new visible indicator: ' + w.expected.name + '.')); return true;
       } catch {}
     }

@@ -38,8 +38,21 @@
       if (identified.length > 1) throw Error('The control is ambiguous: ' + step.name);
     }
     const named = available.filter(e => String(e.name || '').trim() === step.name);
-    if (named.length !== 1) throw Error(named.length ? 'The control is ambiguous: ' + step.name : 'The control was not found: ' + step.name);
+    if (named.length !== 1) {
+      const error=Error(named.length ? 'The control is ambiguous: ' + step.name : 'The control was not found: ' + step.name);
+      if (!named.length) error.code='WORKFLOW_CONTROL_MISSING';
+      throw error;
+    }
     return named[0];
+  }
+  async function waitForControl(step, elements, refresh, stopped, sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))) {
+    for (const delay of [0,200,500,1000]) {
+      if (stopped()) return null;
+      if (delay) { await sleep(delay); if (stopped()) return null; await refresh(); }
+      try { return resolveControl(step,elements()); }
+      catch (error) { if (error.code!=='WORKFLOW_CONTROL_MISSING') throw error; }
+    }
+    return null;
   }
   function actionFor(step, elements, values, strictBackground = false) {
     const control = resolveControl(step, elements);
@@ -88,5 +101,5 @@
     if (!steps.length) throw Error('No supported accessibility actions were recorded. Try the guided control builder for this app.');
     return validate({ kind:'windows', version:1, windowTitle, steps });
   }
-  return { validate, resolveControl, actionFor, parameters, needsReview, fromControl, recordedDesktopWorkflow, sensitive };
+  return { validate, resolveControl, waitForControl, actionFor, parameters, needsReview, fromControl, recordedDesktopWorkflow, sensitive };
 });
