@@ -40,6 +40,8 @@ npm test
 
 The Node test runner covers planning and recovery, streaming, read-only decision caching, SQLite, provider-key persistence, connector endpoint and token handling with mocked responses, browser-session isolation, document imports, voice interruption, desktop action validation, and workspace file preview/conflict/atomic replacement. It uses local fixtures; it does not use a live provider key or operate a real desktop. `node scripts/smoke-browser.js` separately checks a local headless browser, and `electron scripts/smoke-artifacts.js` renders the supported document formats in memory. Live provider limits, full-screen input, microphone permissions, account connectors and deployed cloud jobs remain manual release checks.
 
+After building the installer, run `npm run smoke:installed-win -- --installer=dist/Scold-Setup.exe` to install it into a fresh temporary directory, start the packaged app with a clean profile, save an offline placeholder provider key, restart the app and uninstall it. This checks Windows packaging and first-run persistence without a model request. A failed run leaves its temporary folder under `work/` for diagnosis. It does not test upgrading an existing version or running on other Windows releases.
+
 `.github/workflows/windows-ci.yml` installs the locked dependencies, runs the suite, and compiles Windows helpers on pushes and pull requests. It does not use live provider keys or access a user's desktop. See the [capability roadmap](implementation-roadmap.md) for what still needs a device, provider, account or cloud deployment.
 
 ### Live Windows integration checks

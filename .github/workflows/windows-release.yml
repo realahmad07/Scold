@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: scold-windows-release-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-and-release:
@@ -34,6 +34,9 @@ jobs:
 
       - name: Build Windows installer
         run: npm run dist:win
+
+      - name: Install and launch the packaged app offline
+        run: npm run smoke:installed-win -- --installer=dist/Scold-Setup.exe
 
       - name: Upload verified Windows build
         uses: actions/upload-artifact@v4

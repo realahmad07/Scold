@@ -1,6 +1,6 @@
 # Fluffy Scold
 
-**Windows desktop AI agent · Voice · Browser · Office · Workflow automation**
+**Open-source Windows desktop AI agent · Voice · Browser · Office · Workflow automation**
 
 [![Scold CI](https://github.com/realahmad07/Scold/actions/workflows/ci.yml/badge.svg)](https://github.com/realahmad07/Scold/actions/workflows/ci.yml)
 [![Windows checks](https://github.com/realahmad07/Scold/actions/workflows/windows-ci.yml/badge.svg)](https://github.com/realahmad07/Scold/actions/workflows/windows-ci.yml)
@@ -98,40 +98,48 @@ For continuous conversation, open the composer settings and select **Start voice
 
 Open Scold from the cloud icon or press **Ctrl+Shift+Space**. Type a request or start **Voice conversation** from the composer settings. Choose **Ask first**, **Act and report**, or **Plan only** in the task settings.
 
+Replace bracketed values with your own topic, app, text, or file. For desktop work, select the target app window or display first. Scold uses the task mode and sharing settings you choose.
+
 | Task | Example prompt |
 | --- | --- |
 | Research | Research [topic] using official sources and create a short briefing with links. |
-| Web search | Search the web for [topic] and summarize the most relevant results. |
-| Browser | Open [URL] in the managed browser and read the page heading. |
-| YouTube | Search YouTube for [song] by [artist], play the best match, and verify playback. |
-| Browser tabs | List the managed browser tabs and open a new tab for [URL]. |
+| Browser | Search YouTube for [song] by [artist], play the best match, and verify playback. |
 | Documents | Create a Word report about [topic] with a summary and action items. |
-| Document draft | Create an editable document titled North Meadow with a short introduction. |
-| Presentations | Create a presentation about [topic] with five slides and clear takeaways. |
-| Slide template | Create a starter presentation titled [title] with three slides. |
-| Spreadsheets | Analyze the selected spreadsheet, check missing values, and create a summary table. |
-| Starter sheet | Make an Excel spreadsheet named Inventory with Item and Quantity columns. |
-| Word | Select an open Word file with **Office**, then replace [old text] with [new text]. |
+| Spreadsheets | Analyze the selected spreadsheet, check missing values, and create a summary table. For an empty starter sheet, ask: “Make an Excel spreadsheet named Inventory with Item and Quantity columns.” |
+| Quick artifact | “Create an editable document titled North Meadow with a short introduction.” Scold can create this clear starter request directly, then use the model when your request includes context or a specific topic. |
+| Office | Select an open Word file with **Office**, then replace [old text] with [new text]. |
+| Desktop | Select an app window or display, then ask Scold to find [item] and report what it sees. |
+| Voice | Start a task, say “stop”, then give a new direction or resume. |
+
+### More task examples
+
+| Area | Example prompt |
+| --- | --- |
+| Web research | Search the web for [topic] and summarize the most relevant results. |
+| Managed browser | Open [URL] and report the page heading and key points. |
+| Browser tabs | List the managed browser tabs and open a new tab for [URL]. |
+| YouTube playback | Search for [song] by [artist], select the closest result and confirm playback started. |
+| Presentations | Create a five-slide presentation about [topic] with clear takeaways. |
+| Slide template | Create a three-slide starter presentation titled [title]. |
+| New spreadsheet | Create an Excel spreadsheet named Inventory with Item and Quantity columns. |
 | Excel | Select an open workbook with **Office**, then set Summary!B2 to 42. |
 | PowerPoint | Select an open presentation with **Office**, then append a slide titled [title] with [bullets]. |
 | Local files | Select a folder, read [filename], and summarize the contents. |
 | File creation | Select a working folder and create a Markdown checklist for [project]. |
 | Clipboard | Read the current clipboard and summarize it. |
-| Desktop apps | Open [installed app] on Windows. |
-| App control | Select an app window, then ask Scold to find [item] and report what it sees. |
-| Full display | Select **Full desktop & app control** and ask Scold to switch to [app] and locate [item]. |
-| Gmail | Connect Gmail, then search for messages about [topic]. |
-| Calendar | Connect Google Calendar or Outlook, then find upcoming events about [topic]. |
-| Other connectors | Connect a supported service, then ask for relevant [messages, pages or files]. |
-| Parallel work | Compare [option A] and [option B] using independent research tasks. |
-| Workflow recording | Open **Agent memory and tasks**, record a browser or Windows demonstration, then save it as a skill. |
+| Open an app | Open [installed app] on Windows. |
+| Full-display control | Select **Full desktop & app control**, then switch to [app] and locate [item]. |
+| Gmail | Connect Gmail and find messages about [topic]. |
+| Calendar | Connect Google Calendar or Outlook and find upcoming events about [topic]. |
+| Other connectors | Connect a supported service and find relevant [messages, pages or files]. |
+| Parallel research | Compare [option A] and [option B] using independent research tasks. |
+| Workflow recording | In **Agent memory and tasks**, record a browser or Windows demonstration and save it as a skill. |
 | Skill replay | Run `/skill SkillName` and supply the requested field values. |
-| Office commands | Use `/office append Follow up on Friday.` after selecting an open Word file. |
-| Voice | Start a task, say “stop”, then give a new direction or resume. |
-| Cloud schedules | After deploying the cloud runner, schedule a recurring Google Workspace task. |
-| Meeting monitor | Start the calendar monitor to identify upcoming Teams, Zoom and Meet links. Joining and live audio are not implemented. |
+| Office command | After selecting an open Word file, use `/office append Follow up on Friday.` |
+| Cloud schedule | After deploying the cloud runner, schedule a recurring Google Workspace task. |
+| Meeting monitor | Start the calendar monitor to detect upcoming Teams, Zoom and Meet links. Joining and live audio are not implemented. |
 | Recovery | Resume a paused task and let Scold inspect the current state before continuing. |
-| Planning only | Choose **Plan only** to inspect a proposed task without running its actions. |
+| Plan only | Choose **Plan only** to inspect a proposed workflow without running its actions. |
 
 ### More ways to work
 
@@ -229,6 +237,15 @@ npm run regression:tasks
 ~~~
 
 These commands run local checks. Live model benchmarks are opt-in and can consume provider quota. Windows smoke tests may open disposable windows and require an interactive Windows session. See the [development guide](docs/development.md) and [benchmark guide](docs/comparison-benchmarks.md) before running them.
+
+To verify the actual Windows installer on a clean temporary profile, build it and run the offline install smoke check.
+
+~~~powershell
+npm run dist:win
+npm run smoke:installed-win -- --installer=dist/Scold-Setup.exe
+~~~
+
+This silently installs and uninstalls the package, checks first-run setup, stores a placeholder key locally, then checks that the key and a sample conversation survive restart. It never calls the AI provider. A failed run preserves temporary files in `work/` for debugging.
 
 ## Contributing
 

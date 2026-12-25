@@ -1,6 +1,15 @@
 const { app, BrowserWindow, globalShortcut, ipcMain, safeStorage, shell, Tray, nativeImage, screen, session, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const smokeProfileArgument = process.argv.find(arg => arg.startsWith('--scold-smoke-profile='))?.slice('--scold-smoke-profile='.length);
+const smokePhaseArgument = process.argv.find(arg => arg.startsWith('--scold-smoke-phase='))?.slice('--scold-smoke-phase='.length);
+const packagedSmokePhase = smokePhaseArgument && ['first', 'restart'].includes(smokePhaseArgument) ? smokePhaseArgument : '';
+if (smokeProfileArgument || smokePhaseArgument) {
+  if (!smokeProfileArgument || !packagedSmokePhase || !path.isAbsolute(smokeProfileArgument) ||
+      !path.basename(smokeProfileArgument).startsWith('scold-installed-smoke-'))
+    throw new Error('Invalid isolated installer smoke profile.');
+  app.setPath('userData', path.resolve(smokeProfileArgument));
+}
 const { presets, providerConfig } = require('./model-client');
 const { stopWindowsVoice } = require('./voice');
 const registerDesktop = require('./desktop');
@@ -84,7 +93,7 @@ function createAgentWindow() {
     ...titleBarOptions,
     backgroundColor: '#ffffff',
     hasShadow: true, roundedCorners: true, resizable: true, movable: true,
-    alwaysOnTop: true, skipTaskbar: false, title: 'Scold',
+    alwaysOnTop: true, skipTaskbar: false, title: 'Scold', show: !packagedSmokePhase,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true
@@ -92,7 +101,7 @@ function createAgentWindow() {
   });
   agentWindow.setAlwaysOnTop(true, 'floating');
   agentWindow.loadFile(path.join(__dirname, 'index.html'));
-  agentWindow.once('ready-to-show', () => agentWindow?.show());
+  agentWindow.once('ready-to-show', () => { if (!packagedSmokePhase) agentWindow?.show(); });
   agentWindow.on('close', event => {
     try { stopWindowsVoice(); } catch {}
     if (!quitting) { event.preventDefault(); agentWindow.hide(); }
@@ -271,6 +280,55 @@ if (!instance) app.quit();
 else {
   app.on('second-instance', () => showAgent());
   app.whenReady().then(async () => {
+    if (packagedSmokePhase) {
+      try {
+        createAgentWindow();
+        const window = agentWindow;
+        if (!window) throw new Error('The installed agent window did not open.');
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('The installed agent window did not finish loading.')), 30000);
+          window.webContents.once('did-finish-load', () => { clearTimeout(timer); resolve(); });
+          window.webContents.once('did-fail-load', (_event, code) => { clearTimeout(timer); reject(new Error('The installed agent window failed to load (' + code + ').')); });
+        });
+        const fixtureKey = 'gsk_offline_install_smoke_only';
+        const result = await window.webContents.executeJavaScript(`(async () => {
+          const settings = await window.fluffy.getSettings();
+          const hint = document.querySelector('#setup-hint');
+          const expectedHintHidden = settings.provider === 'local' || settings.configuredProviders.includes(settings.provider);
+          for (let attempt = 0; hint.hidden !== expectedHintHidden && attempt < 120; attempt++)
+            await new Promise(resolve => setTimeout(resolve, 25));
+          const before = window.fluffy.chatStore('getConversation', 'installer-smoke');
+          const setupHintVisible = !hint.hidden;
+          if (${JSON.stringify(packagedSmokePhase)} === 'first') {
+            window.fluffy.chatStore('setConversation', 'installer-smoke', [{ role: 'user', content: 'Offline installer smoke fixture' }]);
+            await window.fluffy.saveProviderKey('groq', ${JSON.stringify(fixtureKey)});
+          }
+          const after = window.fluffy.chatStore('getConversation', 'installer-smoke');
+          const savedSettings = await window.fluffy.getSettings();
+          return { provider: settings.provider, configuredBefore: settings.configuredProviders,
+            configuredProviders: savedSettings.configuredProviders, setupHintVisible,
+            before: before?.[0]?.content || null, after: after?.[0]?.content || null };
+        })()`);
+        if (result.provider !== 'groq' || !Array.isArray(result.configuredBefore) || !Array.isArray(result.configuredProviders) ||
+            !result.configuredProviders.includes('groq') ||
+            result.after !== 'Offline installer smoke fixture' ||
+            (packagedSmokePhase === 'first' ? result.before !== null || result.setupHintVisible !== true || result.configuredBefore.includes('groq')
+              : result.before !== 'Offline installer smoke fixture' || result.setupHintVisible !== false))
+          throw new Error('Installed app first-run or persistence state did not match expectations.');
+        if (await providerKeys.read('groq') !== fixtureKey)
+          throw new Error('The placeholder provider key did not survive secure storage and restart.');
+        const summary = { phase: packagedSmokePhase, passed: true,
+          provider: result.provider, keyPersisted: result.configuredProviders.includes('groq'),
+          conversationPersisted: result.after === 'Offline installer smoke fixture' };
+        fs.writeFileSync(dataPath('packaged-smoke-result-' + packagedSmokePhase + '.json'), JSON.stringify(summary));
+        console.log('SCOLD_INSTALLED_SMOKE ' + JSON.stringify(summary));
+        app.quit();
+      } catch (error) {
+        console.error('SCOLD_INSTALLED_SMOKE_FAILED ' + String(error.message || error).slice(0, 240));
+        app.exit(1);
+      }
+      return;
+    }
     if (app.commandLine.hasSwitch('reset-local-data')) {
       // This one-time maintenance operation keeps settings.json and provider keys.
       // Clear renderer data first so old chats cannot be imported into a new database.
@@ -290,6 +348,11 @@ else {
     globalShortcut.register('Control+Shift+D', () => showAgent(true));
     globalShortcut.register('Control+Shift+Backspace', () => agentWindow?.webContents.send('fluffy:agent:stop'));
   }).catch(error => {
+    if (packagedSmokePhase) {
+      console.error('SCOLD_INSTALLED_SMOKE_FAILED ' + String(error.message || error).slice(0, 240));
+      app.exit(1);
+      return;
+    }
     dialog.showErrorBox('Scold could not reset local data', String(error.message || error));
     app.quit();
   });

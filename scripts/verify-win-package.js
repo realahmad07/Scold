@@ -26,6 +26,7 @@ const bundledApplicationFiles = [
   'main.js', 'desktop-workflow-ui.js', 'plan-validation.js', 'meeting-candidates.js',
   'meeting-calendar.js', 'meeting-monitor.js', 'workspace.js', 'decision-policy.js', 'recovery-policy.js',
   'desktop.js', 'desktop-actions.js', 'desktop-context.js', 'desktop-workflow.js', 'desktop-wait.js', 'desktop-decision.js',
+  'window-preview.js', 'onboarding.js', 'planner.js', 'provider-keys.js', 'chat-store.js',
   'screen-agent.js', 'quality-metrics.js', 'agent-state.js', 'agent-tools.js', 'agent-tools-panel.js', 'index.html'
 ];
 for (const entry of bundledApplicationFiles) {
