@@ -1,6 +1,6 @@
 'use strict';
 // Decode server-sent events across arbitrary network chunk boundaries.
-async function readModelStream(body, onDelta) {
+async function readModelStream(body, onDelta, onUsage) {
   const reader = body.getReader(), decoder = new TextDecoder();
   let buffer = '', result = '';
   function line(value) {
@@ -19,6 +19,7 @@ async function readModelStream(body, onDelta) {
             : 'MODEL_STREAM_ERROR';
       throw error;
     }
+    if (event.usage || event.x_groq?.usage) onUsage?.(event.x_groq?.usage ? { usage: event.x_groq.usage } : event);
     const delta = event.choices?.[0]?.delta?.content || (event.type === 'response.output_text.delta' ? event.delta : '') || '';
     if (typeof delta === 'string' && delta) { result += delta; onDelta?.(delta, result); }
   }

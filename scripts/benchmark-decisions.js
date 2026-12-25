@@ -50,17 +50,22 @@ async function run() {
       const start=performance.now(), before=metrics.length;
       let correct=false, error=null, actualPlan=null, failureCode=null;
       try {
-        const result=await plan({sender:{id:1}},{taskId:item.id,prompt:item.prompt,workMethod:'tools',taskMode:'act'});
+        const result=await plan({sender:{id:1}},{taskId:item.id,prompt:item.prompt,workMethod:'tools',taskMode:'act',
+          ...(item.route==='desktop'?{selectedDesktopTarget:'BenchmarkApp'}:{})});
         const p=validatePlan(result.output); actualPlan=p;
         correct=assessPlan(p,[]).accepted && score(item,p);
       } catch(e) {
         failureCode=String(e.code || e.name || 'Error').slice(0,80);
         const message=String(e.message || '');
-        error=/429|quota|capacity|503/i.test(message)?'provider-busy':/timeout|respond within|cancel/i.test(message)?'timeout':'request-or-plan-failed';
+        error=e.code==='MODEL_PLAN_INVALID'?'invalid-plan':/429|quota|capacity|503/i.test(message)?'provider-busy'
+          :/timeout|respond within|cancel/i.test(message)?'timeout':'request-or-plan-failed';
       }
       const calls=metrics.slice(before);
       rows.push({id:item.id,correct,error,failureCode,plan:actualPlan,ms:Math.round(performance.now()-start),
         calls:calls.reduce((n,m)=>n+(m.calls || 1),0),retries:calls.reduce((n,m)=>n+(m.retries || 0),0),
+        requestRounds:calls.length,requestDetails:calls.map(m=>({provider:m.provider,ms:m.ms,success:m.success,calls:m.calls,
+          inputTokens:m.inputTokens || 0,outputTokens:m.outputTokens || 0,httpStatuses:m.httpStatuses || [],
+          retryWaitMs:m.retryWaitMs || [],transportErrors:m.transportErrors || []})),
         cost:calls.some(m=>m.cost!=null)?calls.reduce((n,m)=>n+(m.cost || 0),0):null});
       console.log(item.id,error || (correct?'correct':'incorrect'));
       if (error==='provider-busy' || error==='timeout') break;
@@ -70,7 +75,8 @@ async function run() {
   const report={scope:'Live planning and argument selection only; no actions executed',provider:settings.provider,
     model:settings.model || null,requested:selected?1:limit,selectedCase:selected || null,executed:rows.length,correct:rows.filter(r=>r.correct).length,
     failures:rows.filter(r=>r.error).length,medianMs:percentile(rows.map(r=>r.ms),.5),p95Ms:percentile(rows.map(r=>r.ms),.95),
-    calls:rows.reduce((n,r)=>n+r.calls,0),retries:rows.reduce((n,r)=>n+r.retries,0),rows};
+    calls:rows.reduce((n,r)=>n+r.calls,0),requestRounds:rows.reduce((n,r)=>n+r.requestRounds,0),
+    retries:rows.reduce((n,r)=>n+r.retries,0),rows};
   const dir=path.join(root,'work');fs.mkdirSync(dir,{recursive:true});
   const file=path.join(dir,'decision-benchmark-'+Date.now()+'.json');fs.writeFileSync(file,JSON.stringify(report,null,2));
   console.log(JSON.stringify({...report,rows:undefined,file},null,2));

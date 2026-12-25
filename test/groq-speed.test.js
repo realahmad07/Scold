@@ -129,6 +129,22 @@ test('Groq repairs a malformed plan once using low reasoning before returning', 
     assert.deepEqual(bodies.map(b => b.reasoning_effort), ['none', 'low']);
     assert.deepEqual(bodies.map(b => b.max_tokens), [384, 512]);
     assert.equal(bodies[1].response_format, undefined);
+    assert.match(bodies[1].messages[0].content, /one complete, compact JSON object/);
+  } finally { global.fetch = original; }
+});
+test('Groq repairs invalid plans without a constrained JSON round', async () => {
+  const handlers = planner(), original = global.fetch, bodies = [];
+  global.fetch = async (_url, options) => {
+    bodies.push(JSON.parse(options.body));
+    return reply(bodies.length === 1 ? '{"route":"tools","reply":"Search","steps":[{"tool":"browser_search","args":{}}]}'
+      : '{"route":"tools","reply":"Search","steps":[{"tool":"browser_search","args":{"query":"urban gardens"}}],"continue":false}');
+  };
+  try {
+    const result = await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, { prompt: 'Look up urban gardens on the web.' });
+    assert.equal(JSON.parse(result.output).steps[0].args.query, 'urban gardens');
+    assert.equal(bodies.length, 2);
+    assert.deepEqual(bodies.map(body => body.reasoning_effort), ['none', 'low']);
+    assert.deepEqual(bodies.map(body => body.response_format?.type), ['json_object', undefined]);
   } finally { global.fetch = original; }
 });
 test('ordinary Groq plans use a small output budget and long writing requests keep room', async () => {
@@ -148,7 +164,11 @@ test('invalid plans never escape after the repair fails', async () => {
   const handlers = planner(), original = global.fetch;
   global.fetch = async () => reply('{"route":"tools","reply":"Search","steps":[]}');
   try {
-    await assert.rejects(handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, { prompt: 'Search' }), /invalid task plan/);
+    await assert.rejects(handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, { prompt: 'Search' }), error => {
+      assert.match(error.message, /invalid task plan/);
+      assert.equal(error.code, 'MODEL_PLAN_INVALID');
+      return true;
+    });
   } finally { global.fetch = original; }
 });
 
@@ -161,6 +181,23 @@ test('explicit managed page-heading reads use the local route without a model ca
     });
     const plan = validatePlan(result.output);
     assert.deepEqual(plan.steps, [{ tool: 'browser_navigate', args: { url: 'https://example.org/', browser: 'chrome' } }]);
+  } finally { global.fetch = original; }
+});
+
+test('planner guidance keeps URL opening from expanding into an unrequested page read', async () => {
+  const handlers = planner(), original = global.fetch;
+  let instructions = '';
+  global.fetch = async (_url, options) => {
+    instructions = JSON.parse(options.body).messages[0].content;
+    return reply('{"route":"tools","reply":"Opening the page.","steps":[{"tool":"browser_start","args":{"browser":"chrome"}},{"tool":"browser_navigate","args":{"url":"https://example.org"}}],"continue":false}');
+  };
+  try {
+    const result = await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, { prompt: 'Open https://example.org in the browser.' });
+    assert.deepEqual(validatePlan(result.output).steps.map(step => step.tool), ['browser_start', 'browser_navigate']);
+    assert.match(instructions, /URL opening ends at browser_navigate; read a page only when its content is requested/);
+    assert.match(instructions, /research_sources\(\{queries:\[\.\.\.\]\}\)/);
+    assert.match(instructions, /create_artifact\(\{kind:"document",title,body\}\)/);
+    assert.match(instructions, /gcalendar \{title,start,end\}/);
   } finally { global.fetch = original; }
 });
 

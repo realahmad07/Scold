@@ -24,6 +24,19 @@ test('model SSE decoding survives split lines and UTF-8 chunk boundaries', async
   assert.equal(chunks.at(-1).full, result);
 });
 
+test('model SSE decoder captures the final usage-only chunk', async () => {
+  const source = [
+    'data: {"choices":[{"delta":{"content":"Done"}}]}\n',
+    'data: {"choices":[],"usage":{"prompt_tokens":120,"completion_tokens":9}}\n',
+    'data: [DONE]\n'
+  ].join('');
+  let usage = null;
+  const result = await readModelStream(bodyFromBytes(new TextEncoder().encode(source), 7), null, value => { usage = value; });
+  assert.equal(result, 'Done');
+  assert.equal(usage.usage.prompt_tokens, 120);
+  assert.equal(usage.usage.completion_tokens, 9);
+});
+
 test('stream errors are sanitized and empty streams fail explicitly', async () => {
   const encoder = new TextEncoder();
   await assert.rejects(readModelStream(bodyFromBytes(encoder.encode('data: {"error":{"message":"private detail"}}\n'))), error => {

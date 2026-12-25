@@ -107,6 +107,7 @@ test('selected-window control defaults to strict background input and the helper
   assert.match(desktop, /strictBackground: payload\?\.strictBackground === true/);
   assert.match(native, /if \(strictBackground && \(action\.type == "uia_click" \|\| action\.type == "uia_type"\)\)/);
   assert.match(native, /SendMessageTimeout\(control, 0x00F5/);
+  assert.match(native, /if \(raw == 0\) throw new InvalidOperationException\("This control has no background window handle/);
   assert.match(native, /foregroundAfter != foregroundBefore/);
 });
 

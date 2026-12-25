@@ -109,7 +109,7 @@ function modelFetch(endpoint, options) {
 async function fetchWithRetry(endpoint, options, signal, interactiveGroq = false, onAttempt = null, preferFallback = false) {
   const retries = interactiveGroq ? 1 : MAX_RETRIES;
   for (let attempt = 0; attempt <= retries; attempt++) {
-    onAttempt?.(attempt);
+    onAttempt?.({ attempt, phase: 'start' });
     if (signal?.aborted) throw new Error('Request cancelled.');
     const controller = new AbortController();
     const forwardAbort = () => controller.abort();
@@ -122,6 +122,7 @@ async function fetchWithRetry(endpoint, options, signal, interactiveGroq = false
     try {
       const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       const response = await modelFetch(endpoint, { ...options, signal: requestSignal });
+      onAttempt?.({ attempt, phase: 'response', status: response.status });
       if (response.ok || !RETRYABLE_STATUS.has(response.status) || attempt === retries || preferFallback) return response;
       let delay = retryDelay(response, attempt);
       // Retry one short, explicitly reported wait. Longer or unknown waits are
@@ -130,9 +131,11 @@ async function fetchWithRetry(endpoint, options, signal, interactiveGroq = false
         delay = await shortGroqRateLimitDelay(response);
         if (delay == null) return response;
       }
+      onAttempt?.({ attempt, phase: 'retry', status: response.status, waitMs: delay });
       try { await response.body?.cancel(); } catch {}
       await abortableDelay(delay, signal);
     } catch (error) {
+      onAttempt?.({ attempt, phase: 'transport-error', kind: signal?.aborted ? 'cancelled' : timedOut ? 'timeout' : 'network' });
       if (signal?.aborted) throw new Error('Request cancelled.');
       if (preferFallback) throw new Error(timedOut ? 'The model provider timed out.' : 'Could not reach the model provider: ' + (error.message || 'network error'));
       if (timedOut && attempt === retries) {
@@ -217,14 +220,28 @@ async function requestModelCore(settings, key, instructions, messages, image = n
   }
 
   const streaming = typeof options.onDelta === 'function' && !['anthropic', 'gemini'].includes(provider);
-  if (streaming) body.stream = true;
+  if (streaming) {
+    body.stream = true;
+    if (provider === 'groq') body.stream_options = { include_usage: true };
+  }
   const priorAttempts = options._attemptCount || 0;
-  const response = await fetchWithRetry(endpoint, { method: 'POST', headers, body: JSON.stringify(body) }, signal, provider === 'groq', attempt => {
-    options._attemptCount = priorAttempts + attempt + 1;
-    if (options._trace) options._trace.calls++;
+  const response = await fetchWithRetry(endpoint, { method: 'POST', headers, body: JSON.stringify(body) }, signal, provider === 'groq', event => {
+    if (event.phase === 'start') {
+      options._attemptCount = priorAttempts + event.attempt + 1;
+      if (options._trace) options._trace.calls++;
+    } else if (event.phase === 'response') options._trace?.httpStatuses.push(event.status);
+    else if (event.phase === 'retry') options._trace?.retryWaitMs.push(event.waitMs || 0);
+    else if (event.phase === 'transport-error') options._trace?.transportErrors.push(event.kind);
   }, Boolean(settings.fallbackProvider && settings.fallbackProvider !== provider));
   if (streaming && response.ok && response.body?.getReader) {
-    try { return await readModelStream(response.body, options.onDelta); }
+    try {
+      return await readModelStream(response.body, options.onDelta, data => {
+        const usage = usageFromResponse(data);
+        options._trace.inputTokens += usage.inputTokens;
+        options._trace.outputTokens += usage.outputTokens;
+        if (usage.cost != null) options._trace.cost = (options._trace.cost || 0) + usage.cost;
+      });
+    }
     catch (error) {
       // Streaming is an optional display optimization. Retry once without it
       // before any plan is executed, while honoring cancellation and deadlines.
@@ -261,7 +278,8 @@ async function requestModelCore(settings, key, instructions, messages, image = n
 
 async function requestModel(settings, key, instructions, messages, image = null, signal = null, options = {}) {
   const started = Date.now();
-  const trace = { calls: 0, inputTokens: 0, outputTokens: 0, cost: null, provider: settings.provider };
+  const trace = { calls: 0, inputTokens: 0, outputTokens: 0, cost: null, provider: settings.provider,
+    httpStatuses: [], retryWaitMs: [], transportErrors: [] };
   options = { ...options, _trace: trace };
   const target = String(settings.fallbackProvider || '');
   const canFallback = Boolean(target && target !== settings.provider && presets[target] && fallbackKeyProvider);
@@ -295,6 +313,7 @@ async function requestModel(settings, key, instructions, messages, image = null,
     try { modelObserver?.({ provider: trace.provider, task: options.task || 'model',
       taskId: String(options.taskId || '').slice(0,100), ms: Date.now() - started, success,
       calls: trace.calls, retries: Math.max(0, trace.calls - 1), cost: trace.cost,
+      httpStatuses: trace.httpStatuses, retryWaitMs: trace.retryWaitMs, transportErrors: trace.transportErrors,
       inputTokens: trace.inputTokens, outputTokens: trace.outputTokens }); } catch {}
   }
 }

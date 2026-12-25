@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { presets, providerConfig, providerDestination, requestModel, formatProviderError, MAX_RETRIES, REQUEST_TIMEOUT_MS } = require('../model-client');
+const { presets, providerConfig, providerDestination, requestModel, setModelObserver, formatProviderError, MAX_RETRIES, REQUEST_TIMEOUT_MS } = require('../model-client');
 
 test('Groq is configured as an OpenAI-compatible provider', () => {
   assert.equal(presets.groq.base, 'https://api.groq.com/openai/v1');
@@ -105,6 +105,61 @@ test('Groq requests use the provider key with the chat-completions endpoint', as
     assert.equal(request.options.headers.Authorization, 'Bearer test-groq-key');
     assert.equal(request.body.model, 'qwen/qwen3.8-27b');
   } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('model metrics expose retry status and delay without recording request contents', async () => {
+  const originalFetch = global.fetch;
+  const requests = [];
+  let observed = null;
+  global.fetch = async () => {
+    requests.push(true);
+    if (requests.length === 1) return {
+      ok: false, status: 429, headers: { get: name => name === 'retry-after' ? '0' : null },
+      body: { cancel: async () => {} }
+    };
+    return { ok: true, status: 200, headers: { get: () => null },
+      json: async () => ({ choices: [{ message: { content: '{"route":"chat","reply":"ready","steps":[],"continue":false}' } }] }) };
+  };
+  setModelObserver(metric => { observed = metric; });
+  try {
+    await requestModel({ provider: 'groq' }, 'test-groq-key', 'Return a short JSON object.',
+      [{ role: 'user', content: 'Check connection.' }], null, null, { responseFormat: 'json' });
+    assert.equal(requests.length, 2);
+    assert.deepEqual(observed.httpStatuses, [429, 200]);
+    assert.deepEqual(observed.retryWaitMs, [100]);
+    assert.deepEqual(observed.transportErrors, []);
+    assert.equal(Object.hasOwn(observed, 'prompt'), false);
+  } finally {
+    setModelObserver(null);
+    global.fetch = originalFetch;
+  }
+});
+
+test('Groq streaming includes usage and records its final metrics chunk', async () => {
+  const originalFetch = global.fetch;
+  let requestBody, observed = null;
+  const events = [
+    'data: {"choices":[{"delta":{"content":"ready"}}]}\n',
+    'data: {"choices":[],"usage":{"prompt_tokens":120,"completion_tokens":9}}\n',
+    'data: [DONE]\n'
+  ].join('');
+  global.fetch = async (_url, options) => {
+    requestBody = JSON.parse(options.body);
+    const bytes = new TextEncoder().encode(events);
+    return { ok: true, status: 200, body: new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } }) };
+  };
+  setModelObserver(metric => { observed = metric; });
+  try {
+    const output = await requestModel({ provider: 'groq' }, 'test-groq-key', 'Stream a response.',
+      [{ role: 'user', content: 'Check connection.' }], null, null, { onDelta() {} });
+    assert.equal(output, 'ready');
+    assert.deepEqual(requestBody.stream_options, { include_usage: true });
+    assert.equal(observed.inputTokens, 120);
+    assert.equal(observed.outputTokens, 9);
+  } finally {
+    setModelObserver(null);
     global.fetch = originalFetch;
   }
 });
