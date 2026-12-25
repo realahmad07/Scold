@@ -10,6 +10,7 @@ const { verifyDesktopOutcome } = require('./outcome-verification');
 const { rankVisibleControls, useDeliberateDecision } = require('./desktop-context');
 const { sensitive: sensitiveWorkflowLabel } = require('./desktop-workflow');
 const { frameSignature, maskFrameSignature, watchSelectedFrame } = require('./frame-observer');
+const { captureWindowPreview, preparePreview, PREVIEW_MAX_WIDTH, PREVIEW_MAX_HEIGHT } = require('./window-preview');
 const { requestDesktopDecision } = require('./desktop-decision');
 
 function desktopExecutable() {
@@ -58,11 +59,6 @@ function runDesktopHelper(job, signal, onActionComplete) {
     });
     child.stdin.write(JSON.stringify(job) + '\n', 'utf8');
   });
-}
-function previewDataUrl(image) {
-  return typeof image.toJPEG === 'function'
-    ? 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
-    : image.toDataURL();
 }
 function hasWindowDetail(image) {
   if (!image || image.isEmpty()) return false;
@@ -287,13 +283,13 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       const b = display.bounds, scale = Number(display.scaleFactor) || 1;
       const labels = elementsWithHelper(['--elements-screen', Math.round(b.x * scale), Math.round(b.y * scale),
         Math.round(b.width * scale), Math.round(b.height * scale), 10000, 10000]);
-      const sources = await screens({ width: 1280, height: 800 });
+      const sources = await screens({ width: PREVIEW_MAX_WIDTH, height: PREVIEW_MAX_HEIGHT });
       const source = sources.find(item => String(displayForSource(item)?.id || '') === String(displayId || ''));
       if (!source) throw new Error('That display is not available. Refresh the display list and choose it again.');
       const thumbnail = source.thumbnail;
       if (!hasWindowDetail(thumbnail)) throw new Error('Windows could not provide a usable preview of that display.');
-      const { width, height } = thumbnail.getSize();
-      const captureId = randomUUID(), image = previewDataUrl(thumbnail);
+      const { width, height, dataUrl: image } = preparePreview(thumbnail);
+      const captureId = randomUUID();
       const elements = scaleElements(await labels, width, height);
       captures.set(captureId, {
         scope: 'screen', name: 'Entire display (full screen)', displayId: String(display.id),
@@ -323,26 +319,14 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       const second = await elementsWithHelper(args, 2500);
       return hasActionableLabels(second) || second.length > first.length ? second : first;
     })() : Promise.resolve([]);
-    const source = (await windows({ width: 1280, height: 800 })).find(item => item.id === String(sourceId));
-    if (!source) throw new Error('That window closed. Refresh the window list and choose it again.');
-    // Electron's requested thumbnail size can upscale small windows and include
-    // different borders from the bounds used for input. Prefer the native
-    // capture, which uses the same frame and never enlarges the window.
-    let thumbnail;
-    try {
-      if (!handle) throw new Error('No window handle.');
-      thumbnail = await captureWithHelper(handle[1]);
-    } catch {
-      thumbnail = source.thumbnail;
-      if (!hasWindowDetail(thumbnail)) throw new Error('That window could not be previewed. Restore it and choose it again.');
-    }
-    const { width, height } = thumbnail.getSize();
-    const image = previewDataUrl(thumbnail);
+    const { source, thumbnail, frameSource } = await captureWindowPreview(sourceId, {
+      listWindows: windows, captureNative: captureWithHelper, hasDetail: hasWindowDetail
+    });
+    const { width, height, dataUrl: image } = preparePreview(thumbnail);
     const captureId = randomUUID();
     const elements = scaleElements(await labels, width, height);
     // Compare like with like while a model is working. The native preview and
     // Electron thumbnail can have different borders and dimensions.
-    const frameSource = hasWindowDetail(source.thumbnail) ? 'thumbnail' : 'native';
     captures.set(captureId, { name: source.name, sourceId: source.id, image, width, height, elements, frameSource,
       frame: frameSignature(frameSource === 'thumbnail' ? source.thumbnail : thumbnail), createdAt: Date.now() });
     for (const [id, capture] of captures) if (Date.now() - capture.createdAt > 5 * 60000) captures.delete(id);

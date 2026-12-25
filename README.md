@@ -1,5 +1,13 @@
 # Fluffy Scold
 
+**Windows desktop AI agent · Voice · Browser · Office · Workflow automation**
+
+[![Scold CI](https://github.com/realahmad07/Scold/actions/workflows/ci.yml/badge.svg)](https://github.com/realahmad07/Scold/actions/workflows/ci.yml)
+[![Windows checks](https://github.com/realahmad07/Scold/actions/workflows/windows-ci.yml/badge.svg)](https://github.com/realahmad07/Scold/actions/workflows/windows-ci.yml)
+[![MIT license](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+[Download](#install-on-windows) · [Try a task](#try-a-task) · [Providers](#providers-and-data) · [Architecture](docs/architecture.md) · [Contribute](docs/development.md)
+
 [Privacy](docs/privacy.md) · [Support](SUPPORT.md) · [Artwork provenance](docs/artwork.md) · [Launch readiness](docs/launch-readiness.md)
 
 See [Matched Office comparisons](docs/comparison-benchmarks.md) for reproducible task fixtures and independent outcome checks.
@@ -7,6 +15,10 @@ See [Matched Office comparisons](docs/comparison-benchmarks.md) for reproducible
 See [Workflow learning and agent capabilities](docs/workflow-learning.md) for recording and replay, cloud workspaces, parallel work, task management and model routing. See [Meeting assistant](docs/meeting-assistant.md) for the tested calendar-link detection layer and platform-specific work still required for live call attendance.
 
 > **Download for Windows:** [Get the latest Scold installer](https://github.com/realahmad07/Scold/releases/latest/download/Scold-Setup.exe)
+
+## Install on Windows
+
+Download and run the NSIS installer from [Releases](https://github.com/realahmad07/Scold/releases/latest). For a newer commit, open its [Windows build workflow](https://github.com/realahmad07/Scold/actions/workflows/windows-release.yml) and download the `Scold-Windows-<commit>` artifact from a successful run. Artifacts expire after 14 days and require a GitHub sign-in. The installer may be unsigned. See [Windows releases](docs/releases.md) for details.
 
 Fluffy Scold is a local-first Windows desktop agent with an animated corner companion and a polished frameless chat workspace. Ask by typing or dictating, keep related work in local Spaces, and delegate browser, file, Office, app-window, or full-display computer tasks while retaining task controls and approval checkpoints.
 
@@ -72,7 +84,7 @@ Pasted keys are saved automatically on this Windows account. Typed keys are save
 
 For a one-time reset of Scold's local chats, drafts, Spaces, activity, and task checkpoints, quit Scold and run `npm start -- --reset-local-data` from the project folder. Settings and provider keys are retained. The app creates a fresh, empty chat database when needed. Start normally afterward with `npm start`. The managed browser profile is separate and remains untouched.
 
-The Groq Qwen adapter uses fast inference for routine planning and verification, with low reasoning for recovery. It validates plans before execution and makes one repair attempt for malformed output. Groq rate limits are surfaced promptly when the provider requests a longer wait. The model is a [Groq preview](https://console.groq.com/docs/model/qwen/qwen3.8-27b), and availability and limits depend on the account. Select Gemini or another configured provider in Settings if needed. No automatic provider switch occurs.
+The Groq Qwen adapter uses fast inference for routine planning and verification, with low reasoning for recovery. It validates plans before execution and makes one repair attempt for malformed output. Groq rate limits are surfaced promptly when the provider requests a longer wait. The model is a [Groq preview](https://console.groq.com/docs/model/qwen/qwen3.8-27b), and availability and limits depend on the account. Select Gemini or another configured provider in Settings if needed. An optional fallback provider can be configured in Settings for temporary provider failures.
 
 The optional fast decision and vision verifier model names must be available through the selected provider. The vision verifier must accept images. A distinct faster model can reduce latency, but complex requests may need both the quick pass and the full planner. The quick pass has a 3.5 second deadline. Actual speed depends on the provider, workload and Windows response time. See [performance measurements](docs/performance.md).
 
@@ -89,13 +101,49 @@ Open Scold from the cloud icon or press **Ctrl+Shift+Space**. Type a request or 
 | Task | Example prompt |
 | --- | --- |
 | Research | Research [topic] using official sources and create a short briefing with links. |
-| Browser | Search YouTube for [song] by [artist], play the best match, and verify playback. |
+| Web search | Search the web for [topic] and summarize the most relevant results. |
+| Browser | Open [URL] in the managed browser and read the page heading. |
+| YouTube | Search YouTube for [song] by [artist], play the best match, and verify playback. |
+| Browser tabs | List the managed browser tabs and open a new tab for [URL]. |
 | Documents | Create a Word report about [topic] with a summary and action items. |
-| Spreadsheets | Analyze the selected spreadsheet, check missing values, and create a summary table. For an empty starter sheet, ask: “Make an Excel spreadsheet named Inventory with Item and Quantity columns.” |
-| Quick artifact | “Create an editable document titled North Meadow with a short introduction.” Scold can create this clear starter request directly, then use the model when your request includes context or a specific topic. |
-| Office | Select an open Word file with **Office**, then replace [old text] with [new text]. |
-| Desktop | Select an app window or display, then ask Scold to find [item] and report what it sees. |
-| Voice | Start a task, say "stop", then give a new direction or resume. |
+| Document draft | Create an editable document titled North Meadow with a short introduction. |
+| Presentations | Create a presentation about [topic] with five slides and clear takeaways. |
+| Slide template | Create a starter presentation titled [title] with three slides. |
+| Spreadsheets | Analyze the selected spreadsheet, check missing values, and create a summary table. |
+| Starter sheet | Make an Excel spreadsheet named Inventory with Item and Quantity columns. |
+| Word | Select an open Word file with **Office**, then replace [old text] with [new text]. |
+| Excel | Select an open workbook with **Office**, then set Summary!B2 to 42. |
+| PowerPoint | Select an open presentation with **Office**, then append a slide titled [title] with [bullets]. |
+| Local files | Select a folder, read [filename], and summarize the contents. |
+| File creation | Select a working folder and create a Markdown checklist for [project]. |
+| Clipboard | Read the current clipboard and summarize it. |
+| Desktop apps | Open [installed app] on Windows. |
+| App control | Select an app window, then ask Scold to find [item] and report what it sees. |
+| Full display | Select **Full desktop & app control** and ask Scold to switch to [app] and locate [item]. |
+| Gmail | Connect Gmail, then search for messages about [topic]. |
+| Calendar | Connect Google Calendar or Outlook, then find upcoming events about [topic]. |
+| Other connectors | Connect a supported service, then ask for relevant [messages, pages or files]. |
+| Parallel work | Compare [option A] and [option B] using independent research tasks. |
+| Workflow recording | Open **Agent memory and tasks**, record a browser or Windows demonstration, then save it as a skill. |
+| Skill replay | Run `/skill SkillName` and supply the requested field values. |
+| Office commands | Use `/office append Follow up on Friday.` after selecting an open Word file. |
+| Voice | Start a task, say “stop”, then give a new direction or resume. |
+| Cloud schedules | After deploying the cloud runner, schedule a recurring Google Workspace task. |
+| Meeting monitor | Start the calendar monitor to identify upcoming Teams, Zoom and Meet links. Joining and live audio are not implemented. |
+| Recovery | Resume a paused task and let Scold inspect the current state before continuing. |
+| Planning only | Choose **Plan only** to inspect a proposed task without running its actions. |
+
+### More ways to work
+
+- Use **Ask first** to review proposed steps or **Act and report** for eligible actions. Sensitive actions and external sharing can still require review.
+- In Windows workflow recording, append demonstrations from up to four selected windows and choose a final completion indicator. Replay needs the corresponding windows open.
+- Use **Agent memory and tasks** to inspect task checkpoints, edit memory, manage skills, configure connectors and enable proactive suggestions.
+- Choose a Space to keep project instructions and conversations together. Export or import reusable skills as JSON.
+- Turn on the cursor overlay for visible action hints. Use **Take control** to pause desktop work, then return control to Scold for a fresh preview.
+- Configure fast, complex-task and vision models in Settings when your provider supports them. The main model remains the default.
+- Review screenshots before sharing. Desktop previews are capped at 1024 × 640 pixels and encoded as JPEG at quality 70. Smaller previews can reduce upload size, although provider quota accounting varies. Small text may be harder to read.
+
+For setup, limitations and additional examples, see [Workflows](docs/workflows.md), [Workflow learning](docs/workflow-learning.md), [Desktop execution](docs/general-windows.md) and [Cloud tasks](docs/cloud-agents.md).
 
 For desktop work, select **Full desktop & app control** and choose the target. Review each preview before sharing it with the model. **Take control** pauses work so you can use the app; **Return control to Fluffy** resumes from a fresh preview. Office edits and file replacements require review. Cloud tasks require the separate setup described in [Cloud tasks](docs/cloud-agents.md).
 
@@ -132,9 +180,59 @@ Read-only cloud computer jobs need an additional independently hosted process. S
 
 Scold can discover installed apps, open selected files and carry a task across user-selected windows. See [General Windows task execution](docs/general-windows.md) for the workflow and limits.
 
+## Desktop preview quality and privacy
+
+Window discovery uses small thumbnails. Scold captures the selected window at full size locally when supported, then prepares the preview at no more than 1024 × 640 pixels with JPEG quality 70. Full-display previews use the same limit. The image keeps its aspect ratio and Scold maps actions back to the selected window or display.
+
+This reduces image size compared with the previous 1280 × 800, quality 88 preview path. Provider image accounting varies, so the change does not guarantee a particular quota saving. Small text and dense interfaces may be harder to read. Prefer a single app window and its accessibility labels when possible. Review the preview before sharing it with the configured provider.
+
+## Setup and troubleshooting
+
+| Situation | What to check |
+| --- | --- |
+| Scold does not answer | Open Settings, confirm the selected provider and model, and save its API key. A blank key field keeps the saved key. |
+| The provider reports 429 | Wait for the provider's quota window or choose another configured provider. Repeated requests can consume more quota. |
+| A model cannot see a window | Choose a vision-capable model, select the intended window and review the fresh preview. |
+| Text in a preview looks small | Select the individual app window instead of the full display. Accessibility labels can help locate controls. |
+| A background action pauses | Some apps do not expose supported native controls. Review the task and choose foreground control when appropriate. |
+| Voice input is unavailable | Check Windows microphone permissions and installed speech recognition language. Win+H can enter text in the composer. |
+| A connector fails | Check the service token, account permissions and expiry in the connector panel. Test the connection after updating it. |
+| A task stops midway | Inspect the current app state before resuming. An interrupted action may have partially completed. |
+| A Windows skill cannot replay | Open the recorded windows, choose matching targets and check whether the controls or final indicator changed. |
+| Cloud work does not start | Confirm the separate Apps Script deployment and Google authorization. Windows actions still require the local PC. |
+
+For a reproducible issue, follow [Support](SUPPORT.md). Remove API keys, connector tokens and private document content before posting logs or screenshots.
+
+## Architecture at a glance
+
+| Component | Role |
+| --- | --- |
+| Electron desktop | Floating companion, conversation, task controls and local settings |
+| Planner and model adapters | Choose tools or desktop actions, validate plans and handle provider responses |
+| Windows helpers | Speech recognition, accessibility, desktop input and Office operations |
+| Managed browser | Dedicated browser sessions, page reading, navigation and media controls |
+| Local storage | SQLite conversations, task checkpoints, skills and memory |
+| Optional cloud runner | Separately deployed scheduled Google Workspace tasks and spreadsheet-based remote commands |
+
+The [architecture guide](docs/architecture.md) describes process boundaries and data flow. The [privacy guide](docs/privacy.md) explains what stays local and what may be sent to a provider. Desktop control, cloud execution and meeting monitoring have different setup requirements.
+
 ## Product quality
 
 Scold records task outcomes, checks decisions against prior actions, and can resume eligible read-only work. Run `npm run regression:tasks` for the offline decision checks. See the [product quality guide](docs/product-quality.md) and [plugin SDK](docs/plugin-sdk.md) for details.
+
+## Development checks
+
+~~~powershell
+npm ci
+npm test
+npm run regression:tasks
+~~~
+
+These commands run local checks. Live model benchmarks are opt-in and can consume provider quota. Windows smoke tests may open disposable windows and require an interactive Windows session. See the [development guide](docs/development.md) and [benchmark guide](docs/comparison-benchmarks.md) before running them.
+
+## Contributing
+
+Contributions are welcome through [pull requests](https://github.com/realahmad07/Scold/pulls). Include focused tests for changed behavior and update the relevant documentation. Use [GitHub Issues](https://github.com/realahmad07/Scold/issues) for bugs and feature requests. The [plugin SDK](docs/plugin-sdk.md) covers reusable integrations.
 
 ## Documentation
 
