@@ -120,6 +120,10 @@ The cloud runner is a separately configured Google Apps Script project. It suppo
 
 Read-only cloud computer jobs need an additional independently hosted process. See [Cloud computer worker setup](docs/cloud-agents.md#optional-cloud-computer-worker). The project includes source for the queue endpoint and worker, but no hosted service or Chromium runtime is included.
 
+## General Windows tasks
+
+Scold can discover installed apps, open selected files and carry a task across user-selected windows. See [General Windows task execution](docs/general-windows.md) for the workflow and limits.
+
 ## Product quality
 
 Scold records task outcomes, checks decisions against prior actions, and can resume eligible read-only work. Run `npm run regression:tasks` for the offline decision checks. See the [product quality guide](docs/product-quality.md) and [plugin SDK](docs/plugin-sdk.md) for details.
