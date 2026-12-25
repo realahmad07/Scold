@@ -12,7 +12,7 @@ function runBrowserAction(payload) {
 const MAX_TASK_ROUNDS = 24;
 function parseAgentPlan(raw) {
   const plan = JSON.parse(String(raw || '').trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
-  const allowed = ['research_sources', 'parallel_analyze', 'create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document', 'edit_office_document', 'save_office_document', 'open_app', 'open_url', 'browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_type', 'browser_press_key', 'browser_media', 'browser_youtube_play', 'browser_tabs', 'browser_start'];
+  const allowed = ['research_sources', 'parallel_analyze', 'create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document', 'edit_office_document', 'save_office_document', 'open_app', 'open_url', 'open_meeting', 'browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_type', 'browser_press_key', 'browser_media', 'browser_youtube_play', 'browser_tabs', 'browser_start'];
   allowed.push('parallel_work', 'connector_read', 'connector_write', 'plugin_run', 'find_apps', 'pick_open_file', 'open_folder_file');
   if (!Array.isArray(plan.steps) || plan.steps.length > 5 || plan.steps.some(step => !allowed.includes(step.tool) || !step.args || typeof step.args !== 'object')) {
     throw new Error('The model returned an unusable plan. Try again.');
@@ -40,6 +40,7 @@ function describeAgentStep(step) {
     pick_office_document: 'Choose an open Office file', read_office_document: 'Read the selected Office file',
     edit_office_document: 'Edit the selected Office file', save_office_document: 'Save the selected Office file',
     open_url: 'Open ' + (a.url || 'web page'),
+    open_meeting: 'Open the ' + (a.provider || 'next') + ' meeting link',
     browser_search: 'Search ' + (a.site || 'the web') + ' for ' + (a.query || ''),
     browser_navigate: 'Navigate browser to ' + (a.url || 'web page'),
     browser_read_page: 'Read the current browser page',
@@ -617,6 +618,13 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           const content = 'File: ' + file.name + '\n' + file.text;
           if (!await reviewObservation(answer, content, response.provider, run)) { run.stopped = true; break; }
           result = content;
+        } else if (step.tool === 'open_meeting') {
+          const state = await window.fluffy.meetings('status');
+          const wanted = String(step.args.provider || '').toLowerCase();
+          const due = state.meetings.filter(item => item.joinAvailable && (!wanted || item.provider.includes(wanted)));
+          if (due.length !== 1) throw new Error(due.length ? 'More than one meeting is ready. Open the intended meeting from the calendar monitor.' : 'No monitored meeting is in its join window. Start or refresh the calendar monitor first.');
+          result = JSON.stringify(await window.fluffy.meetings('open', due[0].id));
+          terminalOutcome = 'Opened the ' + due[0].provider + ' meeting link. Scold has not joined or spoken in the call.';
         } else if (step.tool === 'open_app') {
           const appName = String(step.args.name || '').trim().toLowerCase();
           let opened;
