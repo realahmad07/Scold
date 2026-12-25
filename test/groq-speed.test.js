@@ -115,6 +115,8 @@ test('invalid tool arguments and inconsistent routes are rejected', () => {
   assert.equal(validStep({ tool: 'edit_office_document', args: { type: 'replace_text', find: 'old' } }), false);
   assert.equal(validStep({ tool: 'edit_office_document', args: { type: 'append_text', text: 'New text' } }), true);
   assert.throws(() => validatePlan('{"route":"desktop","reply":"Work","steps":[{"tool":"open_app","args":{"name":"Word"}}]}'));
+  assert.throws(() => validatePlan('{"route":"tools","reply":"Research","steps":[{"tool":"research_sources","args":{"query":"gardens"}}]}'),
+    /research_sources needs queries: an array of one to three nonempty strings/);
 });
 test('Groq repairs a malformed plan once using low reasoning before returning', async () => {
   const handlers = planner(), original = global.fetch, bodies = [];
@@ -130,21 +132,24 @@ test('Groq repairs a malformed plan once using low reasoning before returning', 
     assert.deepEqual(bodies.map(b => b.max_tokens), [384, 512]);
     assert.equal(bodies[1].response_format, undefined);
     assert.match(bodies[1].messages[0].content, /one complete, compact JSON object/);
+    assert.match(bodies[1].messages[0].content, /step 1: browser_search needs a nonempty query/);
   } finally { global.fetch = original; }
 });
 test('Groq repairs invalid plans without a constrained JSON round', async () => {
   const handlers = planner(), original = global.fetch, bodies = [];
   global.fetch = async (_url, options) => {
     bodies.push(JSON.parse(options.body));
-    return reply(bodies.length === 1 ? '{"route":"tools","reply":"Search","steps":[{"tool":"browser_search","args":{}}]}'
-      : '{"route":"tools","reply":"Search","steps":[{"tool":"browser_search","args":{"query":"urban gardens"}}],"continue":false}');
+    return reply(bodies.length === 1 ? '{"route":"tools","reply":"Research","steps":[{"tool":"research_sources","args":{"query":"urban gardens"}}]}'
+      : '{"route":"tools","reply":"Research","steps":[{"tool":"research_sources","args":{"queries":["urban gardens"]}}],"continue":true}');
   };
   try {
     const result = await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, { prompt: 'Look up urban gardens on the web.' });
-    assert.equal(JSON.parse(result.output).steps[0].args.query, 'urban gardens');
+    assert.deepEqual(JSON.parse(result.output).steps[0].args.queries, ['urban gardens']);
     assert.equal(bodies.length, 2);
     assert.deepEqual(bodies.map(body => body.reasoning_effort), ['none', 'low']);
     assert.deepEqual(bodies.map(body => body.response_format?.type), ['json_object', undefined]);
+    assert.match(bodies[1].messages[0].content,
+      /step 1: research_sources needs queries: an array of one to three nonempty strings/);
   } finally { global.fetch = original; }
 });
 test('ordinary Groq plans use a small output budget and long writing requests keep room', async () => {

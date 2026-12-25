@@ -42,8 +42,9 @@ function plannerOutputBudget(prompt, payload, workspaceContext) {
   const multiSlideRequest = /\b(?:slides?|presentation)\b/i.test(prompt);
   return prompt.length > 3000 || workspaceContext.length > 8000 || requestedWords > 500 || multiSlideRequest ? 768 : 384;
 }
-function invalidGroqPlanError() {
-  const error = new Error('Groq returned an invalid task plan. No steps were run.');
+function invalidGroqPlanError(validationMessage = '') {
+  const detail = String(validationMessage || '').slice(0, 240);
+  const error = new Error('Groq returned an invalid task plan. No steps were run.' + (detail ? ' ' + detail : ''));
   error.code = 'MODEL_PLAN_INVALID';
   return error;
 }
@@ -237,20 +238,23 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
           output = await requestModel(planSettings, key, instructions + '\nReturn one compact, valid JSON object with complete required arguments.',
             messages, null, controller.signal, { reasoningEffort: 'low', maxOutputTokens: Math.max(512, maxOutputTokens), deadlineMs: 25000 });
         }
-        try { validatePlan(output); } catch {
-          if (providerRepaired) throw invalidGroqPlanError();
+        let initialValidationError = null;
+        try { validatePlan(output); } catch (error) { initialValidationError = error; }
+        if (initialValidationError) {
+          if (providerRepaired) throw invalidGroqPlanError(initialValidationError.message);
           // One bounded repair pass before any tool is allowed to run.
           const mayBeTruncated = String(output).length > 6000 && !/}\s*(?:```)?$/.test(String(output).trim());
           const repairMessages = [...messages, { role: 'assistant', content: String(output).slice(0, 3000) },
             { role: 'user', content: 'Correct the invalid plan for the original request. Return JSON only.' }];
           const repairTokens = mayBeTruncated ? 1536 : Math.max(512, maxOutputTokens);
-          const repairInstructions = instructions + '\nThe previous plan was invalid. Return one complete, compact JSON object with valid required tool arguments and no markdown.';
+          const repairInstructions = instructions + '\nValidation feedback: ' + initialValidationError.message +
+            ' Correct this issue. Return one complete, compact JSON object with valid required tool arguments and no markdown.';
           // Keep structured JSON on the initial plan. A repair uses a strict
           // JSON-only instruction because Groq can reject constrained repairs
           // with HTTP 400 before returning any completion.
           output = await requestModel(planSettings, key, repairInstructions, repairMessages,
             null, controller.signal, { reasoningEffort: 'low', maxOutputTokens: repairTokens, deadlineMs: 25000 });
-          try { validatePlan(output); } catch { throw invalidGroqPlanError(); }
+          try { validatePlan(output); } catch (error) { throw invalidGroqPlanError(error.message); }
         }
       }
       if (!output) output = await requestModel(planSettings, key, instructions, messages, null, controller.signal,

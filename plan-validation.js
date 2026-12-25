@@ -58,12 +58,48 @@ function validStep(step) {
     default: return true;
   }
 }
+function stepIssue(step) {
+  if (!object(step) || !tools.has(step.tool) || !object(step.args))
+    return 'each step needs a supported tool name and an object for args';
+  switch (step.tool) {
+    case 'research_sources': return 'research_sources needs queries: an array of one to three nonempty strings';
+    case 'browser_search': return 'browser_search needs a nonempty query';
+    case 'browser_youtube_play': return 'browser_youtube_play needs a nonempty query with the requested title and artist';
+    case 'browser_navigate': case 'open_url': return 'navigation needs a valid http or https url';
+    case 'browser_click': return 'browser_click needs nonempty text or a nonnegative integer index';
+    case 'browser_type': case 'write_clipboard': return step.tool + ' needs nonempty text';
+    case 'browser_press_key': return 'browser_press_key needs a key name';
+    case 'create_artifact': return 'create_artifact needs a supported kind, nonempty title, and complete body, rows, or slides for that kind';
+    case 'open_app': return 'open_app needs a nonempty app name and an optional observed appId';
+    case 'find_apps': return 'find_apps needs a string query no longer than 120 characters';
+    case 'connector_read': return 'connector_read needs a supported service name and an optional string query';
+    case 'connector_write': return 'connector_write needs the required write fields for its service, as specified in the tool instructions';
+    case 'edit_office_document': return 'edit_office_document needs a supported edit type and all required fields for that type';
+    case 'parallel_analyze': case 'parallel_work': return step.tool + ' needs a valid tasks array with IDs, prompts, and dependencies';
+    default: return 'step arguments do not match the documented schema for this tool';
+  }
+}
+function planIssue(plan) {
+  if (!object(plan)) return 'the response root must be a JSON object';
+  if (!oneOf(plan.route, ['chat', 'tools', 'desktop'])) return 'route must be chat, tools, or desktop';
+  if (!text(plan.reply)) return 'reply must be a nonempty string';
+  if (!Array.isArray(plan.steps)) return 'steps must be an array';
+  if (plan.steps.length > 5) return 'steps may contain at most five actions';
+  if (plan.route === 'tools' && !plan.steps.length) return 'tools route needs at least one action';
+  if (plan.route !== 'tools' && plan.steps.length) return 'chat and desktop routes must have no tool actions';
+  for (let i = 0; i < plan.steps.length; i++) {
+    const issue = stepIssue(plan.steps[i]);
+    if (!validStep(plan.steps[i])) return 'step ' + (i + 1) + ': ' + issue;
+  }
+  if (plan.continue != null && typeof plan.continue !== 'boolean') return 'continue must be a boolean';
+  return '';
+}
 function validatePlan(raw) {
-  const plan = JSON.parse(String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
-  if (!object(plan) || !oneOf(plan.route, ['chat', 'tools', 'desktop']) || !text(plan.reply) ||
-      !Array.isArray(plan.steps) || plan.steps.length > 5 ||
-      (plan.route === 'tools' ? !plan.steps.length : plan.steps.length !== 0) || !plan.steps.every(validStep) ||
-      (plan.continue != null && typeof plan.continue !== 'boolean')) throw new Error('Invalid task plan.');
+  let plan;
+  try { plan = JSON.parse(String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); }
+  catch { throw new Error('Invalid task plan: return one complete JSON object without surrounding commentary.'); }
+  const issue = planIssue(plan);
+  if (issue) throw new Error('Invalid task plan: ' + issue + '.');
   return plan;
 }
-module.exports = { validatePlan, validStep };
+module.exports = { validatePlan, validStep, planIssue };
