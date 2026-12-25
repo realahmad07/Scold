@@ -8,6 +8,7 @@ const { resolveDisplayForSource } = require('./desktop-targets');
 const { parseDecision } = require('./decision-models');
 const { verifyDesktopOutcome } = require('./outcome-verification');
 const { rankVisibleControls, useDeliberateDecision } = require('./desktop-context');
+const { sensitive: sensitiveWorkflowLabel } = require('./desktop-workflow');
 const { frameSignature, maskFrameSignature, watchSelectedFrame } = require('./frame-observer');
 const { requestDesktopDecision } = require('./desktop-decision');
 
@@ -133,6 +134,8 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
   const captures = new Map();
   const analyses = new Map();
   const executions = new Map();
+  const workflowRecordings = new Map();
+  const workflowRecordingOwners = new Set();
   ipcMain.on('fluffy:desktop:cancel-analysis', (event, id) => {
     analyses.get(event.sender.id + ':' + String(id || ''))?.abort();
   });
@@ -167,6 +170,88 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     const sources = await windows({ width: 1, height: 1 });
     return sources.filter(source => source.name && !/Fluffy Scold/i.test(source.name))
       .map(source => ({ id: source.id, name: source.name }));
+  });
+  ipcMain.handle('fluffy:desktop:workflow-record-start', async (event, sourceId) => {
+    const id = String(sourceId || ''), handle = id.match(/^window:(\d+):/);
+    if (!handle) throw new Error('Choose a Windows app window before recording.');
+    const owner = event.sender.id;
+    if (workflowRecordingOwners.has(owner)) throw new Error('Finish the current Windows workflow recording first.');
+    workflowRecordingOwners.add(owner);
+    try {
+    const available = await windows({ width: 1, height: 1 });
+    const source = available.find(item => item.id === id && item.name && !/Fluffy Scold/i.test(item.name));
+    if (!source) throw new Error('That app window is no longer available. Refresh the window list.');
+    const sessionId = randomUUID(), key = event.sender.id + ':' + sessionId;
+    const child = spawn(desktopExecutable(), ['--record-window', handle[1]], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const session = { child, events: [], limit: false, error: '', ready: false, stopping: false, done: null };
+    let resolveReady, rejectReady, resolveDone, stdoutPending = '';
+    const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+    session.done = new Promise(resolve => { resolveDone = resolve; });
+    const startTimer = setTimeout(() => {
+      if (!session.ready) { session.error = 'The selected app did not start workflow recording.'; child.kill(); }
+    }, 10000);
+    const maxTimer = setTimeout(() => {
+      session.error = 'Windows workflow recording reached its time limit.';
+      if (!child.stdin.destroyed) child.stdin.write('stop\n');
+    }, 20 * 60 * 1000);
+    workflowRecordings.set(key, session);
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', chunk => { session.error = (session.error + String(chunk)).slice(-1600); });
+    child.stdout.on('data', chunk => {
+      stdoutPending += chunk;
+      const lines = stdoutPending.split(/\r?\n/); stdoutPending = lines.pop() || '';
+      for (const line of lines) {
+        let item; try { item = JSON.parse(line); } catch { continue; }
+        if (item.ready === true) { session.ready = true; clearTimeout(startTimer); resolveReady(); }
+        else if (item.limit === true) session.limit = true;
+        else if (['click', 'field'].includes(item.type) && typeof item.name === 'string' && typeof item.role === 'string' &&
+            item.name.trim() && !sensitiveWorkflowLabel.test(item.name) &&
+            !(typeof item.automationId === 'string' && sensitiveWorkflowLabel.test(item.automationId)) && session.events.length < 40) {
+          session.events.push({ type: item.type, name: item.name.trim().slice(0, 160), role: item.role.slice(0, 40),
+            ...(typeof item.automationId === 'string' && item.automationId ? { automationId: item.automationId.slice(0, 100) } : {}) });
+        }
+      }
+    });
+    child.once('error', error => {
+      session.error = error.message || 'The Windows workflow recorder could not start.';
+      clearTimeout(startTimer); clearTimeout(maxTimer);
+      if (!session.ready) rejectReady(new Error(session.error));
+      resolveDone({ events: session.events, limit: session.limit, error: session.error });
+    });
+    const senderClosed = () => { if (!child.killed) child.kill(); };
+    event.sender.once('destroyed', senderClosed);
+    child.once('close', code => {
+      clearTimeout(startTimer); clearTimeout(maxTimer);
+      event.sender.removeListener('destroyed', senderClosed);
+      workflowRecordings.delete(key);
+      workflowRecordingOwners.delete(owner);
+      if (!session.ready) rejectReady(new Error(session.error.trim() || 'The selected app does not expose workflow accessibility events.'));
+      resolveDone({ events: session.events, limit: session.limit,
+        error: session.error.trim() || (code === 0 ? '' : 'The Windows workflow recorder stopped unexpectedly.') });
+    });
+    child.stdin.on('error', () => {});
+    try {
+      await ready;
+      return { sessionId };
+    } catch (error) {
+      clearTimeout(startTimer); clearTimeout(maxTimer); workflowRecordings.delete(key);
+      workflowRecordingOwners.delete(owner);
+      throw error;
+    }
+    } catch (error) {
+      workflowRecordingOwners.delete(owner);
+      throw error;
+    }
+  });
+  ipcMain.handle('fluffy:desktop:workflow-record-stop', async (event, sessionId) => {
+    const key = event.sender.id + ':' + String(sessionId || ''), session = workflowRecordings.get(key);
+    if (!session) throw new Error('This Windows workflow recording has already stopped.');
+    if (!session.stopping) {
+      session.stopping = true;
+      if (!session.child.stdin.destroyed) session.child.stdin.write('stop\n');
+    }
+    return session.done;
   });
   ipcMain.handle('fluffy:desktop:targets', async () => {
     const [windowSources, screenSources] = await Promise.all([

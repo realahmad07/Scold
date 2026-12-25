@@ -68,6 +68,8 @@ contextBridge.exposeInMainWorld('fluffy', {
   hideMascot: () => send('mascot:hide'),
   listDesktopWindows: () => invoke('desktop:windows'),
   listDesktopTargets: () => invoke('desktop:targets'),
+  startDesktopWorkflowRecording: sourceId => invoke('desktop:workflow-record-start', sourceId),
+  stopDesktopWorkflowRecording: sessionId => invoke('desktop:workflow-record-stop', sessionId),
   captureDesktopScreen: displayId => invoke('desktop:capture-screen', displayId),
   captureDesktopWindow: id => invoke('desktop:capture-preview', id),
   analyzeDesktopWindow: payload => invoke('desktop:analyze-window', payload),

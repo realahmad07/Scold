@@ -14,6 +14,7 @@
     "benchmark:tasks": "node scripts/benchmark-tasks.js",
     "regression:tasks": "node scripts/benchmark-tasks.js --check",
     "benchmark:windows": "node scripts/benchmark-windows.js",
+    "smoke:workflow-recording": "node scripts/smoke-workflow-recording.js",
     "benchmark:decisions": "node scripts/benchmark-decisions.js",
     "compare:windows": "node scripts/compare-windows-benchmarks.js"
   },

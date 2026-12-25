@@ -1,5 +1,5 @@
 'use strict';
-// Windows workflow recording is guided and explicit. It never records keystrokes.
+// Windows demonstrations capture accessibility events only; unsupported apps keep the guided builder.
 async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
   const w = ScoldDesktopWorkflow.validate(workflow);
   if (mode === 'plan') {
@@ -73,7 +73,7 @@ async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
 
 (function installWindowsRecording() {
   const el = id => document.getElementById(id);
-  let current = null, steps = [], controls = [];
+  let current = null, steps = [], controls = [], recordingSession = '', recordingWindowName = '', recordingStarting = false;
   const status = text => { el('agent-tools-status').textContent = text; };
   const handle = fn => async () => { try { await fn(); } catch (e) { status(e.message || 'Windows workflow recording failed.'); } };
   el('windows-record-list').onclick = handle(async () => {
@@ -81,6 +81,42 @@ async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
     select.replaceChildren(new Option('Choose a window…', ''));
     for (const item of targets.windows || []) select.append(new Option(item.name, item.id));
     status('Choose an app window, then inspect its controls.');
+  });
+  el('windows-record-demo').onclick = handle(async () => {
+    const sourceId = el('windows-record-window').value, select = el('windows-record-window');
+    if (!sourceId) throw Error('Choose a window first.');
+    if (recordingStarting) return;
+    if (recordingSession) throw Error('A Windows workflow demonstration is already recording.');
+    if (el('skill-workflow').value.trim()) throw Error('Clear the current workflow draft before recording a new demonstration.');
+    recordingWindowName = select.options[select.selectedIndex]?.textContent || '';
+    recordingStarting = true;
+    el('windows-record-demo').disabled = true;
+    try {
+      const started = await window.fluffy.startDesktopWorkflowRecording(sourceId);
+      recordingSession = started.sessionId;
+      recordingStarting = false;
+      el('windows-record-finish').disabled = false;
+      status('Recording accessibility actions in ' + recordingWindowName + '. Typed text and keystrokes are not captured. Finish when the demonstration is complete.');
+    } catch (error) {
+      recordingStarting = false;
+      el('windows-record-demo').disabled = false;
+      throw error;
+    }
+  });
+  el('windows-record-finish').onclick = handle(async () => {
+    if (!recordingSession) throw Error('Start a Windows demonstration first.');
+    const id = recordingSession; recordingSession = '';
+    recordingStarting = false;
+    el('windows-record-demo').disabled = false;
+    el('windows-record-finish').disabled = true;
+    const result = await window.fluffy.stopDesktopWorkflowRecording(id);
+    const workflow = ScoldDesktopWorkflow.recordedDesktopWorkflow(recordingWindowName, result.events);
+    el('skill-workflow').value = JSON.stringify(workflow, null, 2);
+    steps = workflow.steps; current = recordingWindowName;
+    if (!el('skill-text').value.trim()) el('skill-text').value = 'Replay the recorded Windows demonstration. Supply the requested field parameters.';
+    const limit = result.limit ? ' The 40-step recording limit was reached.' : '';
+    const error = result.error ? ' Recorder note: ' + result.error : '';
+    status('Recorded ' + workflow.steps.length + ' supported Windows actions. Review the generated steps and save the skill.' + limit + error);
   });
   el('windows-record-capture').onclick = handle(async () => {
     const sourceId = el('windows-record-window').value;

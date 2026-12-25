@@ -5,6 +5,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Automation;
@@ -114,6 +115,17 @@ internal static class FluffyDesktop
     private static bool strictBackground;
     private static volatile bool cancelled;
     private static Rect desktopBounds;
+    private static readonly object WorkflowRecordLock = new object();
+    private static string LastWorkflowEvent = "";
+    private static DateTime LastWorkflowEventAt = DateTime.MinValue;
+    private static int WorkflowEventCount;
+    private static bool WorkflowLimitReported;
+    private static readonly HashSet<string> WorkflowClickRoles = new HashSet<string> { "Button", "MenuItem", "Hyperlink", "CheckBox", "RadioButton", "TabItem", "TreeItem", "ListItem", "ComboBox" };
+    private static readonly Regex SensitiveWorkflowLabel = new Regex(@"\b(password|passcode|one.time|otp|credit[\W_]*card|card[\W_]*number|cvv|secret|private[\W_]*key|recovery[\W_]*code)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static void ResetWorkflowEventDebounce()
+    {
+        lock (WorkflowRecordLock) { LastWorkflowEvent = ""; LastWorkflowEventAt = DateTime.MinValue; }
+    }
     private static void CheckCancelled()
     {
         if (cancelled) throw new OperationCanceledException("Desktop input cancelled.");
@@ -657,6 +669,104 @@ internal static class FluffyDesktop
             }
         }
     }
+    private static void WriteWorkflowEvent(string type, AutomationElement element)
+    {
+        try
+        {
+            if (element == null) return;
+            AutomationElement.AutomationElementInformation current = element.Current;
+            if (!current.IsEnabled) return;
+            if (current.IsPassword) { ResetWorkflowEventDebounce(); return; }
+            string name = (current.Name ?? "").Trim();
+            string role = current.ControlType.ProgrammaticName.Replace("ControlType.", "");
+            string automationId = current.AutomationId ?? "";
+            if (name.Length == 0 || name.Length > 160) return;
+            if (SensitiveWorkflowLabel.IsMatch(name) || SensitiveWorkflowLabel.IsMatch(automationId)) { ResetWorkflowEventDebounce(); return; }
+            if (type == "field")
+            {
+                object valuePattern;
+                if (role != "Edit" || !element.TryGetCurrentPattern(ValuePattern.Pattern, out valuePattern)) return;
+                string currentValue = ((ValuePattern)valuePattern).Current.Value ?? "";
+                bool labelContainsValue = currentValue.Length > 0 && (String.Equals(name, currentValue, StringComparison.OrdinalIgnoreCase) ||
+                    (currentValue.Length >= 3 && name.IndexOf(currentValue, StringComparison.OrdinalIgnoreCase) >= 0));
+                bool idContainsValue = currentValue.Length > 0 && (String.Equals(automationId, currentValue, StringComparison.OrdinalIgnoreCase) ||
+                    (currentValue.Length >= 3 && automationId.IndexOf(currentValue, StringComparison.OrdinalIgnoreCase) >= 0));
+                if (labelContainsValue) name = "Text field";
+                if (idContainsValue) automationId = "";
+                if (name == "Text field" && automationId.Length == 0) return;
+            }
+            if (type == "click" && !WorkflowClickRoles.Contains(role)) return;
+            string identity = type + "|" + role + "|" + automationId + "|" + name;
+            lock (WorkflowRecordLock)
+            {
+                DateTime now = DateTime.UtcNow;
+                if (identity == LastWorkflowEvent && (now - LastWorkflowEventAt).TotalMilliseconds < 650) return;
+                LastWorkflowEvent = identity;
+                LastWorkflowEventAt = now;
+                if (WorkflowEventCount >= 40)
+                {
+                    if (!WorkflowLimitReported)
+                    {
+                        WorkflowLimitReported = true;
+                        Console.WriteLine("{\"limit\":true}");
+                        Console.Out.Flush();
+                    }
+                    return;
+                }
+                WorkflowEventCount++;
+                Dictionary<string, object> value = new Dictionary<string, object> {
+                    { "type", type }, { "name", name }, { "role", role }, { "automationId", automationId }
+                };
+                Console.WriteLine(new JavaScriptSerializer().Serialize(value));
+                Console.Out.Flush();
+            }
+        }
+        catch (ElementNotAvailableException) { }
+        catch (InvalidOperationException) { }
+        catch (Exception) { }
+    }
+    private static void RecordWindow(string handleText)
+    {
+        long handle;
+        if (!Int64.TryParse(handleText, out handle) || handle <= 0) throw new InvalidOperationException("Invalid workflow recording window.");
+        target = new IntPtr(handle);
+        if (!IsWindow(target)) throw new InvalidOperationException("The selected app window is no longer available.");
+        AutomationElement root = AutomationElement.FromHandle(target);
+        if (root == null) throw new InvalidOperationException("The selected app does not expose Windows accessibility events.");
+        WorkflowEventCount = 0;
+        WorkflowLimitReported = false;
+        LastWorkflowEvent = "";
+        AutomationEventHandler invoked = delegate(object sender, AutomationEventArgs args)
+        {
+            WriteWorkflowEvent("click", sender as AutomationElement);
+        };
+        AutomationPropertyChangedEventHandler changed = delegate(object sender, AutomationPropertyChangedEventArgs args)
+        {
+            if (args.Property == ValuePattern.ValueProperty) WriteWorkflowEvent("field", sender as AutomationElement);
+            else if (args.Property == TogglePattern.ToggleStateProperty || args.Property == SelectionItemPattern.IsSelectedProperty)
+                WriteWorkflowEvent("click", sender as AutomationElement);
+            else if (args.Property == AutomationElement.HasKeyboardFocusProperty && Object.Equals(args.NewValue, true))
+                WriteWorkflowEvent("click", sender as AutomationElement);
+        };
+        Automation.AddAutomationEventHandler(InvokePattern.InvokedEvent, root, TreeScope.Descendants, invoked);
+        Automation.AddAutomationPropertyChangedEventHandler(root, TreeScope.Descendants, changed,
+            ValuePattern.ValueProperty, TogglePattern.ToggleStateProperty, SelectionItemPattern.IsSelectedProperty,
+            AutomationElement.HasKeyboardFocusProperty);
+        try
+        {
+            Console.WriteLine("{\"ready\":true}");
+            Console.Out.Flush();
+            string command;
+            while ((command = Console.In.ReadLine()) != null && command != "stop") { }
+            Console.WriteLine("{\"done\":true}");
+            Console.Out.Flush();
+        }
+        finally
+        {
+            Automation.RemoveAutomationEventHandler(InvokePattern.InvokedEvent, root, invoked);
+            Automation.RemoveAutomationPropertyChangedEventHandler(root, changed);
+        }
+    }
     private static int Main(string[] args)
     {
         Console.OutputEncoding = new UTF8Encoding(false);
@@ -672,6 +782,12 @@ internal static class FluffyDesktop
                 return 0;
             }
             if (args.Length == 2 && args[0] == "--capture") { CaptureWindow(args[1]); return 0; }
+            if (args.Length == 2 && args[0] == "--record-window")
+            {
+                Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
+                RecordWindow(args[1]);
+                return 0;
+            }
             if (args.Length == 4 && args[0] == "--elements-window")
             {
                 target = new IntPtr(Int64.Parse(args[1]));

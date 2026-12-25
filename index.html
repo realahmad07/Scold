@@ -267,9 +267,11 @@
     <p>Record clicks, page addresses and text-field positions in managed Chrome. Field values are excluded and become parameters. Review the steps before saving.</p>
     <button id="record-start" type="button">Record browser workflow</button><button id="record-stop" type="button" disabled>Finish recording</button>
     <details><summary>Record a Windows workflow</summary>
-      <p>Select a window and refresh its controls as you demonstrate each step. Add clicks or parameterized fields. Optionally select a visible completion indicator at the end.</p>
+      <p>Select a window and record a demonstration. Scold watches accessibility events from that window only, stores control names and field parameters, and never records typed text or keystrokes. Finish recording to review a reusable skill. Apps without accessibility events can use the guided control builder.</p>
       <button id="windows-record-list" type="button">List windows</button>
       <select id="windows-record-window" aria-label="Windows workflow target"><option value="">Choose a window…</option></select>
+      <button id="windows-record-demo" type="button">Record demonstration</button>
+      <button id="windows-record-finish" type="button" disabled>Finish recording</button>
       <button id="windows-record-capture" type="button">Inspect controls</button>
       <select id="windows-record-control" aria-label="Windows workflow control"><option value="">Choose a control…</option></select>
       <label>Field parameter name<input id="windows-record-parameter" maxlength="40" placeholder="field_1"></label>

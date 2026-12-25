@@ -50,6 +50,22 @@ test('Windows workflows resolve unique fresh controls and keep values out of sav
   assert.throws(()=>desktop.actionFor(step,[control],{}),/Provide/);
   assert.equal(desktop.needsReview({name:'Submit form'}),true);
 });
+test('Windows demonstration recording keeps control events and parameter names but never field values', () => {
+  const workflow = desktop.recordedDesktopWorkflow('Fixture App', [
+    {type:'field',name:'Reference field',role:'Edit',automationId:'ref',value:'private typed text'},
+    {type:'click',name:'Save',role:'Button',automationId:'save'},
+    {type:'field',name:'Password',role:'Edit',automationId:'password',value:'do not keep'},
+    {type:'field',name:'Secure entry',role:'Edit',automationId:'creditCardNumber',value:'do not keep'},
+    {type:'click',name:'Save',role:'Button',automationId:'save'}
+  ]);
+  assert.deepEqual(workflow.steps, [
+    {type:'type',name:'Reference field',role:'Edit',parameter:'field_1',automationId:'ref'},
+    {type:'click',name:'Save',role:'Button',automationId:'save'},
+    {type:'click',name:'Save',role:'Button',automationId:'save'}
+  ]);
+  assert.equal(JSON.stringify(workflow).includes('private'),false);
+  assert.equal(JSON.stringify(workflow).includes('do not keep'),false);
+});
 test('decision benchmark covers held-out routes and grades tool arguments', () => {
   const items=decisionCases();
   assert.equal(items.length,240);
