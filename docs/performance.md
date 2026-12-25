@@ -1,5 +1,11 @@
 # Performance and decision quality
 
+## Latest bounded checks
+
+The saved Groq Qwen 3.8 27B configuration passed 8 of 8 synthetic planning cases at corpus offset 80 on 25 December 2026. Three cases made a model request and five used local routes. Median planning time was below 1 ms and p95 was 446 ms, with no retries or provider failures. No planned actions were executed. This small sample does not establish full-task speed or general accuracy.
+
+The local automated suite passed 224 checks and the isolated Electron profile launch and restart passed. A strict WPF fixture run stopped on its first case because the text field lacked a native background handle. An exploratory UI Automation value-set activated the target window and was discarded. Strict background mode still stops on this case. See [launch readiness](launch-readiness.md) for the packaged build and comparison procedure.
+
 ## Additional Windows checks
 
 The final automated suite passed 146 checks. A repeated live browser run exposed a redundant planning round after the page heading had already been read. Explicit managed page-heading requests now use a local navigation route and return the observed heading after the existing preview approval. The focused Windows recheck passed in 3.8 seconds. The Groq account reached its daily request limit during that recheck, so the local route was verified without a model call. Earlier live chat, document, stop, and desktop tests used Groq.

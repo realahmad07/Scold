@@ -12,6 +12,13 @@ const { waitForJsonLine } = require('../benchmarks/fixture-results');
 const workflow = require('../desktop-workflow');
 const { percentile } = require('../quality-metrics');
 const root = path.resolve(__dirname,'..'), work = path.join(root,'work');
+function sourceRevision() {
+  try {
+    const revision = execFileSync('git',['rev-parse','--short','HEAD'],{cwd:root,encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','ignore']}).trim();
+    const changes = execFileSync('git',['status','--porcelain'],{cwd:root,encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','ignore']}).trim();
+    return revision + (changes ? '-dirty' : '');
+  } catch { return 'unknown'; }
+}
 const option = (name, fallback) => process.argv.find(x => x.startsWith('--' + name + '='))?.split('=').slice(1).join('=') || fallback;
 const count = Math.min(1000, Math.max(1, Number(option('count','240')) || 240));
 const label = String(option('machine','local')).replace(/[^a-zA-Z0-9_-]/g,'').slice(0,40) || 'local';
@@ -144,7 +151,7 @@ async function main() {
   } finally { fixture.kill(); }
   const times = rows.map(r => r.elapsedMs), first = rows.map(r => r.firstActionMs).filter(Number.isFinite);
   const report = {scope:'Native UI Automation on a disposable Windows fixture; no model inference or third-party app benchmark',
-    started,fixture:fixtureKind,controlMode,dispatchMode,machine:label,os:os.release(),arch:os.arch(),cpu:os.cpus()[0]?.model,requested:count,executed:rows.length,
+    started,revision:sourceRevision(),fixture:fixtureKind,controlMode,dispatchMode,machine:label,os:os.release(),arch:os.arch(),cpu:os.cpus()[0]?.model,requested:count,executed:rows.length,
     passed:rows.filter(r=>r.passed).length,medianMs:percentile(times,.5),p95Ms:percentile(times,.95),
     firstActionMedianMs:percentile(first,.5),firstActionP95Ms:percentile(first,.95),
     controlDiscoveryMedianMs:percentile(rows.map(r=>r.controlDiscoveryMs),.5),
