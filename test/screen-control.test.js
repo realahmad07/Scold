@@ -124,6 +124,11 @@ test('full-screen target discovery, capture and action dispatch use the selected
     isEmpty: () => false,
     getSize: () => ({ width: 1600, height: 900 }),
     toBitmap: () => pixels,
+    resize: ({ width, height }) => ({
+      getSize: () => ({ width, height }),
+      toBitmap: () => Buffer.alloc(width * height * 4),
+      toDataURL: () => 'data:image/png;base64,preview'
+    }),
     toDataURL: () => 'data:image/png;base64,preview'
   };
   const screenSources = [{
@@ -192,8 +197,8 @@ test('full-screen target discovery, capture and action dispatch use the selected
   const capture = await handlers.get('fluffy:desktop:capture-screen')(null, 'display-7');
   assert.equal(capture.scope, 'screen');
   assert.equal(capture.name, 'Entire display (full screen)');
-  assert.equal(capture.width, 1600);
-  assert.equal(capture.height, 900);
+  assert.equal(capture.width, 1024);
+  assert.equal(capture.height, 576);
 
   const sender = { id: 7, isDestroyed: () => false, send: (channel, value) => actionProgress.push({ channel, value }) };
   const result = await handlers.get('fluffy:desktop:execute-actions')( { sender }, {
