@@ -1,6 +1,6 @@
 # Fluffy Scold
 
-See [Workflow learning and agent capabilities](docs/workflow-learning.md) for recording and replay, cloud workspaces, parallel work, task management and model routing.
+See [Workflow learning and agent capabilities](docs/workflow-learning.md) for recording and replay, cloud workspaces, parallel work, task management and model routing. See [Meeting assistant](docs/meeting-assistant.md) for the tested calendar-link detection layer and platform-specific work still required for live call attendance.
 
 > **Download for Windows:** [Get the latest Scold installer](https://github.com/realahmad07/Scold/releases/latest/download/Scold-Setup.exe)
 
