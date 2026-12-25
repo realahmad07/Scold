@@ -1,6 +1,6 @@
 {
   "name": "fluffy-scold",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A floating Windows desktop agent with voice and connected tools.",
   "main": "main.js",
   "author": "Fluffy Scold contributors",
@@ -14,7 +14,9 @@
   },
   "dependencies": {
     "docx": "^9.19.0",
+    "electron-updater": "^6.8.11",
     "exceljs": "^4.4.0",
+    "jszip": "^3.10.2",
     "mammoth": "1.13.1",
     "pdfjs-dist": "6.5.438",
     "pptxgenjs": "^4.0.1"
@@ -26,6 +28,8 @@
   "build": {
     "appId": "io.github.realahmad07.fluffyscold",
     "productName": "Fluffy Scold",
+    "artifactName": "Scold-Setup.${ext}",
+    "publish": [{ "provider": "github", "owner": "realahmad07", "repo": "Scold" }],
     "extraResources": [
       {
         "from": "cloud/apps-script",

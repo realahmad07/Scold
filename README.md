@@ -16,25 +16,31 @@ See [performance and decision quality](docs/performance.md) for the Skydive comp
 - Customize the floating companion with a local PNG, GIF, or WebP image, choose its size, and control motion and status labels in Settings.
 - Dictate locally with an installed Windows speech recognizer and optionally hear replies through a local voice.
 - Start **Voice conversation** from the task settings menu for continuous listening, spoken progress and replies, and spoken stop or redirect commands. Type in the same conversation at any time. Stable interim transcripts may be sent to the configured model for planning. Actions wait for the final utterance.
-- Choose OpenAI, Anthropic, Gemini, Groq, an OpenAI-compatible endpoint, or a local model. Gemini and Groq API keys are encrypted by the Windows app. Transient provider errors use bounded backoff; Gemini high-demand responses offer a fresh-preview retry without repeating desktop actions.
+- Choose Groq, OpenAI, Anthropic, Gemini, an OpenAI-compatible endpoint, or a local model. New installations default to Groq Qwen 3.8 27B. API keys are stored separately using Windows secure storage. Transient provider errors use bounded backoff.
 - Scold plans directly with the main model by default. In Settings, optionally choose a distinct fast decision model and a distinct vision verifier from the same provider. The desktop planner cites visible evidence of completion; a configured separate verifier checks it independently.
 - Run longer adaptive workflows in resumable planning sessions. The model selects the next tool or desktop interaction based on the goal and observed results. Long tasks continue through saved checkpoints; desktop tasks save the goal, target display/window, progress, and pending directions locally. They can resume after an app restart; an interrupted action batch is inspected before the model decides whether to continue.
 - Scold can replan after a failed step or an unchanged desktop image. It limits recovery attempts and stops before repeating the same action on an unchanged screen. YouTube searches can retry a corrected query and playback is checked for advancing time.
 - Animate Fluffy's companion differently while researching, reading, writing, waiting for a model, working, or paused; reduced-motion settings are respected.
 - Automate Chrome or Edge through a dedicated browser profile: search the web or YouTube, inspect pages, click visible controls, type into safe fields, manage tabs, and control media.
+- Keep browser tasks isolated in separate managed sessions. Background Chromium does not take focus from the user's usual browser profile.
 - Completed desktop tasks include expandable timing for capture, analysis and actions, excluding your review time.
 - Ask Scold to find and play a named YouTube song. The configured model interprets the request and visible titles, including spelling variants, and can suggest one revised search. Scold reports whether playback was verified.
 - Open installed desktop applications by name using known Windows paths or Start Menu shortcuts.
 - Computer control can target an entire selected display or one app window. It supports pointer actions, typing, scrolling, keyboard shortcuts, and app switching (for example Alt+Tab), then captures a fresh preview for the next decision.
 - Desktop previews gather Windows accessibility labels and control bounds alongside the screenshot. Labels may be partial when Windows responds slowly. Scold can use these labels to locate a search box or result, and falls back to screenshot coordinates when the app does not expose a usable label. Expand **Accessibility labels included with preview** to inspect the labels before sharing.
+- For an app-window task, **Use background app controls when supported** lets Scold use Windows UI Automation patterns without bringing that app forward. Some Chromium and Electron controls expose labels and bounds but no action patterns; Scold checks the target again and uses native input in the selected window, which may bring that app forward.
 - Ask the agent to choose a local file or folder, read supported documents, open an app or web page, and work through a multi-step plan.
 - Create editable documents, presentations, and spreadsheets in the conversation. Save them as Word, PDF, text, Markdown, PowerPoint, or Excel files as appropriate.
 - Choose a working folder and ask the agent to create files there. It can also propose replacements for text, Markdown, CSV, and JSON files for your approval.
 - Connect to an open Word, Excel, or PowerPoint file. Preview text, approve edits in the conversation, and save the file when ready.
 - Copy text to the Windows clipboard or use clipboard text as the starting point for a task.
 - Choose Ask first, Act and report, or Plan only. The configured model makes a fresh decision for every request: answer in chat, use connected tools, or operate the Windows desktop. The selected work method guides the decision but does not restrict it. Screen previews are requested only when desktop state is relevant, and each preview requires approval before sharing. Scold can be steered at checkpoints, paused for manual takeover, and resumed. Potentially sensitive actions are handed back for human handling.
-- Start a new conversation from the sidebar, restore archived chats and unsent drafts from History, and clear conversations, drafts, recent activity, and saved task checkpoints without removing Spaces, model settings, API keys, or files. Open Settings → Local conversation data → Manage history to review or clear that local history.
+- Save local preferences and reusable skills, export or import skills as JSON, resume task checkpoints, and inspect bounded provider request measurements from **Agent memory and tasks**.
+- Use Outlook, OneDrive, Teams, Slack, Notion and Dropbox from the connector panel. Bring a service access token with the required permissions; connector tokens are encrypted on this PC and expired tokens need to be replaced.
+- Start a new conversation from the sidebar and restore archived chats and unsent drafts from History. Settings → Local conversation data → Manage history clears conversations and chat archives. Spaces, drafts, activity, task checkpoints, model settings, API keys, and files are preserved.
 - Run scheduled cloud tasks, use Gmail and Calendar connectors, and delegate parallel read-only workers. Control cloud tasks from Google Sheets on a phone.
+- Optionally send bounded read-only browser jobs to an independently hosted cloud Chromium worker. This needs a separate Apps Script deployment and a Node host; Scold does not run that service for you.
+- Packaged Windows builds can check GitHub releases and install updates from Settings.
 
 ## Quick start
 
@@ -51,9 +57,15 @@ npm install
 npm start
 ~~~
 
-Click the cloud, open **Settings**, and select a provider and model. For Groq, select **Groq**, paste your `gsk_…` API key into **API key**, and save. Keys are encrypted separately per provider on this PC; leaving the field blank keeps the existing key. A local OpenAI-compatible server can be used without a key when configured for it.
+Click the cloud and open **Settings**. New installations use **Groq** with `qwen/qwen3.8-27b`. Paste your `gsk_…` key into **API key** and save. Existing installations retain their selected provider until changed. Keys are encrypted separately per provider on this PC; leaving the field blank keeps the existing key. A local OpenAI-compatible server can be used without a key when configured for it.
 
-The optional fast decision and vision verifier model names must be available through the selected provider. The vision verifier must accept images. A distinct faster model can reduce latency, but complex requests may need both the quick pass and the full planner. The quick pass has a 3.5 second deadline. Actual speed depends on the provider, workload and Windows response time.
+Pasted keys are saved automatically on this Windows account. Typed keys are saved when you leave the field or close Settings. Use **Save settings** to activate changes to the selected provider or model. Chat resets preserve the separate provider key files.
+
+For a one-time reset of Scold's local chats, drafts, Spaces, activity, and task checkpoints, quit Scold and run `npm start -- --reset-local-data` from the project folder. Settings and provider keys are retained. The app creates a fresh, empty chat database when needed. Start normally afterward with `npm start`. The managed browser profile is separate and remains untouched.
+
+The Groq Qwen adapter uses fast inference for routine planning and verification, with low reasoning for recovery. It validates plans before execution and makes one repair attempt for malformed output. Groq rate limits are surfaced promptly when the provider requests a longer wait. The model is a [Groq preview](https://console.groq.com/docs/model/qwen/qwen3.8-27b), and availability and limits depend on the account. Select Gemini or another configured provider in Settings if needed. No automatic provider switch occurs.
+
+The optional fast decision and vision verifier model names must be available through the selected provider. The vision verifier must accept images. A distinct faster model can reduce latency, but complex requests may need both the quick pass and the full planner. The quick pass has a 3.5 second deadline. Actual speed depends on the provider, workload and Windows response time. See [performance measurements](docs/performance.md).
 
 Open **Settings** and expand **Corner companion appearance** to choose an image or restore the built-in cloud. Drag the handle beneath the cloud to move it. The app remembers its position and appearance on this PC.
 
@@ -63,56 +75,30 @@ For continuous conversation, open the composer settings and select **Start voice
 
 ## Try a task
 
-Use these as starting prompts. Replace the bracketed parts with your goal and choose the matching work method in the existing task settings.
+Open Scold from the cloud icon or press **Ctrl+Shift+Space**. Type a request or start **Voice conversation** from the composer settings. Choose **Ask first**, **Act and report**, or **Plan only** in the task settings.
 
-### Full desktop and cross-app work
+| Task | Example prompt |
+| --- | --- |
+| Research | Research [topic] using official sources and create a short briefing with links. |
+| Browser | Search YouTube for [song] by [artist], play the best match, and verify playback. |
+| Documents | Create a Word report about [topic] with a summary and action items. |
+| Spreadsheets | Analyze the selected spreadsheet, check missing values, and create a summary table. |
+| Office | Select an open Word file with **Office**, then replace [old text] with [new text]. |
+| Desktop | Select an app window or display, then ask Scold to find [item] and report what it sees. |
+| Voice | Start a task, say "stop", then give a new direction or resume. |
 
-Select **Full desktop & app control**, choose **Entire display**, and start with **Ask first** for an unfamiliar workflow.
+For desktop work, select **Full desktop & app control** and choose the target. Review each preview before sharing it with the model. **Take control** pauses work so you can use the app; **Return control to Fluffy** resumes from a fresh preview. Office edits and file replacements require review. Cloud tasks require the separate setup described in [Cloud tasks](docs/cloud-agents.md).
 
-- “On this display, open the browser, find the official documentation for [topic], then switch to [app] and prepare a short summary. Verify the final screen before finishing.”
-- “Organize the open windows for my [project]. Use Alt+Tab to move between apps, identify the relevant files, and tell me before changing or closing anything.”
-- “In the app currently on screen, complete [task]. Work in small steps, re-check the display after each batch, and stop before sending, publishing, buying, deleting, or changing security settings.”
-- “Help me debug the error visible on my screen. Inspect the app, switch to its documentation if needed, and guide me through the fix.”
+See the [workflow guide](docs/workflows.md) for modes, file selection, exports, voice, and recovery.
 
-### Take over and steer
-
-- “Pause here. I want to take control and make a few changes myself.”
-- “Continue from the current screen. Check what changed while I was in control; do not repeat the previous action unless it is still required.”
-- “Change direction: use [different app/method] instead, and keep the original goal.”
-- “Stop before the final submission. Show me what remains for review.”
-
-The **Take control** button pauses at a safe checkpoint and hides the chat so you can work in the selected app. Reopen Fluffy and choose **Return control to Fluffy** to resume. You can type a new direction in the task message area while a desktop task is waiting for its next decision.
-
-### Browser, files, and Office
-
-- “Research [topic] using current official sources, compare the evidence, and create a structured briefing with source links.”
-- “Choose a folder, inspect [file], and prepare a Word report in that folder. Show me the proposed content before replacing anything.”
-- “Create a spreadsheet with [columns], formulas, and a summary sheet. Check the totals before you finish.”
-- “Choose an open Word file with **Office**, then replace [old text] with [new text]. Preview the edit and wait for my approval before saving.”
-- “Search YouTube for [artist and title] and play the closest matching result. Tell me whether playback was verified.”
-
-### Create and organize work
-
-- “Create a six-slide presentation explaining [topic] for [audience]. Include speaker notes and a clear conclusion.”
-- “Analyze the dataset I choose. Explain its columns, find missing or unusual values, calculate key summaries, and create a report.”
-- “Create a Space called [project name] and save these project rules and goals as its context.”
-- “Use the text on my clipboard to draft [type of response], then show me the result before copying it.”
-
-### Direct computer commands
-
-In full-display mode, coordinates refer to the selected display preview. Examples include “click at 240, 160,” “double click at 240, 160,” “scroll down at 400, 500,” “drag from 100, 120 to 400, 120,” “press Ctrl+F,” and “press Alt+Tab.” Use the preview dimensions shown in the task.
-
-Computer control is an iterative screenshot/action workflow, not a continuous video stream. Each share sends the selected screen image to the configured model. Scold checkpoints after up to 32 desktop input actions; it saves progress and pauses so the task can continue in another segment. The application can resume saved desktop tasks after restart, but the Windows PC and Scold must be running for local computer actions.
-
-The agent creates editable artifacts in the conversation. Use **Save file** to choose the destination and format. Spreadsheet cells can be edited as tab-separated rows. Presentation cards include slide titles, bullets, and speaker notes.
 
 ## Providers and data
 
 The included adapters support OpenAI, Anthropic, Google Gemini, Groq, OpenRouter and other OpenAI-compatible endpoints, plus local OpenAI-compatible servers such as Ollama. Choose **Groq** in Settings to save a Groq API key (stored separately and encrypted by Windows secure storage). Its default model is `qwen/qwen3.8-27b`, which supports text, images and tool use; model access and limits depend on your Groq account. Leave the key field blank to keep the saved key.
 
-Conversation text is sent to the configured provider when planning. Selected file or folder content is shown before it is sent. On-screen control can capture the chosen app window or entire display for local preview and sends each fresh preview only after you approve it. Scold hides its own chat and corner companion during full-display capture/actions so they do not obstruct the target app. Speech recognition runs locally, and its resulting text becomes part of the conversation when you send it. Conversation history and editable artifacts are stored locally in the app.
+Conversation text is sent to the configured provider when planning. Selected file or folder content is shown before it is sent. On-screen control can capture the chosen app window or entire display for local preview and sends each fresh preview only after you approve it. Scold hides its own chat and corner companion during full-display capture/actions so they do not obstruct the target app. Speech recognition runs locally, and its resulting text becomes part of the conversation when you send it. Conversations and archives are stored in the local `chats.sqlite` database. Existing chat history migrates from renderer storage on first launch. Editable artifacts remain local to the app.
 
-The local connector reads text, Markdown, CSV, JSON, Word, text-based PDF, and Excel files up to 15 MB. Scanned PDFs need OCR outside the app. Browser automation reads pages from a dedicated Chrome or Edge profile and can interact with visible links, buttons and safe text fields. Page content is shown for local review before it is sent to the configured model. Passwords, payment details and one-time codes are not entered by browser automation. Hosted Google Drive and Calendar connectors are not included in this release.
+The local connector reads text, Markdown, CSV, JSON, Word, text-based PDF, and Excel files up to 15 MB. Scanned PDFs need OCR outside the app. Browser automation reads pages from a dedicated Chrome or Edge profile and can interact with visible links, buttons and safe text fields. Page content is shown for local review before it is sent to the configured model. Passwords, payment details and one-time codes are not entered by browser automation. The optional cloud runner includes Google Drive and Calendar connectors. The Windows connector hub supports Outlook, OneDrive, Teams, Slack, Notion and Dropbox using user supplied account tokens.
 
 Folder output supports new DOCX, PDF, TXT, Markdown, PPTX, and XLSX artifacts. Text, Markdown, CSV, and JSON files can be created or replaced after reviewing the proposed content. Replacing an existing file always requires approval. Clipboard text is shown for approval before it is sent to the model.
 
@@ -130,13 +116,17 @@ The installer is written under the project’s dist folder. The build is unsigne
 
 The cloud runner is a separately configured Google Apps Script project. It supports scheduled tasks, Gmail and Calendar actions, parallel workers, and mobile commands through a Google spreadsheet. Follow the [cloud setup and workflows](docs/cloud-agents.md) guide to activate it.
 
+Read-only cloud computer jobs need an additional independently hosted process. See [Cloud computer worker setup](docs/cloud-agents.md#optional-cloud-computer-worker). The project includes source for the queue endpoint and worker, but no hosted service or Chromium runtime is included.
+
 ## Documentation
 
 - [Architecture](docs/architecture.md) explains the processes, modules, and data flow.
 - [Workflows](docs/workflows.md) includes the expanded **Try a task** guide, task modes, file selection, exports, voice, browser automation, and full-desktop control.
 - [Browser automation](docs/browser-automation.md) explains the managed browser profile, supported actions, privacy and safety limits.
 - [Development guide](docs/development.md) covers setup, extension points, and packaging.
+- [Windows releases](docs/releases.md) covers the desktop installer, update files, and publishing.
 - [Cloud tasks and mobile control](docs/cloud-agents.md) covers setup, scheduling, connectors, and parallel workers.
+- [Implementation roadmap](docs/implementation-roadmap.md) lists all 39 requested capabilities with current limits and setup dependencies.
 - [Competitive review](docs/competitive-review.md) compares Scold with Claude Cowork, OpenAI Skydive, OpenAI Dots and Meta Muse, with a capability-by-capability roadmap.
 
 ## License

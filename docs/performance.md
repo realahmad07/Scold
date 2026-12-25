@@ -1,5 +1,218 @@
 # Performance and decision quality
 
+## Additional Windows checks
+
+The final automated suite passed 146 checks. A repeated live browser run exposed a redundant planning round after the page heading had already been read. Explicit managed page-heading requests now use a local navigation route and return the observed heading after the existing preview approval. The focused Windows recheck passed in 3.8 seconds. The Groq account reached its daily request limit during that recheck, so the local route was verified without a model call. Earlier live chat, document, stop, and desktop tests used Groq.
+
+The live Scold interface handled synthetic voice stop and redirect events with Groq in 37.4 seconds, including a 35-second pacing wait. The native Windows recognizer initialized separately. Spoken recognition accuracy was not measured.
+
+The native Office helper passed disposable Word, Excel and PowerPoint tests in 14.7, 12.2 and 14.1 seconds respectively. Each test listed and read its fixture, prepared and applied an edit, rejected a stale edit, saved and read the result. These timings include starting Office. No existing Office documents were used.
+
+Run the Office check with .\scripts\smoke-office.ps1 -Live after closing other Office applications. The script creates disposable documents under work/. Live cloud and connector checks still require configured external accounts.
+
+## Windows integration recheck
+
+The isolated Windows integration run passed all six scenarios with the saved Groq configuration. It exercised the workspace menu, chat through the Windows composer, an editable document, a managed browser against a local page, stopping a plan and sending a follow-up, and clicking and verifying a button in a disposable window. The Windows speech recognizer initialized in 1.5 seconds. No speech transcript was stored or sent for that initialization check.
+
+| Scenario | Elapsed |
+| --- | ---: |
+| Workspace menu | 5.6 s |
+| Groq chat through the composer | 5.2 s |
+| Editable document | 40.0 s |
+| Managed browser task | 48.8 s |
+| Stop and follow-up | 81.9 s |
+| Desktop click and verification | 87.3 s |
+
+The harness waits 35 seconds between selected live requests to reduce rate-limit pressure. These waits are included in the table. Scold reported 3.2 seconds of capture, 1.5 seconds of analysis and 2.7 seconds of actions across two desktop previews, excluding review waits. The run used synthetic content and a local browser fixture. It did not test spoken recognition accuracy or access a personal account.
+
+Earlier attempts exposed a Groq stream failure, invalid vision JSON, a missing manual handoff method and a mismatch between window previews and input coordinates. Scold now retries a failed Groq stream without streaming, repairs invalid desktop plans once, uses the native window frame, and retries an accessibility scan that contains only window controls. The automated suite passed 144 of 144 checks after these changes.
+
+The measurements below describe earlier revisions and runs. They do not include the latest background UI Automation, connector, cloud worker, skill portability and CI changes. The latest working tree has not been run through that historical benchmark, so these numbers are not a claim about the new features.
+
+## Current scenario pass
+
+The latest local suite passed **135/135 tests** in 26.0 seconds while the isolated browser and Electron export checks were also running. A four-worker run took 25.6 seconds, so the test concurrency setting was left unchanged. The native Windows helpers compiled. The latest browser smoke pass covered navigation and reading (1,607 ms), typing and clicking (170 ms), following a link (139 ms), and tab lifecycle (193 ms). The latest artifact smoke pass rendered TXT, Markdown, DOCX, PDF, PPTX and XLSX successfully. A live Scold task opened the installed Notepad window, and the launch regression verifies Windows receives only Notepad's fixed AppsFolder identifier.
+
+The credential-persistence test encountered a transient Windows `EPERM` during atomic key replacement. Provider keys, settings and agent-state writes now share a bounded retry for short `EPERM`, `EBUSY` and `EACCES` rename locks without deleting the prior file. The lock-recovery case passed, and the persistence tests passed ten consecutive repeat runs. Text file replacement now stages a sibling temporary file and renames it into place; a simulated write failure left the previous file intact. Three full-suite repeats before the newest scenario coverage passed 116/116 in 3.81–4.15 seconds; the latest expanded suite passed 135/135.
+
+Eager document-parser loading added 719 ms to requiring `documents.js`. Mammoth and ExcelJS now load only when importing DOCX or XLSX. The same module require took 14 ms afterward; in-memory DOCX and XLSX import fixtures both passed. This measures module load time, not full application startup.
+
+Additional deterministic coverage checks streaming response chunks and error sanitization, decision-cache read-only eligibility and expiry, offline command parsing, browser task isolation and tab bounds, and connector HTTPS routes, validation and token handling. These tests use local fixtures and mocked network responses; they are not live provider or account tests.
+
+## Latest Groq and Windows recheck
+
+The saved Groq key passed minimal live JSON requests in 306 ms and 381 ms after the latest relaunch. An initial unpaced pass accepted 7 of 11 scenarios: three requests hit the account's reported 1,000 output-tokens-per-minute limit, and the visual model described a visible `DRAFT` label as “likely saved.” The verifier now rejects hedged draft evidence. Ordinary planner output is capped at 384 tokens, recovery at 512, and long writing or multi-slide requests at 768; generic Groq calls default to 512, with smaller caps for fast decisions, visual checks and media selection. The presentation cap was raised after a live 384-token plan returned only two of three slides.
+
+In the latest paced stress pass, all 11 scenarios were correct with no provider errors. Requests were spaced 35 seconds apart, outside the timings below. The run used a local controlled browser and rendered artifacts in memory. On a separate held-out pass, chat, song planning, document export, desktop routing, visual verification and media selection passed. Search returned an empty model response once; the isolated retry passed with one request. These are single samples, not percentile claims; song results were synthetic and nothing was played.
+
+| Live stress scenario | Result | Elapsed | Model HTTP requests |
+| --- | ---: | ---: | ---: |
+| Explanation | 1/1 | 1,469 ms | 1 |
+| Web search plan and local browser | 1/1 | 623 ms | 1 |
+| Three-slide presentation and render | 1/1 | 3,474 ms | 1 |
+| Spreadsheet and render | 1/1 | 718 ms | 1 |
+| Document and render | 1/1 | 498 ms | 1 |
+| App-open route | 1/1 | 1 ms | 0 |
+| Clipboard plan | 1/1 | 544 ms | 1 |
+| Selected-desktop route | 1/1 | 1 ms | 0 |
+| Task recovery | 1/1 | 563 ms | 1 |
+| Browser navigation plan | 1/1 | 431 ms | 1 |
+| Visual check | 1/1 | 448 ms | 1 |
+
+Held-out single-sample timings were chat 530 ms, song planning 429 ms, document plus DOCX export 3,565 ms, desktop routing 1 ms, visual verification 414 ms and synthetic media selection 12 ms. The initial search sample failed after two model calls with an empty response; a focused retry completed correctly in 1,797 ms and one model request. This was not a rate limit and did not reproduce on retry.
+
+The native Windows helper was exercised against a disposable local window: UI Automation filled its test textbox and invoked its test button while the target stayed in the background, and the window-capture command returned a valid PNG. This validates the helper in isolation. Live Scold composer input remains unverified because the Computer Use helper repeatedly mapped clicks to the foreground ChatGPT Chrome window, even after fresh capture and recovery. No live Scold task or microphone input was sent.
+
+An earlier Windows UI inspection confirmed the key appeared saved in Settings. After the latest relaunch, the Computer Use helper would not open the chat or focus its composer: it mapped companion clicks outside the window or onto the foreground ChatGPT Chrome window, even after activation and a fresh capture. No prompt was sent and no live desktop action or microphone test was performed in that pass. This is a window-focus blocker in the test environment, so these results do not establish end-to-end Windows task completion.
+
+A five-sample local planner run with a simulated 100 ms model delay returned correct plans in every case. Explanations measured 103.9 ms current versus 105.8 ms baseline; document planning plus DOCX render measured 114.3 versus 120.0 ms. Repeated search averaged 0.2 requests per run after decision caching (0.1 ms median, 102.1 ms p95). The explicit desktop route used zero fixture requests and completed in 0.1 ms p95. These fixture timings do not measure live inference or real desktop execution.
+
+The local execution runner used ten repetitions and a simulated 100 ms model delay. These timings compare the runner before and after its terminal verification shortcut. They do not represent real provider latency or Windows action time.
+
+| Local scenario | Previous median / p95 | Current median / p95 | Calls per run |
+| --- | ---: | ---: | ---: |
+| Document | 205.6 / 232.0 ms | 101.9 / 102.8 ms | 2 → 1 |
+| Verified playback | 201.5 / 202.3 ms | 101.0 / 103.0 ms | 2 → 1 |
+| Multi-step | 201.0 / 201.7 ms | 201.0 / 202.2 ms | 2 → 2 |
+| Interrupt | 0.2 / 0.5 ms | 0.3 / 0.5 ms | 1 → 1 |
+
+The baseline live Groq stress sweep used synthetic prompts, one sample per case and no private screen data. All 11 decisions were judged correct. Planning and in-memory exports ranged from 1 ms for the no-call desktop route to 2,812 ms for the presentation case. Presentation and spreadsheet plans used two HTTP requests; the benchmark does not record whether that was a plan repair or another provider request. The web case also navigated a local headless browser fixture. The app, clipboard and desktop cases measured route planning only and did not open an application, read the clipboard, or click the desktop. Later repeats exposed a visual false positive and provider quota sensitivity; see the follow-up below.
+
+| Live scenario | Time | HTTP requests | Result |
+| --- | ---: | ---: | --- |
+| Chat | 465 ms | 1 | Correct |
+| Web search plus local fixture | 476 ms | 1 | Correct |
+| Presentation and PPTX render | 2,812 ms | 2 | Correct |
+| Spreadsheet and XLSX render | 1,348 ms | 2 | Correct |
+| Document and DOCX render | 558 ms | 1 | Correct |
+| Open-app route | 574 ms | 1 | Correct route only |
+| Clipboard route | 267 ms | 1 | Correct route only |
+| Desktop route | 1 ms | 0 | Correct route only |
+| Recovery | 514 ms | 1 | Correct |
+| Navigation | 366 ms | 1 | Correct route only |
+| Visual verification | 479 ms | 1 | Correct |
+
+This one-run provider sample is useful for finding obvious failures, not for a stable median or a head-to-head speed claim. Real microphone interaction, an actual app-window action, external playback, and the hosted cloud worker were not exercised.
+
+### Follow-up stress rechecks
+
+A five-second-paced repeat returned 9 correct decisions out of 11. It exposed the visual verifier marking a screen that only said “DRAFT” as saved. The verifier now treats a draft label alone as insufficient evidence. A live rerun returned `complete: false` in 1,576 ms. The saved-draft affirmative case remains valid in a local regression test.
+
+The same repeat's Notepad planning request failed once, then passed in isolation in 1,454 ms. Scold now recognizes “Open Notepad on Windows.” as an explicit app launch and routes it locally in 3 ms with zero model calls. A benchmark sweep at 1.2-second pacing exceeded the account's reported 1,000 output-token-per-minute limit: Groq returned HTTP 429, with 800 tokens used and 768 requested. The long retry was over Scold's task deadline. That fast sweep is not an accuracy measurement.
+
+Two other apparent failures were test expectation errors. The planner selected `research_sources` for a research request, which is a supported tool; the benchmark now accepts it alongside browser search. The recovery prompt omitted the library name, and Scold correctly asked for clarification; the benchmark now names the New York Public Library. A full live sweep has not been repeated after these harness corrections because the current quota makes a rapid pass unreliable. No private screen data was sent. After relaunch, a compact-window Settings close button overlapped the Windows title-bar control area. The dialog now marks its controls as non-drag regions and reserves the title-bar strip in its heading. Pointer close was verified in both compact and maximized layouts; maximize, restore, minimize, and shortcut restore also worked.
+
+## December 24 execution and interruption testing
+
+The execution loop now skips an additional model verification call for a single completed artifact or verified playback when the plan explicitly ends there. Multi-step work and contradictory evidence still require verification. Desktop inputs are dispatched individually, with a stop or redirect check between inputs. An input already dispatched to Windows may finish before the stop takes effect. This improves interruption boundaries at the cost of extra native-helper launches for batches.
+
+Explicit commands targeting the selected Windows app or Windows desktop can enter the screen agent without a routing-model call. Screen selection, preview, and action checks still apply. General requests continue through the planner.
+
+Groq planning uses a 768-token output limit for routine calls. Invalid JSON gets one locally validated repair, and short reported rate-limit waits of up to six seconds may be retried once. Longer waits and requests exceeding the reported token limit are surfaced to the user. Provider latency and quota remain outside the app's control.
+
+### Results
+
+The complete automated suite passed 104 of 104 tests. A real headless browser passed local navigation, typing, clicking and tab lifecycle checks. In-memory TXT, Markdown, DOCX, PDF, PPTX and XLSX exports passed format smoke checks.
+
+The local execution benchmark used ten runs with a simulated 100 ms model delay. These are fixture timings, not live API timings.
+
+| Scenario | Previous median | Updated median | Model calls per run |
+| --- | ---: | ---: | --- |
+| Document | 203.2 ms | 101.3 ms | 2 → 1 |
+| Verified playback | 202.3 ms | 101.7 ms | 2 → 1 |
+| Multi-step | 203.1 ms | 202.8 ms | 2 → 2 |
+| Interrupt | 1.1 ms | 1.0 ms | 1 → 1 |
+
+The live stress pass covered 11 synthetic decisions. Seven passed on that pass. Clipboard, recovery and navigation each passed a subsequent single recheck. The desktop model route was inconsistent and sometimes returned an invalid plan or refused the route. The explicit desktop fast route then passed three local routing checks with zero API calls. This does not measure completion of a real Windows action.
+
+Live requests also encountered HTTP 429 responses, including a reported 1,000-token-per-minute limit, and HTTP 400 JSON-generation failures. Runs used different code revisions and pacing, so they do not establish an overall live speed or accuracy improvement. Synthetic visual verification and in-memory document exports were tested. Real microphone recognition, physical desktop actions and external playback were not exercised in this stress pass.
+
+Reproduce the local checks from the repository root with
+
+~~~powershell
+npm test
+node scripts/benchmark-execution.js
+node scripts/smoke-browser.js
+.\node_modules\electron\dist\electron.exe scripts/smoke-artifacts.js
+~~~
+
+The opt-in live stress runner uses the saved provider key locally and may incur charges. Reports are written to the ignored work directory.
+
+~~~powershell
+.\node_modules\electron\dist\electron.exe scripts/benchmark-groq.js --live --phase=after --suite=stress --runs=1 --pace=10000 --diagnostics
+~~~
+
+## Groq Qwen speed upgrade
+
+The Windows app defaults to Groq Qwen 3.8 27B on new installations. Existing installations keep their selection until changed in Settings. The Groq path uses JSON responses, a compact planner prompt and fast inference for routine decisions and visual verification. Recovery uses low reasoning. Recent history and observations have bounded character budgets. Plans are validated before execution, with one repair attempt for invalid output. A long Groq rate-limit wait is surfaced promptly. Provider keys remain separate.
+
+The planner instructions measured 3,053 bytes before and 2,175 bytes after on the same local prompt. Actual request size also depends on history and observations.
+
+### SQLite and held-out evaluation
+
+Chat messages and archives now use a local SQLite database. The renderer batches changes for 250 ms and skips unchanged snapshots. Clearing chat history leaves provider keys and settings intact. Groq planning limits recent context and retains the beginning and end of shortened entries. Invalid plans receive one repair request containing the previous output.
+
+The new held-out prompts cover chat, search, song planning, document creation, desktop routing, visual verification and media selection. Both live arms stopped after three consecutive provider-busy results. Groq returned HTTP 429 for chat, search and song in each arm. No successful task latency or decision accuracy could be measured in this run. The older arm used commit `13300cb` and the updated arm used the working tree before the final context-shortening and chat-write changes.
+
+| Live arm | Completed decisions | HTTP attempts | Median / p95 failed-request time |
+| --- | ---: | ---: | ---: |
+| Original Groq | 0/3 | 9 | 4,065 / 4,146 ms |
+| Updated Groq | 0/3 | 3 | 389 / 706 ms |
+
+Each arm attempted one request per task, with a 10-second pause between tasks excluded from timings. The original arm retried HTTP 429. These figures measure failure handling only. The remaining tasks were skipped when the benchmark stopped. Local scripted workflow tests separately exercise planning, document rendering, visual uncertainty and media selection. They do not measure model decision quality.
+
+Use `--suite=heldout` with the commands below to repeat the held-out comparison when quota is available. The benchmark sends synthetic prompts and images and can incur provider charges.
+
+### Live key recheck
+
+The saved Groq key returned HTTP 200 for the model listing and a minimal completion. The listed model was Qwen 3.8 27B. The following two-run held-out suite used a five-second pause between cases, excluded from latency. HTTP 429 responses are included in the timing percentiles.
+
+| Task | Correct | Errors | Median / p95 |
+| --- | ---: | ---: | ---: |
+| Chat | 1/2 | 1 | 406 / 502 ms |
+| Search plan | 2/2 | 0 | 514 / 604 ms |
+| Song plan | 1/2 | 1 | 214 / 306 ms |
+| Document and DOCX | 0/2 | 2 | 176 / 235 ms |
+| Desktop route | 2/2 | 0 | 316 / 334 ms |
+| Visual verification | 0/2 | 0 | 697 / 698 ms |
+| Media selection | 2/2 | 0 | 1 / 2 ms |
+
+The visual diagnostic found a contradictory completion flag despite evidence that the document was unsaved. The verifier now rejects that contradiction. Two live rechecks passed at 433 and 415 ms. A separate document retry passed and rendered a DOCX in memory in 2,206 ms, including 649 ms of rendering. The media fixture selected the matching artist locally without an API call. Desktop results measure routing only. These tests did not operate the user's desktop or measure full task completion.
+
+### Live measurements
+
+The comparison used the same Windows PC, synthetic prompts and saved provider credentials. The old planner came from commit `13300cb`. Each Groq case ran twice, with a 10-second pause before each request to reduce rate limiting. Pauses are excluded from the times below. Times include planning and, for documents, in-memory DOCX rendering. These small samples are illustrative and cannot establish a reliable speedup.
+
+| Task | Old Groq median / p95 | Updated Groq median / p95 | Correct old / updated |
+| --- | ---: | ---: | ---: |
+| Chat | 804 / 1,162 ms | 438 / 585 ms | 2/2 / 2/2 |
+| Search plan | 289 / 303 ms | 404 / 434 ms | 2/2 / 2/2 |
+| Song plan | 253 / 260 ms | 525 / 559 ms | 2/2 / 2/2 |
+| Document and DOCX export | 1,010 / 1,466 ms | 1,013 / 1,387 ms | 2/2 / 2/2 |
+| Desktop route | 214 / 224 ms | 446 / 601 ms | 2/2 / 2/2 |
+| Visual verification | 529 / 752 ms | 491 / 510 ms | 2/2 / 2/2 |
+| Song result selection | 67 / 126 ms | 190 / 201 ms | 0/2 / 2/2 |
+
+The old song selector chose the wrong artist without calling the model in this fixture. The updated selector checked the artist and made one model request per run. Other cases used one HTTP request per run in the paced comparison. Percentiles use linear interpolation and have only two observations each.
+
+The initial Gemini chat returned in 12.6 seconds once. Subsequent Gemini attempts returned HTTP 429 or timed out, so a dependable Gemini median and a general speedup could not be established. An earlier unpaced Groq run also hit HTTP 429. Provider quotas, network conditions and model availability affect these timings.
+
+A separate controlled search opened a local fixture in a headless managed browser. One run took 497 ms with the old Groq planner and 1,041 ms with the updated planner, including browser navigation. Navigation itself took 67 ms and 65 ms respectively. Browser startup was prewarmed. These runs do not measure real web search or Windows desktop execution.
+
+### Reproduce the live benchmark
+
+The commands below send fixed synthetic prompts and a generated image to the selected provider. They may use paid quota. Keys are read inside Electron from the existing Windows profile and are never printed. The benchmark does not capture private screen content.
+
+~~~powershell
+Start-Process .\node_modules\electron\dist\electron.exe -ArgumentList 'scripts/benchmark-groq.js','--live','--phase=before','--arm=original','--baseline-provider=gemini','--baseline-model=gemini-3.5-flash','--ref=13300cb','--runs=2','--label=gemini-before' -Wait
+Start-Process .\node_modules\electron\dist\electron.exe -ArgumentList 'scripts/benchmark-groq.js','--live','--phase=before','--arm=groq-original','--ref=13300cb','--runs=2','--pace=10000','--label=groq-before' -Wait
+Start-Process .\node_modules\electron\dist\electron.exe -ArgumentList 'scripts/benchmark-groq.js','--live','--phase=after','--ref=13300cb','--runs=2','--pace=10000','--label=groq-after' -Wait
+~~~
+
+Reports are written to `work/groq-benchmark-<label>.json`. Use `--case=search --controlled` to include local headless browser navigation, or `--case=document` for DOCX rendering. The baseline Git revision must exist locally. The report counts HTTP attempts including retries and records failures and timeouts.
+
+## Earlier measurements
+
 ## Skydive reference
 
 OpenAI reports 17x and 26x faster action response on Default and Fastest compared with its earlier computer-use interface using GPT-6.1 Terra. Its OSWorld 2.1 result was about 2 minutes per task versus 11 minutes, with similar accuracy. These are OpenAI's published results on its own system. See [Meet Skydive](https://openai.com/index/meet-skydive/).

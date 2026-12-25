@@ -2,47 +2,12 @@
 
 ## Try a task
 
-Use these prompts as templates; replace the bracketed details with your goal.
+Start with a prompt from the [README](../README.md#try-a-task). Choose **Ask first** to review a plan, **Act and report** to run supported steps, or **Plan only** to inspect a proposal. The selected work method guides the agent.
 
-### Research and deliverables
+For desktop tasks, select an app window or display under **Full desktop & app control**. Review the preview and model destination before sharing. Use **Take control** to work manually and **Return control to Fluffy** to resume with a fresh preview. Scold may pause for sensitive actions. File replacements and Office edits and saves require approval.
 
-- “Research [topic] using current official sources. Compare the findings, identify disagreements, and create a briefing with source links.”
-- “Choose the spreadsheet I want to analyze. Explain its structure, check for missing values, calculate key metrics, and produce a summary.”
-- “Create a six-slide presentation about [topic] for [audience]. Include speaker notes and verify that the story flows.”
+For a stopped task, use the resume control on its task card. If an action was interrupted, inspect the current state before continuing. Voice conversation accepts stop and redirect commands, and typing remains available in the same chat.
 
-### Full desktop and app-to-app work
-
-1. In the composer settings, choose **Full desktop & app control**.
-2. Choose **Entire display** to let Fluffy see the selected monitor, or choose one app under **App windows** to constrain the task to that window.
-3. For a new workflow, choose **Ask before actions**. Review the screenshot and model destination, then choose **Share preview and continue**.
-4. Review the proposed action list and choose **Run these steps**. Fluffy takes a new screenshot after the action batch before planning what to do next.
-
-Try:
-
-- “On this display, open the browser, find the official documentation for [topic], then switch to [app] and prepare a concise summary.”
-- “Use Alt+Tab to move between the open apps. Find the [project] window, inspect its current state, and complete [task] in small verified steps.”
-- “Debug the error visible on screen. Check the app, consult its official documentation in the browser, then return to the app and apply the fix.”
-- “Organize the windows for [project]. Tell me what you plan to close or change before doing it.”
-
-### Steer and take control
-
-- Send a direction while Fluffy is waiting for the next desktop decision: “Change direction: use [different approach] and keep the original goal.”
-- Select **Take control** to pause at a safe checkpoint. Fluffy hides its own chat and corner companion so you can operate the selected app yourself.
-- Reopen Fluffy and select **Return control to Fluffy**. It captures the current display again and continues from the observed state.
-- For sensitive actions, Fluffy hands control back rather than proceeding with sending, publishing, purchasing, deleting, booking, transferring, credential entry, or security/permission changes.
-
-### Files, browser and Office
-
-- “Choose a folder, read [file], and prepare a Word report in that folder. Show the content before writing it.”
-- “Search YouTube for [artist and title] and play the closest match. Report whether playback was verified.”
-- “Choose an open Word document with **Office**, replace [old text] with [new text], preview the edit, and wait for my approval before saving.”
-- “Use the text on my clipboard to draft [response type], then show me the draft before copying it.”
-
-### Recovery and longer tasks
-
-Screen tasks save the prompt, selected target, completed progress, and queued directions in local app storage. A desktop action batch is marked as uncertain before it runs. If Scold closes during that batch, the next launch offers **Inspect and resume**. Fluffy captures the current display and reconciles the state before deciding whether another action is needed; it does not blindly replay the interrupted batch.
-
-A screen task works in segments of up to 32 desktop input actions. At a segment checkpoint, it saves progress and pauses; choose **Return control to Fluffy** to continue in another segment. Tool-planning workflows are separately bounded to 24 planning rounds per segment.
 
 ## Open and speak
 

@@ -38,7 +38,23 @@ Run the offline unit suite with:
 npm test
 ~~~
 
-The Node test runner covers URL validation, browser keyboard normalization, YouTube result scoring, planner tool validation, and desktop key/action parsing including Alt+Tab and full-display coordinate bounds. It does not launch Chrome or perform real clicks. The Windows CI job compiles all native helpers and runs the same suite; use the manual release checklist below to verify live screen capture and real computer control.
+The Node test runner covers planning and recovery, streaming, read-only decision caching, SQLite, provider-key persistence, connector endpoint and token handling with mocked responses, browser-session isolation, document imports, voice interruption, desktop action validation, and workspace file preview/conflict/atomic replacement. It uses local fixtures; it does not use a live provider key or operate a real desktop. `node scripts/smoke-browser.js` separately checks a local headless browser, and `electron scripts/smoke-artifacts.js` renders the supported document formats in memory. Live provider limits, full-screen input, microphone permissions, account connectors and deployed cloud jobs remain manual release checks.
+
+`.github/workflows/windows-ci.yml` installs the locked dependencies, runs the suite, and compiles Windows helpers on pushes and pull requests. It does not use live provider keys or access a user's desktop. See the [capability roadmap](implementation-roadmap.md) for what still needs a device, provider, account or cloud deployment.
+
+### Live Windows integration checks
+
+After building the native helpers and saving a Groq key in Scold, run
+
+~~~powershell
+npm run prestart
+.\node_modules\electron\dist\electron.exe scripts/smoke-live-windows.js --live --desktop --extended
+node scripts/probe-voice.js --live
+~~~
+
+The window check opens an isolated Scold profile and uses synthetic prompts, a local browser page and a disposable desktop window. It sends the prompts and approved fixture previews to Groq, which may incur charges. The script removes its copied encrypted key when it exits. Results are written to work/live-window-smoke.json. The harness waits between selected requests to reduce rate-limit pressure. Use --desktop-only for the focused desktop scenario. Add --inspect-desktop to that command to inspect the fixture capture without running a model task.
+
+The voice probe briefly initializes Windows speech recognition, discards any transcripts and stops as soon as initialization is reported. It does not measure recognition accuracy.
 
 ## Extend the agent
 
