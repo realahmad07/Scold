@@ -101,7 +101,22 @@ For continuous conversation, open the composer settings and select **Start voice
 
 ## Try a task
 
-Try one of these requests. Choose **Ask first**, **Act and report**, or **Plan only** in task settings. Replace bracketed details with your own. For on-screen work, select the app window or display first.
+Open Scold from the cloud icon or press **Ctrl+Shift+Space**. Type a request or start **Voice conversation** from the composer settings. Choose **Ask first**, **Act and report**, or **Plan only** in task settings.
+
+Replace bracketed details with your own topic, app, text, or file. For desktop work, select the target app window or display first.
+
+| Task | Example prompt |
+| --- | --- |
+| Research | Research [topic] using official sources and create a short briefing with links. |
+| Browser | Search YouTube for [song] by [artist], play the best match, and verify playback. |
+| Documents | Create a Word report about [topic] with a summary and action items. |
+| Spreadsheets | Analyze the selected workbook, check missing values, and create a summary table. For a blank workbook, ask: “Make an Excel spreadsheet named Inventory with Item and Quantity columns.” |
+| Quick artifact | Create an editable document titled North Meadow with a short introduction. |
+| Office | Select an open Word file with **Office**, then replace [old text] with [new text]. |
+| Desktop | Select an app window or display, then ask Scold to find [item] and report what it sees. |
+| Voice | Start a task, say “stop,” then give a new direction or resume. |
+
+### More task examples
 
 <details open>
 <summary><strong>🌍 Research and browser</strong></summary>
@@ -119,6 +134,7 @@ Try one of these requests. Choose **Ask first**, **Act and report**, or **Plan o
 - “Show me the tabs open in Scold’s managed browser.”
 - “Open a new browser tab for [URL].”
 - “Search for [phrase] on this page and tell me what comes after it.”
+- “Compare [option A] with [option B] using independent research tasks.”
 
 </details>
 
@@ -150,6 +166,7 @@ Try one of these requests. Choose **Ask first**, **Act and report**, or **Plan o
 
 - “Open [installed app] on Windows.”
 - “In the selected app, find [item] and tell me what it says.”
+- “Select the full display, switch to [app], and locate [item].”
 - “Switch to [app], open [section], and find [item].”
 - “In the selected window, click the search box and search for [phrase].”
 - “Find the second result for [query] and open it.”
@@ -181,11 +198,13 @@ Try one of these requests. Choose **Ask first**, **Act and report**, or **Plan o
 - “Find the file named [filename] in my connected Drive.”
 - “Search Slack for messages about [topic].”
 - “Find the Teams channel called [channel] and look for [topic].”
-- “Compare [option A] with [option B] using independent research.”
 - “After the cloud runner is configured, schedule this Google Workspace task every [interval].”
+- “Start monitoring my connected calendar for upcoming Teams, Zoom, or Meet links.”
 - “Check my calendar for my next Zoom call and open its link.”
 - “Look for the Teams meeting in my calendar and open it when it is ready.”
 - “Find the Meet link for [event title] and open it.”
+- “Run my saved [skill name] workflow with [values].”
+- “Choose **Plan only** and show me the steps for [task] without running them.”
 - “When I say stop, stop the current task. Then wait for my next instruction.”
 
 </details>
