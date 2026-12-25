@@ -116,7 +116,11 @@ test('model metrics expose retry status and delay without recording request cont
   global.fetch = async () => {
     requests.push(true);
     if (requests.length === 1) return {
-      ok: false, status: 429, headers: { get: name => name === 'retry-after' ? '0' : null },
+      ok: false, status: 429, headers: { get: name => ({
+        'retry-after': '0', 'x-ratelimit-limit-requests': '30', 'x-ratelimit-remaining-requests': '0',
+        'x-ratelimit-reset-requests': '60s', 'x-ratelimit-limit-tokens': '6000',
+        'x-ratelimit-remaining-tokens': '300', 'x-ratelimit-reset-tokens': '1m0s'
+      })[name] || null },
       body: { cancel: async () => {} }
     };
     return { ok: true, status: 200, headers: { get: () => null },
@@ -128,6 +132,11 @@ test('model metrics expose retry status and delay without recording request cont
       [{ role: 'user', content: 'Check connection.' }], null, null, { responseFormat: 'json' });
     assert.equal(requests.length, 2);
     assert.deepEqual(observed.httpStatuses, [429, 200]);
+    assert.deepEqual(observed.responseDetails, [
+      { status: 429, rateLimits: { retryAfter: '0', requestLimit: '30', requestRemaining: '0',
+        requestReset: '60s', tokenLimit: '6000', tokenRemaining: '300', tokenReset: '1m0s' } },
+      { status: 200, rateLimits: {} }
+    ]);
     assert.deepEqual(observed.retryWaitMs, [100]);
     assert.deepEqual(observed.transportErrors, []);
     assert.equal(Object.hasOwn(observed, 'prompt'), false);

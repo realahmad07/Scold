@@ -200,6 +200,10 @@ test('planner guidance keeps URL opening from expanding into an unrequested page
     const result = await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, { prompt: 'Open https://example.org in the browser.' });
     assert.deepEqual(validatePlan(result.output).steps.map(step => step.tool), ['browser_start', 'browser_navigate']);
     assert.match(instructions, /URL opening ends at browser_navigate; read a page only when its content is requested/);
+    assert.match(instructions, /Broad web searches are actionable without itinerary details/);
+    assert.match(instructions, /Do not invent placeholders such as "from to on date"/);
+    assert.match(instructions, /Use read_folder_file to return file contents/);
+    assert.match(instructions, /ask one clarification in chat with no tool steps/);
     assert.match(instructions, /research_sources\(\{queries:\[\.\.\.\]\}\)/);
     assert.match(instructions, /create_artifact\(\{kind:"document",title,body\}\)/);
     assert.match(instructions, /For requests to create an editable document, spreadsheet, or presentation, use create_artifact/);

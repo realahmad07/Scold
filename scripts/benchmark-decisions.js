@@ -66,6 +66,7 @@ async function run() {
         calls:calls.reduce((n,m)=>n+(m.calls || 1),0),retries:calls.reduce((n,m)=>n+(m.retries || 0),0),
         requestRounds:calls.length,requestDetails:calls.map(m=>({provider:m.provider,ms:m.ms,success:m.success,calls:m.calls,
           inputTokens:m.inputTokens || 0,outputTokens:m.outputTokens || 0,httpStatuses:m.httpStatuses || [],
+          responseDetails:m.responseDetails || [],
           retryWaitMs:m.retryWaitMs || [],transportErrors:m.transportErrors || []})),
         cost:calls.some(m=>m.cost!=null)?calls.reduce((n,m)=>n+(m.cost || 0),0):null});
       console.log(item.id,error || (correct?'correct':'incorrect'));

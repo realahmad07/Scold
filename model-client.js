@@ -18,6 +18,25 @@ function setFallbackKeyProvider(provider) { fallbackKeyProvider = provider; }
 const MAX_RETRIES = 2;
 const REQUEST_TIMEOUT_MS = 90000;
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const RATE_LIMIT_HEADERS = {
+  retryAfter: 'retry-after',
+  requestLimit: 'x-ratelimit-limit-requests',
+  requestRemaining: 'x-ratelimit-remaining-requests',
+  requestReset: 'x-ratelimit-reset-requests',
+  tokenLimit: 'x-ratelimit-limit-tokens',
+  tokenRemaining: 'x-ratelimit-remaining-tokens',
+  tokenReset: 'x-ratelimit-reset-tokens'
+};
+
+function rateLimitHeaders(response) {
+  const result = {};
+  for (const [key, header] of Object.entries(RATE_LIMIT_HEADERS)) {
+    let value = '';
+    try { value = String(response?.headers?.get?.(header) || '').trim(); } catch {}
+    if (value && value.length <= 64 && /^[\w .:-]+$/.test(value)) result[key] = value;
+  }
+  return result;
+}
 
 function providerConfig(settings = {}) {
   const provider = Object.hasOwn(presets, settings.provider) ? settings.provider : 'openai';
@@ -122,7 +141,7 @@ async function fetchWithRetry(endpoint, options, signal, interactiveGroq = false
     try {
       const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       const response = await modelFetch(endpoint, { ...options, signal: requestSignal });
-      onAttempt?.({ attempt, phase: 'response', status: response.status });
+      onAttempt?.({ attempt, phase: 'response', status: response.status, rateLimits: rateLimitHeaders(response) });
       if (response.ok || !RETRYABLE_STATUS.has(response.status) || attempt === retries || preferFallback) return response;
       let delay = retryDelay(response, attempt);
       // Retry one short, explicitly reported wait. Longer or unknown waits are
@@ -229,7 +248,10 @@ async function requestModelCore(settings, key, instructions, messages, image = n
     if (event.phase === 'start') {
       options._attemptCount = priorAttempts + event.attempt + 1;
       if (options._trace) options._trace.calls++;
-    } else if (event.phase === 'response') options._trace?.httpStatuses.push(event.status);
+    } else if (event.phase === 'response') {
+      options._trace?.httpStatuses.push(event.status);
+      options._trace?.responseDetails.push({ status: event.status, rateLimits: event.rateLimits || {} });
+    }
     else if (event.phase === 'retry') options._trace?.retryWaitMs.push(event.waitMs || 0);
     else if (event.phase === 'transport-error') options._trace?.transportErrors.push(event.kind);
   }, Boolean(settings.fallbackProvider && settings.fallbackProvider !== provider));
@@ -279,7 +301,7 @@ async function requestModelCore(settings, key, instructions, messages, image = n
 async function requestModel(settings, key, instructions, messages, image = null, signal = null, options = {}) {
   const started = Date.now();
   const trace = { calls: 0, inputTokens: 0, outputTokens: 0, cost: null, provider: settings.provider,
-    httpStatuses: [], retryWaitMs: [], transportErrors: [] };
+    httpStatuses: [], responseDetails: [], retryWaitMs: [], transportErrors: [] };
   options = { ...options, _trace: trace };
   const target = String(settings.fallbackProvider || '');
   const canFallback = Boolean(target && target !== settings.provider && presets[target] && fallbackKeyProvider);
@@ -313,7 +335,8 @@ async function requestModel(settings, key, instructions, messages, image = null,
     try { modelObserver?.({ provider: trace.provider, task: options.task || 'model',
       taskId: String(options.taskId || '').slice(0,100), ms: Date.now() - started, success,
       calls: trace.calls, retries: Math.max(0, trace.calls - 1), cost: trace.cost,
-      httpStatuses: trace.httpStatuses, retryWaitMs: trace.retryWaitMs, transportErrors: trace.transportErrors,
+      httpStatuses: trace.httpStatuses, responseDetails: trace.responseDetails,
+      retryWaitMs: trace.retryWaitMs, transportErrors: trace.transportErrors,
       inputTokens: trace.inputTokens, outputTokens: trace.outputTokens }); } catch {}
   }
 }
