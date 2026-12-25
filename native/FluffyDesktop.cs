@@ -48,6 +48,7 @@ public sealed class ElementHint
     public string name { get; set; }
     public string role { get; set; }
     public bool enabled { get; set; }
+    public bool strictBackgroundSupported { get; set; }
     public string automationId { get; set; }
     public string help { get; set; }
     public int x { get; set; }
@@ -470,6 +471,20 @@ internal static class FluffyDesktop
     // Standard native edit and button controls can accept window messages without
     // activating the app. Other UI Automation providers may activate on Invoke
     // or SetValue, so strict mode stops when no supported native control exists.
+    private static bool SupportsStrictBackground(AutomationElement.AutomationElementInformation info)
+    {
+        if (info.ControlType != ControlType.Edit && info.ControlType != ControlType.Button &&
+            info.ControlType != ControlType.CheckBox && info.ControlType != ControlType.RadioButton) return false;
+        if (info.NativeWindowHandle == 0) return false;
+        IntPtr control = new IntPtr(info.NativeWindowHandle);
+        StringBuilder className = new StringBuilder(256);
+        GetClassName(control, className, className.Capacity);
+        string name = className.ToString().ToLowerInvariant();
+        if (info.ControlType == ControlType.Edit) return name == "edit" || name.StartsWith("windowsforms10.edit.");
+        if (info.ControlType == ControlType.Button || info.ControlType == ControlType.CheckBox || info.ControlType == ControlType.RadioButton)
+            return (name == "button" || name.StartsWith("windowsforms10.button.")) && GetParent(control) != IntPtr.Zero && GetDlgCtrlID(control) != 0;
+        return false;
+    }
     private static void RunBackgroundAccessible(DesktopAction action)
     {
         AutomationElement element = FindAccessible(action);
@@ -582,6 +597,7 @@ internal static class FluffyDesktop
         cache.Add(AutomationElement.IsEnabledProperty);
         cache.Add(AutomationElement.AutomationIdProperty);
         cache.Add(AutomationElement.HelpTextProperty);
+        cache.Add(AutomationElement.NativeWindowHandleProperty);
         pending.Enqueue(root.GetUpdatedCache(cache));
         JavaScriptSerializer serializer = new JavaScriptSerializer();
         TreeWalker walker = TreeWalker.ControlViewWalker;
@@ -602,7 +618,8 @@ internal static class FluffyDesktop
                     int h = Math.Max(1, (int)Math.Ceiling(bounds.Height * imageHeight / (frame.Bottom - frame.Top)));
                     hints.Add(new ElementHint { id = hints.Count, name = name.Length > 160 ? name.Substring(0, 160) : name,
                         role = info.ControlType.ProgrammaticName.Replace("ControlType.", ""),
-                        enabled = info.IsEnabled, automationId = (info.AutomationId ?? "").Substring(0, Math.Min(100, (info.AutomationId ?? "").Length)),
+                        enabled = info.IsEnabled, strictBackgroundSupported = SupportsStrictBackground(info),
+                        automationId = (info.AutomationId ?? "").Substring(0, Math.Min(100, (info.AutomationId ?? "").Length)),
                         help = (info.HelpText ?? "").Substring(0, Math.Min(160, (info.HelpText ?? "").Length)),
                         x = x, y = y, width = w, height = h });
                     // Stream useful labels immediately so a slow tree can return a partial result.

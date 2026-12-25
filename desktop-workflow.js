@@ -41,8 +41,10 @@
     if (named.length !== 1) throw Error(named.length ? 'The control is ambiguous: ' + step.name : 'The control was not found: ' + step.name);
     return named[0];
   }
-  function actionFor(step, elements, values) {
+  function actionFor(step, elements, values, strictBackground = false) {
     const control = resolveControl(step, elements);
+    if (strictBackground && control.strictBackgroundSupported === false)
+      throw Error('This control cannot run in strict background mode: ' + step.name + '. Choose another window or use foreground control.');
     if (!Number.isInteger(control.id) || control.id < 0 || control.id >= 60) throw Error('Invalid control reference.');
     const action = { type: step.type === 'type' ? 'uia_type' : 'uia_click', elementId:control.id, expectedName:control.name };
     if (step.type === 'type') {

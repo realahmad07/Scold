@@ -46,7 +46,7 @@ async function elements(handle) {
   return stdout.trim().split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
 }
 function action(name, role, items, text) {
-  return workflow.actionFor({name,role,type:text === undefined ? 'click' : 'type',parameter:'value'}, items, {value:text});
+  return workflow.actionFor({name,role,type:text === undefined ? 'click' : 'type',parameter:'value'}, items, {value:text}, controlMode === 'strict');
 }
 async function waitFile(file, child) {
   for (let i=0;i<150;i++) {

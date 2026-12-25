@@ -49,7 +49,7 @@ async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
     preview.remove();
     for (const step of w.steps) {
       if (run.stopped) break;
-      const action = ScoldDesktopWorkflow.actionFor(step, capture.elements, values);
+      const action = ScoldDesktopWorkflow.actionFor(step, capture.elements, values, true);
       const row = document.createElement('p'); row.textContent = step.type + ' ' + step.name; answer.append(row);
       if ((mode === 'ask' || ScoldDesktopWorkflow.needsReview(step)) && !await chooseRunAction(row, 'Approve ' + step.name, run)) break;
       if (run.stopped) break;

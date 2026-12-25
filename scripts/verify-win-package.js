@@ -23,7 +23,8 @@ for (const file of [installer, ...requiredFiles]) {
 const entries = new Set(asar.listPackage(archive).map(item => item.replace(/\\/g, '/').replace(/^\//, '')));
 const bundledApplicationFiles = [
   'main.js', 'desktop-workflow-ui.js', 'plan-validation.js', 'meeting-candidates.js',
-  'meeting-calendar.js', 'meeting-monitor.js', 'workspace.js', 'decision-policy.js', 'recovery-policy.js'
+  'meeting-calendar.js', 'meeting-monitor.js', 'workspace.js', 'decision-policy.js', 'recovery-policy.js',
+  'desktop.js', 'desktop-actions.js', 'desktop-workflow.js'
 ];
 for (const entry of bundledApplicationFiles) {
   if (!entries.has(entry)) throw new Error('Windows package is missing an application file: ' + entry);

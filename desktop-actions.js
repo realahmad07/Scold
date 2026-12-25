@@ -99,5 +99,15 @@
     if (action.type === 'scroll') return 'Scroll ' + action.direction;
     return 'Unsupported action';
   }
-  return { keys, validateActions, parseCommand, describe };
+  function strictBackgroundIssue(actions, elements) {
+    if (!Array.isArray(actions) || !Array.isArray(elements)) return 'The background controls are unavailable.';
+    for (const action of actions) {
+      if (!['uia_click', 'uia_type'].includes(action?.type)) return 'This action requires foreground control.';
+      const control = elements.find(item => item.id === action.elementId && item.name === action.expectedName);
+      if (!control || control.strictBackgroundSupported !== true)
+        return 'This control cannot run in strict background mode: ' + String(action.expectedName || 'unknown control').slice(0,160) + '.';
+    }
+    return null;
+  }
+  return { keys, validateActions, strictBackgroundIssue, parseCommand, describe };
 });
