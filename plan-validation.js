@@ -44,7 +44,9 @@ function validStep(step) {
     case 'browser_tabs': return oneOf(a.action, ['list', 'new', 'close']);
     case 'browser_start': return a.browser == null || oneOf(a.browser, ['chrome', 'edge']);
     case 'create_artifact': return oneOf(a.kind, ['document', 'presentation', 'spreadsheet']) && text(a.title) &&
-      (a.kind === 'document' ? text(a.body) : a.kind === 'presentation' ? Array.isArray(a.slides) && a.slides.length > 0 : Array.isArray(a.rows) && a.rows.length > 0);
+      (a.kind === 'document' ? text(a.body) : a.kind === 'presentation' ? Array.isArray(a.slides) && a.slides.length > 0 &&
+        a.slides.every(slide => object(slide) && text(slide.title) && Array.isArray(slide.bullets) && slide.bullets.every(text))
+        : Array.isArray(a.rows) && a.rows.length > 0);
     case 'write_folder_file': return text(a.name) && typeof a.content === 'string';
     case 'create_folder_artifact': return text(a.name) && object(a.artifact);
     case 'edit_office_document':
@@ -117,7 +119,34 @@ function singleJsonObject(text) {
   }
   return depth === 0 && found.length === 1 ? found[0] : null;
 }
-function validatePlan(raw) {
+function requestedArtifactIssue(plan, prompt, hasContext = false) {
+  const request = String(prompt || '').trim();
+  // Check explicit new presentations only. Editing an existing deck has a different tool.
+  const match = request.match(/^(?:please\s+)?(?:create|make|build|prepare|draft)\s+(?:an?\s+)?(?:editable\s+)?(?:powerpoint\s+)?(?:presentation|slide deck)\b[\s\S]*?\b(?:with|of|containing|using)\s+(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\s+slides?\b/i);
+  if (!match || /\b(?:selected|existing|open)\s+(?:presentation|slide deck)\b/i.test(request)) return '';
+  const numbers = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+  const count = numbers[match[1].toLowerCase()] || Number(match[1]);
+  if (count < 1 || count > 40) return '';
+  const artifacts = plan.steps?.filter(step => step.tool === 'create_artifact' && step.args?.kind === 'presentation') || [];
+  if (artifacts.length !== 1) return '';
+  const slides = artifacts[0].args.slides;
+  if (!Array.isArray(slides) || slides.length !== count) return 'The requested presentation needs exactly ' + count + ' slides.';
+  if (!/\b(?:starter|template|placeholder|outline)\b/i.test(request)) {
+    const placeholder = /^(?:add (?:the |your )?(?:main ideas|content)|insert (?:content|text|details)|\[?(?:placeholder|todo)\]?)(?:\b|\s|$)/i;
+    if (slides.some((slide, index) => !text(slide.title) || /^slide\s+\d+$/i.test(slide.title.trim()) ||
+      !Array.isArray(slide.bullets) || (!slide.bullets.length && (index > 0 || count === 1)) ||
+      slide.bullets.some(bullet => placeholder.test(String(bullet).trim()))))
+      return 'Provide descriptive slide titles and substantive content instead of empty slides or placeholder instructions.';
+    // A title alone does not establish real-world opening times, prices or statistics.
+    const titleOnly = /\b(?:titled|named)\s+.+?\s+with\s+(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\s+slides?[.!]?$/i.test(request);
+    const specific = /\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)\b|\b\d+(?:\.\d+)?\s*%|[$£€]\s*\d+(?:\.\d+)?|\b(?:open|opens)\s+(?:dawn to dusk|every day|daily|weekends)\b|\bfree admission\b/gi;
+    if (titleOnly && !hasContext && slides.some(slide => [slide.title, ...slide.bullets].some(value =>
+      [...String(value).matchAll(specific)].some(match => !request.toLowerCase().includes(match[0].toLowerCase())))))
+      return 'Avoid unsupported hours, prices and statistics when only a title is provided. Label proposed details as assumptions.';
+  }
+  return '';
+}
+function validatePlan(raw, prompt = '', hasContext = false) {
   const textValue = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   let plan;
   try { plan = JSON.parse(textValue); }
@@ -128,8 +157,8 @@ function validatePlan(raw) {
     }
     if (!plan) throw new Error('Invalid task plan: no single complete JSON object was found.');
   }
-  const issue = planIssue(plan);
+  const issue = planIssue(plan) || requestedArtifactIssue(plan, prompt, hasContext);
   if (issue) throw new Error('Invalid task plan: ' + issue + '.');
   return plan;
 }
-module.exports = { validatePlan, validStep, planIssue, singleJsonObject };
+module.exports = { validatePlan, validStep, planIssue, singleJsonObject, requestedArtifactIssue };

@@ -47,6 +47,11 @@ function score(item, plan) {
   if (!step || !step.args) return false;
   const a=step.args;
   if (item.kind && (a.kind !== item.kind || !norm(a.title).includes(norm(item.values.title)))) return false;
+  if (item.kind === 'document' && (norm(a.body).split(' ').length < 8 ||
+      /(?:add (?:the |your )?(?:main ideas|content)|insert (?:content|text)|\bplaceholder\b)/i.test(a.body))) return false;
+  if (item.kind === 'presentation' && (!Array.isArray(a.slides) || a.slides.length !== 3 ||
+      a.slides.some(s => !norm(s.title) || !Array.isArray(s.bullets) || !s.bullets.some(b => norm(b).split(' ').length >= 3) ||
+        s.bullets.some(b => /(?:add (?:the |your )?(?:main ideas|content)|insert (?:content|text)|\bplaceholder\b|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\bfree admission\b|\bopen daily\b)/i.test(b))))) return false;
   if (item.connector && a.name !== item.connector) return false;
   const allowedTools = new Set(item.tools);
   // Starting the managed browser is a valid setup step for a browser task.

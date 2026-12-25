@@ -2,6 +2,14 @@
 
 Updated 25 December 2026.
 
+### Artifact decision quality
+
+Document introductions and normal presentations now use the planner to generate content. Explicit starter templates and header-only sheets retain local fast paths. Presentation plans are checked for the requested slide count, empty slides and placeholder text. Title-only requests also reject certain unsupported precise details when no context is available.
+
+One live Groq document plan took 664 ms with one request. A title-only slide plan initially hit a rate limit, and another returned an invalid plan. After prompt changes, a later attempt produced three slides in 1,379 ms with two requests. Its invented visiting hours would fail the subsequently added grounding check. The final check has focused automated coverage and has not yet been validated in a fresh live run. These timings measure planning only.
+
+[OpenAI reports](https://openai.com/index/meet-skydive/) 17× faster response time for Skydive's default tier against its own previous interface using the same model. [Claude documents](https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork) background windows on macOS 15 or later. [Gemini for Windows](https://support.google.com/gemini/answer/18263854) documents app-window sharing and task scheduling. None of these figures measures Scold against those products on matched tasks.
+
 ### Recovery and onboarding update
 
 Windows workflow learning now combines recorded segments across up to four explicitly selected windows. A live smoke scenario passed against two disposable WinForms windows with zero foreground activations and a verified final indicator. The native helper and replay ran live; window selection and preview approval were simulated. Same-title window selection and segment mapping also have focused automated tests.
