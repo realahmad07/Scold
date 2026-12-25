@@ -27,7 +27,7 @@ This roadmap follows the requested order: core agent items 1–10, intelligence 
 | 13 | Cross-application workflows | Partial | Browser, files, Office, connectors and desktop actions are available to the planner. App-specific flows still need their connector or visible UI. |
 | 14 | Live task timeline | Partial | Current action, progress, checkpoint state and errors appear in task cards. A unified event timeline across every service is not present. |
 | 15 | Screen highlighting | Implemented | Screen plans show markers and the desktop cursor overlay displays a temporary target and action label. |
-| 16 | Workflow recording | Partial | Managed Chrome records navigation, clicks and field positions for parameterized replay. Typed values are excluded. Native app demonstrations are not recorded. |
+| 16 | Workflow recording | Partial | Managed Chrome and selected Windows app windows record supported accessibility actions with parameterized fields. Windows segments can be combined across up to four windows. Arbitrary gestures and unstable controls remain unsupported. |
 | 17 | Reusable skills | Implemented | Skills can be saved, invoked by name and imported or exported as validated JSON. |
 | 18 | Broader application integrations | Partial | Local Office, PDF, file workflows and nine token-based service connectors are present. Each service requires user credentials and API permissions. |
 | 25 | Personalized writing | Implemented | A user-editable writing preference is included in bounded model context. |

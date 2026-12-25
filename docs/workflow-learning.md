@@ -26,6 +26,16 @@ Recorded steps store control names, roles, optional automation IDs, and paramete
 
 If a recorded control or completion indicator is still loading, replay refreshes the selected window up to three times with short delays. It stops on ambiguous controls and never repeats the previous action just to make a control appear.
 
+## Record across Windows apps
+
+Finish the first demonstration, choose another open window and select **Record or append demonstration** again. Repeat for up to four windows. The guided control builder can also append steps from another selected window. Each segment keeps its window identity and uses named parameters for typed fields. Review the combined JSON and set a final indicator on the window where the result appears.
+
+For two windows with the same title, choose **Add a distinct window** before appending the second one. The destination selector can also append a segment to a specific recorded window.
+
+When replaying, select a distinct open window for each recorded window and review the local previews. Scold refreshes the selected window before each step and verifies the final indicator when one was recorded. Open the required windows first. Scold does not automatically launch them or track a newly created dialog as the same window.
+
+Run `npm run smoke:multiwindow-workflow` on Windows after `npm run prestart` to check replay against two disposable WinForms windows. It uses the native helper and independently checks the fixture results. Window selection and preview approval are simulated.
+
 ## Other capabilities
 
 - **Task manager** lists local task and desktop checkpoints, including completed and paused work. Desktop checkpoints retain their selected target and progress. Switch to the original Space before resuming.

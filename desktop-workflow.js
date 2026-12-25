@@ -9,26 +9,74 @@
   const clickRoles = new Set(['Button','MenuItem','Hyperlink','CheckBox','RadioButton','TabItem','TreeItem','ListItem','ComboBox']);
   function clean(value, limit) { return String(value || '').trim().slice(0, limit); }
   function validate(value) {
-    if (!value || value.kind !== 'windows' || value.version !== 1 || !Array.isArray(value.steps) ||
+    if (!value || value.kind !== 'windows' || ![1,2].includes(value.version) || !Array.isArray(value.steps) ||
         !value.steps.length || value.steps.length > 40) throw Error('Use 1 to 40 Windows workflow steps.');
+    let windows;
+    if (value.version===2) {
+      if (!Array.isArray(value.windows) || !value.windows.length || value.windows.length>4) throw Error('Choose 1 to 4 workflow windows.');
+      windows=value.windows.map(w=>({id:clean(w?.id,30),title:clean(w?.title,160)}));
+      if (windows.some(w=>!/^window_[1-4]$/.test(w.id) || !w.title) || new Set(windows.map(w=>w.id)).size!==windows.length)
+        throw Error('Each workflow window needs a unique ID and title.');
+    }
+    const validWindow=id=>!windows || windows.some(w=>w.id===id);
     const steps = value.steps.map(step => {
       const name = clean(step?.name,160), role = clean(step?.role,40), automationId = clean(step?.automationId,100);
       if (!name || sensitive.test(name) || sensitive.test(automationId)) throw Error('Choose a named, non-sensitive control.');
-      if (step.type === 'click' && clickRoles.has(role)) return { type:'click', name, role, ...(automationId ? {automationId} : {}) };
+      if (!validWindow(step.windowId)) throw Error('Choose a valid window for every step.');
+      const target=windows ? {windowId:step.windowId} : {};
+      if (step.type === 'click' && clickRoles.has(role)) return { type:'click', name, role, ...target, ...(automationId ? {automationId} : {}) };
       if (step.type === 'type' && role === 'Edit') {
         const parameter = clean(step.parameter,40);
         if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(parameter)) throw Error('Enter a valid field parameter name.');
-        return { type:'type', name, role, parameter, ...(automationId ? {automationId} : {}) };
+        return { type:'type', name, role, parameter, ...target, ...(automationId ? {automationId} : {}) };
       }
       throw Error('Choose an accessible button or editable field.');
     });
     let expected;
     if (value.expected) {
       const name = clean(value.expected.name,160), role = clean(value.expected.role,40), automationId = clean(value.expected.automationId,100);
-      if (!name || !role || sensitive.test(name)) throw Error('Choose a non-sensitive completion indicator.');
-      expected = { name, role, ...(automationId ? {automationId} : {}) };
+      if (!name || !role || sensitive.test(name) || !validWindow(value.expected.windowId)) throw Error('Choose a non-sensitive completion indicator.');
+      expected = { name, role, ...(windows ? {windowId:value.expected.windowId} : {}), ...(automationId ? {automationId} : {}) };
     }
-    return { kind:'windows', version:1, windowTitle:clean(value.windowTitle,160), steps, ...(expected ? { expected } : {}) };
+    return { kind:'windows', version:value.version, ...(windows ? {windows} : {windowTitle:clean(value.windowTitle,160)}), steps, ...(expected ? { expected } : {}) };
+  }
+  function windowList(workflow) {
+    const w=validate(workflow);
+    return w.version===2 ? w.windows : [{id:'window_1',title:w.windowTitle}];
+  }
+  function appendWorkflow(existing, segment, {reuseParameters=false,targetWindowId='',newWindow=false}={}) {
+    const next=validate(segment);
+    if (!existing) return next;
+    const prior=validate(existing), windows=windowList(prior).map(w=>({...w}));
+    const steps=prior.steps.map(s=>({...s,windowId:s.windowId || windows[0].id}));
+    const nextWindows=windowList(next), ids=new Map();
+    if ((targetWindowId || newWindow) && nextWindows.length!==1) throw Error('Choose a target for one recorded window at a time.');
+    if (targetWindowId && !windows.some(w=>w.id===targetWindowId)) throw Error('The recorded window target was not found.');
+    for (const w of nextWindows) {
+      const matches=windows.filter(x=>x.title===w.title);
+      if (!targetWindowId && !newWindow && matches.length>1) throw Error('Choose which recorded window to append to.');
+      let target=targetWindowId ? windows.find(x=>x.id===targetWindowId) : newWindow ? null : matches[0];
+      if (!target) {
+        if (windows.length>=4) throw Error('A workflow can use up to four windows.');
+        const id=[1,2,3,4].map(n=>'window_'+n).find(id=>!windows.some(w=>w.id===id));
+        target={id,title:w.title}; windows.push(target);
+      }
+      ids.set(w.id,target.id);
+    }
+    const used=new Set(steps.filter(s=>s.type==='type').map(s=>s.parameter)), parameters=new Map();
+    for (const s of next.steps) {
+      const step={...s,windowId:ids.get(s.windowId || nextWindows[0].id)};
+      if (step.type==='type') {
+        if (!parameters.has(step.parameter)) {
+          let name=step.parameter, n=2;
+          while (!reuseParameters && used.has(name)) name=step.parameter.slice(0,35)+'_'+n++;
+          used.add(name); parameters.set(step.parameter,name);
+        }
+        step.parameter=parameters.get(step.parameter);
+      }
+      steps.push(step);
+    }
+    return validate({kind:'windows',version:2,windows,steps});
   }
   function resolveControl(step, elements) {
     const available = (Array.isArray(elements) ? elements : []).filter(e => e && e.enabled !== false && e.role === step.role);
@@ -101,5 +149,5 @@
     if (!steps.length) throw Error('No supported accessibility actions were recorded. Try the guided control builder for this app.');
     return validate({ kind:'windows', version:1, windowTitle, steps });
   }
-  return { validate, resolveControl, waitForControl, actionFor, parameters, needsReview, fromControl, recordedDesktopWorkflow, sensitive };
+  return { validate, windowList, appendWorkflow, resolveControl, waitForControl, actionFor, parameters, needsReview, fromControl, recordedDesktopWorkflow, sensitive };
 });

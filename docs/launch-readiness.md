@@ -4,6 +4,8 @@ Updated 25 December 2026.
 
 ### Recovery and onboarding update
 
+Windows workflow learning now combines recorded segments across up to four explicitly selected windows. A live smoke scenario passed against two disposable WinForms windows with zero foreground activations and a verified final indicator. The native helper and replay ran live; window selection and preview approval were simulated. Same-title window selection and segment mapping also have focused automated tests.
+
 Desktop tasks can wait through visible loading states with three bounded refreshes. Recorded Windows workflows also refresh a missing control before stopping. Neither path repeats the previous action while waiting. The task panel now reports first-action dispatch latency for measured tasks, including review time. Connector setup reports save and test results next to the selected service.
 
 Focused tests cover loading cancellation, ambiguous workflow controls and missing first-action measurements. These checks use simulated conditions. Clean-machine installs, diverse app testing and matched competitor runs still require separate environments.
