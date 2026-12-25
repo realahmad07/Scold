@@ -16,6 +16,7 @@ function element() {
 function harness(plans, browserResult = {}) {
   const calls = { plans: [], artifacts: [], browser: [], apps: [], checkpoints: [], replies: [], cancelled: [] };
   const context = vm.createContext({
+    ScoldTaskStateMachine: require('../task-state-machine'),
     setTimeout,
     document: { createElement: element, createTextNode: text => ({ textContent: text }) },
     window: { crypto: { randomUUID: () => 'test-task' }, fluffy: {

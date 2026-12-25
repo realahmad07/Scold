@@ -361,7 +361,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
     round: Number(resumeCheckpoint?.round || 0), mode, persistable: !isLocalOfficeCommand(text), currentStep: '',
     ledger: (resumeCheckpoint?.ledger || []).slice(-40), startedAt: Number(resumeCheckpoint?.startedAt) || Date.now(),
     firstActionMs: resumeCheckpoint?.firstActionMs ?? null,
-    outcome: null, retries: 0
+    outcome: null, retries: 0, stateMachine: new globalThis.ScoldTaskStateMachine.TaskStateMachine()
   };
   let verifying = false;
   let hasExecuted = !!resumeCheckpoint?.observations?.length;
@@ -382,7 +382,12 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
     const row = document.createElement('li'); row.textContent = ((Date.now() - eventAt) / 1000).toFixed(1) + 's · ' + message;
     events.append(row);
   };
+  const setPhase = (state, detail = '') => {
+    const event = run.stateMachine.transition(state, detail);
+    if (!event.unchanged) record('State: ' + state.replaceAll('_', ' ') + (detail ? ' · ' + detail : ''));
+  };
   record('Task started');
+  setPhase('thinking', 'Understanding the request');
   try {
     const memory = typeof ScoldMemory !== 'undefined' ? ScoldMemory.explicitMemory(text) : null;
     if (memory) {
@@ -421,6 +426,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
     for (let round = run.round; round < roundLimit && !run.stopped; round++) {
       run.round = round;
       run.currentStep = '';
+      setPhase('planning', 'Choosing the next step');
       saveAgentTaskCheckpoint(run, 'planning');
       setAgentMood('planning', 'Planning your task');
       const stage = document.createElement('div'); stage.textContent = 'Planning…'; answer.append(stage);
@@ -464,6 +470,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         if (hasExecuted) {
           const proposedReply = summary.textContent;
           summary.textContent = 'Checking the recorded results…';
+          setPhase('verifying', 'Checking observed outcomes');
           const check = await window.fluffy.verifyTask({ taskId: run.taskId, goal: text, observations: run.observations });
           if (run.stopped) break;
           record('Independent outcome check');
@@ -471,6 +478,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
             summary.textContent = 'The recorded results do not yet establish completion.';
             observations.push('INDEPENDENT CHECK: ' + check.evidence + '. Unverified requirements: ' + JSON.stringify(check.missing));
             recovering = true; verifying = false; run.retries++;
+            setPhase('recovering', 'Some outcomes still need evidence');
             if (++recoveryRounds > 2) {
               const saved = saveAgentTaskCheckpoint(run, 'ready');
               addResumeTaskControl(answer, saved, 'Review and continue');
@@ -485,6 +493,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           evidence.append(heading, facts); stage.append(evidence);
         }
         clearAgentTaskCheckpoint(run.spaceId);
+        setPhase('completed', 'Task outcome is verified');
         speakAgentReply(summary.textContent);
         setAgentMood('happy', 'Reply ready');
         return;
@@ -503,11 +512,12 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       const list = document.createElement('ol'); list.className = 'step-list';
       plan.steps.forEach(step => { const item = document.createElement('li'); item.textContent = describeAgentStep(step); list.append(item); });
       stage.append(list);
-      if (mode === 'plan') { clearAgentTaskCheckpoint(run.spaceId); summary.textContent += ' · Plan only. Nothing was run.'; return; }
+      if (mode === 'plan') { clearAgentTaskCheckpoint(run.spaceId); summary.textContent += ' · Plan only. Nothing was run.'; setPhase('completed', 'Plan prepared; no actions executed'); return; }
       if (mode === 'ask' && !await chooseRunAction(stage, 'Run these steps', run)) break;
       answer.append(stop);
       for (const [index, step] of plan.steps.entries()) {
         if (run.stopped) break;
+        setPhase('executing', describeAgentStep(step));
         list.children[index].classList.add('running');
         run.currentStep = describeAgentStep(step);
         run.firstActionMs ??= Date.now() - run.startedAt;
@@ -739,6 +749,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         }
         else result = JSON.stringify(await window.fluffy.openUrl(step.args.url));
         } catch (error) {
+          setPhase('recovering', describeAgentStep(step) + ' needs recovery');
           list.children[index].classList.remove('running');
           list.children[index].classList.add('failed');
           const advice = globalThis.ScoldRecovery?.recoveryAdvice(step, error);
@@ -754,6 +765,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           break;
         }
         list.children[index].classList.remove('running'); list.children[index].classList.add(batchFailed ? 'failed' : 'done');
+        setPhase(batchFailed ? 'recovering' : 'observing', describeAgentStep(step));
         const evidence = globalThis.ScoldEvidence?.outcomeEvidence(step.tool, result);
         if (evidence) result += '\nObserved evidence: ' + evidence;
         if (policy) run.ledger.push(policy.ledgerEntry(step, batchFailed ? 'failed' : 'completed'));
@@ -773,6 +785,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       // Only skip the extra model round when the planner declared the task done.
       if (!run.stopped && !batchFailed && priorObservationCount === 0 && (plan.steps.length === 1 || directPageOutcome) && plan.continue === false && terminalOutcome) {
         clearAgentTaskCheckpoint(run.spaceId);
+        setPhase('completed', 'Action result was checked');
         answer.append(document.createTextNode(' ' + terminalOutcome));
         speakAgentReply(terminalOutcome);
         setAgentMood('happy', 'Task complete');
@@ -792,29 +805,35 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       verifying = false;
       if (run.stopped || !plan.continue) {
         if (run.stopped) {
+          setPhase('paused', 'User stopped the task');
           const saved = saveAgentTaskCheckpoint(run, 'paused', run.currentStep || '');
           setAgentMood('paused', 'Task paused');
           answer.append(document.createTextNode(' Task paused. You can continue it when ready.'));
           addResumeTaskControl(answer, saved, 'Resume task');
         } else {
           clearAgentTaskCheckpoint(run.spaceId);
+          setPhase('completed', 'Workflow completed');
           setAgentMood('happy', 'Task complete');
         }
         return;
       }
     }
     if (!run.stopped) run.round = roundLimit;
+    if (!['paused', 'completed', 'failed'].includes(run.stateMachine.state))
+      setPhase('paused', run.stopped ? 'User stopped the task' : 'Task limit reached; waiting to continue');
     const saved = saveAgentTaskCheckpoint(run, run.stopped ? 'paused' : 'ready', run.currentStep || '');
     answer.append(document.createTextNode(run.stopped ? ' Task paused.' : ' The 24-round task limit was reached. Continue when ready.'));
     addResumeTaskControl(answer, saved, run.stopped ? 'Resume task' : 'Continue task');
     if (run.stopped) setAgentMood('paused', 'Task paused');
   } catch (error) {
     if (run.stopped || /request cancelled/i.test(error.message || '')) {
+      if (!['paused', 'interrupted', 'completed', 'failed'].includes(run.stateMachine.state)) setPhase('paused', 'Task cancelled');
       const saved = saveAgentTaskCheckpoint(run, 'paused', run.currentStep || '');
       answer.append(document.createTextNode(' Task paused.'));
       addResumeTaskControl(answer, saved, 'Resume task');
       setAgentMood('paused', 'Task paused');
     } else {
+      if (!['failed', 'completed'].includes(run.stateMachine.state)) setPhase('failed', 'Task ended with an error');
       answer.append(document.createTextNode(' ' + (error.message || 'The task could not continue.')));
       const saved = saveAgentTaskCheckpoint(run, run.currentStep ? 'executing' : 'failed', run.currentStep || '');
       addResumeTaskControl(answer, saved, run.currentStep ? 'Review / continue task' : 'Retry / continue task');
