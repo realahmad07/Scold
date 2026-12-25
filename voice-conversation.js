@@ -14,8 +14,13 @@ function voiceConversationActive() { return !!conversationVoice; }
 function trackSpokenText(utterance) {
   const generation = ++spokenVoiceGeneration;
   spokenVoiceText = voiceTextKey(utterance.text);
+  utterance.onstart = () => {
+    utterance.__scoldSpeechGeneration = ++spokenVoiceGeneration;
+    spokenVoiceText = voiceTextKey(utterance.text);
+  };
   utterance.onend = utterance.onerror = () => { setTimeout(() => {
-    if (generation === spokenVoiceGeneration) spokenVoiceText = '';
+    const activeGeneration = utterance.__scoldSpeechGeneration || generation;
+    if (activeGeneration === spokenVoiceGeneration) spokenVoiceText = '';
   }, 600); };
 }
 function voiceProgress(text) {
@@ -34,7 +39,8 @@ function stopVoiceConversation() {
   conversationVoice = null;
   clearTimeout(session.finalTimer); cancelVoicePreview(session);
   window.fluffy.stopVoice(session.id).catch(() => {});
-  window.speechSynthesis?.cancel();
+  if (typeof cancelStreamingAgentReply === 'function') cancelStreamingAgentReply();
+  else window.speechSynthesis?.cancel();
   const button = document.querySelector('#voice-conversation');
   const status = document.querySelector('#voice-conversation-status');
   if (button) { button.textContent = 'Start voice conversation'; button.setAttribute('aria-pressed', 'false'); }

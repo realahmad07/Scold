@@ -8,13 +8,13 @@ const { requestModel } = require('../model-client');
 const { validatePlan, validStep } = require('../plan-validation');
 const { selectMediaResult } = require('../media-selection');
 
-function planner() {
+function planner(provider = 'groq') {
   const handlers = new Map(), file = path.resolve(__dirname, '..', 'planner.js');
   const mod = new Module(file, module); mod.filename = file; mod.paths = Module._nodeModulePaths(path.dirname(file));
   const original = mod.require.bind(mod);
   mod.require = name => name === 'electron' ? { ipcMain: { on: (k, v) => handlers.set(k, v), handle: (k, v) => handlers.set(k, v) } } : original(name);
   mod._compile(fs.readFileSync(file, 'utf8'), file);
-  mod.exports.registerPlanner({ readSettings: () => ({ provider: 'groq' }), modelKey: async () => 'test-key' });
+  mod.exports.registerPlanner({ readSettings: () => ({ provider }), modelKey: async () => 'test-key' });
   return handlers;
 }
 const reply = content => ({ ok: true, json: async () => ({ choices: [{ message: { content } }] }) });
@@ -50,6 +50,30 @@ test('Groq stream authentication and rate limits do not trigger a duplicate requ
         [{ role: 'user', content: 'Test' }], null, null, { responseFormat: 'json', onDelta() {} }), /stream failed/);
       assert.equal(calls, 1);
     }
+  } finally { global.fetch = original; }
+});
+test('OpenAI streamed chat replies reach the active task as reply deltas', async () => {
+  const handlers = planner('openai'), original = global.fetch, progress = [];
+  const output = '{"route":"chat","reply":"This is a streamed response sentence.","steps":[],"continue":false}';
+  global.fetch = async (_url, options) => {
+    assert.equal(JSON.parse(options.body).stream, true);
+    return { ok: true, status: 200, body: new ReadableStream({ start(controller) {
+      const first = output.slice(0, 45), second = output.slice(45);
+      for (const delta of [first, second]) controller.enqueue(new TextEncoder().encode(
+        'data: ' + JSON.stringify({ type: 'response.output_text.delta', delta }) + '\n\n'));
+      controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
+      controller.close();
+    } }) };
+  };
+  try {
+    const result = await handlers.get('fluffy:agent:plan')({ sender: {
+      id: 18, send: (channel, value) => progress.push({ channel, ...value })
+    } }, { taskId: 'stream-task', prompt: 'Say a sentence.' });
+    assert.equal(JSON.parse(result.output).reply, 'This is a streamed response sentence.');
+    assert.ok(progress.length > 0);
+    assert.ok(progress.every(item => item.channel === 'fluffy:agent:progress' && item.kind === 'reply_delta'));
+    assert.equal(progress.at(-1).taskId, 'stream-task');
+    assert.equal(progress.at(-1).text, 'This is a streamed response sentence.');
   } finally { global.fetch = original; }
 });
 test('explicit desktop commands route without a model call and do not bypass verification', async () => {

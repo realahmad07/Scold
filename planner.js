@@ -263,6 +263,12 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
     if (cached) return { output: cached, provider: providerDestination(settings) };
     const requestKey = taskId ? event.sender.id + ':' + taskId : null;
     const controller = new AbortController();
+    const onReplyDelta = (_delta, raw) => {
+      const reply = partialChatReply(raw);
+      if (reply && taskId && !controller.signal.aborted) event.sender.send?.('fluffy:agent:progress', {
+        taskId, kind: 'reply_delta', text: reply.slice(0, 16000)
+      });
+    };
     const groq = settings.provider === 'groq';
     let expired = false;
     const deadline = groq ? setTimeout(() => { expired = true; controller.abort(); }, 25000) : null;
@@ -284,10 +290,7 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
           output = await requestModel(planSettings, key, instructions, messages, null, controller.signal,
             { responseFormat: 'json', reasoningEffort: effort, maxOutputTokens, deadlineMs: 25000, task: 'planning', taskId,
               onProviderFallback: provider => event.sender.send?.('fluffy:agent:progress', { taskId, text: 'The primary provider is unavailable. Continuing with ' + provider + '.' }),
-              onDelta: (_delta, raw) => {
-                const reply = partialChatReply(raw);
-                if (reply && taskId && !controller.signal.aborted) event.sender.send?.('fluffy:agent:progress', { taskId, text: reply.slice(0, 16000) });
-              } });
+              onDelta: onReplyDelta });
         } catch (error) {
           if (error.code !== 'MODEL_JSON_INVALID') throw error;
           providerRepaired = true;
@@ -314,7 +317,7 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
         }
       }
       if (!output) output = await requestModel(planSettings, key, instructions, messages, null, controller.signal,
-        { responseFormat: 'json', deadlineMs: 30000, task: 'planning', taskId });
+        { responseFormat: 'json', deadlineMs: 30000, task: 'planning', taskId, onDelta: onReplyDelta });
       {
         let assessment = assessPlan(validatePlan(output, prompt, hasArtifactContext), ledger);
         if (!assessment.accepted) {

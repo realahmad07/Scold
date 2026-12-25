@@ -1,4 +1,5 @@
 let speakReplies = false;
+let streamedReply = null;
 
 async function loadVoicePreferences() {
   if (!window.fluffy) return;
@@ -16,6 +17,77 @@ function speakAgentReply(text, force = false) {
   utterance.voice = voice;
   if (typeof trackSpokenText === 'function') trackSpokenText(utterance);
   synthesis.speak(utterance);
+}
+
+function streamAgentReply(taskId, text) {
+  const id = String(taskId || ''), value = String(text || '');
+  const forced = typeof voiceConversationActive === 'function' && voiceConversationActive();
+  if (!id || !value || (!speakReplies && !forced)) return false;
+  const synthesis = window.speechSynthesis;
+  const voice = synthesis?.getVoices().find(item => item.localService && item.lang.toLowerCase().startsWith((navigator.language || 'en').slice(0, 2).toLowerCase()));
+  if (!voice || typeof SpeechSynthesisUtterance !== 'function') return false;
+  if (!streamedReply || streamedReply.taskId !== id) {
+    synthesis.cancel();
+    streamedReply = { taskId: id, source: '', pending: '', voice, queuedCharacters: 0 };
+  }
+  const state = streamedReply;
+  if (value.length <= state.source.length) return value === state.source || state.source.startsWith(value);
+  if (!value.startsWith(state.source)) { streamedReply = null; return false; }
+  state.pending += value.slice(state.source.length);
+  state.source = value;
+  drainStreamedSpeech(state, false);
+  return true;
+}
+
+function drainStreamedSpeech(state, final) {
+  const enqueue = value => {
+    const remaining = 8000 - state.queuedCharacters;
+    const chunk = String(value || '').trim().slice(0, Math.max(0, remaining));
+    if (!chunk) return;
+    const utterance = new SpeechSynthesisUtterance(chunk);
+    utterance.voice = state.voice;
+    if (typeof trackSpokenText === 'function') trackSpokenText(utterance);
+    window.speechSynthesis.speak(utterance);
+    state.queuedCharacters += chunk.length;
+  };
+  while (state.pending) {
+    let end = -1;
+    const boundary = /[.!?](?=\s|$)|\n+/g;
+    for (const match of state.pending.matchAll(boundary)) {
+      const next = match.index + match[0].length;
+      if (next >= 24) { end = next; break; }
+    }
+    if (end < 0 && state.pending.length >= 180) {
+      const space = state.pending.lastIndexOf(' ', 150);
+      if (space >= 100) end = space;
+    }
+    if (end < 0) break;
+    enqueue(state.pending.slice(0, end));
+    state.pending = state.pending.slice(end).trimStart();
+  }
+  if (final && state.pending.trim()) enqueue(state.pending);
+  if (final) state.pending = '';
+}
+
+function finishStreamingAgentReply(taskId, text) {
+  const id = String(taskId || ''), state = streamedReply;
+  if (!state || state.taskId !== id) return false;
+  const finalText = String(text || '');
+  if (!finalText.startsWith(state.source)) { streamedReply = null; return false; }
+  state.pending += finalText.slice(state.source.length);
+  state.source = finalText;
+  drainStreamedSpeech(state, true);
+  streamedReply = null;
+  return state.queuedCharacters > 0;
+}
+
+function deliverAgentReply(taskId, text) {
+  if (!finishStreamingAgentReply(taskId, text)) speakAgentReply(text);
+}
+
+function cancelStreamingAgentReply(taskId = '') {
+  if (streamedReply && (!taskId || streamedReply.taskId === String(taskId))) streamedReply = null;
+  window.speechSynthesis?.cancel();
 }
 
 function readLastAgentReply() {

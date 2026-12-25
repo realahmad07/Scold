@@ -3,6 +3,8 @@ const resumedAgentTaskIds = new Set();
 globalThis.window?.fluffy?.onAgentProgress?.(event => {
   if (activeAgentRun?.taskId === event.taskId && activeAgentRun.progressNode && !activeAgentRun.stopped) {
     activeAgentRun.progressNode.textContent = event.text;
+    if (event.kind === 'reply_delta' && typeof streamAgentReply === 'function')
+      streamAgentReply(event.taskId, event.text);
   }
 });
 function runBrowserAction(payload) {
@@ -226,6 +228,8 @@ function setMoodForTool(tool) {
 function stopAgentRun() {
   if (!activeAgentRun) return;
   const run = activeAgentRun;
+  if (typeof cancelStreamingAgentReply === 'function') cancelStreamingAgentReply(run.taskId);
+  else window.speechSynthesis?.cancel();
   if (run.transitionPhase && !['completed', 'failed', 'paused', 'interrupted'].includes(run.stateMachine?.state))
     run.transitionPhase('interrupted', 'Stop or redirect received');
   run.stopped = true;
@@ -510,7 +514,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         }
         clearAgentTaskCheckpoint(run.spaceId);
         setPhase('completed', 'Task outcome is verified');
-        speakAgentReply(summary.textContent);
+        if (typeof deliverAgentReply === 'function') deliverAgentReply(run.taskId, summary.textContent);
+        else speakAgentReply(summary.textContent);
         setAgentMood('happy', 'Reply ready');
         return;
       }
