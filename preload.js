@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('fluffy', {
   testSavedProvider: () => invoke('settings:test-provider'),
   agentState: (action, ...args) => invoke('state:' + action, ...args),
   connectors: (action, ...args) => invoke('connectors:' + action, ...args),
+  meetings: action => invoke('meetings:' + action),
   checkForUpdate: () => invoke('updates:check'),
   downloadUpdate: () => invoke('updates:download'),
   installUpdate: () => invoke('updates:install'),

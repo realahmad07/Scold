@@ -1,6 +1,8 @@
 'use strict';
 const { ipcMain, safeStorage, app, net } = require('electron');
 const { ProviderKeys } = require('./provider-keys');
+const { MeetingMonitor } = require('./meeting-monitor');
+const { discoverMeetingCalendars } = require('./meeting-calendar');
 const names = ['gmail', 'gcalendar', 'gdrive', 'outlook', 'onedrive', 'teams', 'slack', 'notion', 'dropbox'];
 const registry = Object.fromEntries(names.map(name => [name, {}]));
 const short = value => String(value || '').trim().slice(0, 2000);
@@ -66,6 +68,19 @@ function connectorRequest(name, action, args = {}) {
 }
 function registerConnectors(directory) {
   const keys = new ProviderKeys(directory, safeStorage, registry);
+  const monitor = new MeetingMonitor({ configured: name => keys.configured(name), discover: discoverMeetingCalendars,
+    fetchPage: async (name, request, signal) => {
+      const token = await keys.read(name);
+      const fetcher = app.isReady() ? net.fetch.bind(net) : fetch;
+      const response = await fetcher(request.url, { headers: { Authorization: 'Bearer ' + token, ...request.headers },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) });
+      if (!response.ok) throw new Error('Calendar request failed.');
+      return response.json();
+    } });
+  ipcMain.handle('fluffy:meetings:status', () => monitor.status());
+  ipcMain.handle('fluffy:meetings:start', () => monitor.start());
+  ipcMain.handle('fluffy:meetings:stop', () => monitor.stop());
+  ipcMain.handle('fluffy:meetings:refresh', () => monitor.refresh());
   ipcMain.handle('fluffy:connectors:list', () => names.filter(name => keys.configured(name)));
   ipcMain.handle('fluffy:connectors:save', async (_event, name, token) => { await keys.save(name, token); return true; });
   ipcMain.handle('fluffy:connectors:run', async (_event, name, action, args) => {

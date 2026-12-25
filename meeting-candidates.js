@@ -21,8 +21,12 @@ function meetingProvider(value) {
 }
 
 function eventDateTime(event, key) {
-  const raw = event?.[key]?.dateTime;
-  const value = typeof raw === 'string' ? Date.parse(raw) : NaN;
+  const entry = event?.[key], raw = entry?.dateTime;
+  if (typeof raw !== 'string') return null;
+  // Graph returns UTC dateTime values without an offset when UTC is requested.
+  const zoned = /(?:Z|[+-]\d\d:\d\d)$/i.test(raw) ? raw :
+    /^(?:UTC|Etc\/UTC)$/i.test(entry.timeZone || '') ? raw + 'Z' : '';
+  const value = zoned ? Date.parse(zoned) : NaN;
   return Number.isFinite(value) ? value : null;
 }
 
@@ -32,10 +36,10 @@ function candidateUrls(event) {
   for (const point of entryPoints) {
     if (!point?.entryPointType || point.entryPointType === 'video') values.push(point?.uri);
   }
-  for (const text of [event?.location, event?.description]) {
+  for (const text of [event?.location, event?.location?.displayName, event?.description, event?.body?.content, event?.bodyPreview]) {
     if (typeof text !== 'string') continue;
     const matches = text.match(/https:\/\/[^\s<>"']+/gi) || [];
-    values.push(...matches.map(value => value.replace(/[.,;)>\]}]+$/, '')));
+    values.push(...matches.map(value => value.replace(/&amp;/gi, '&').replace(/[.,;)>\]}]+$/, '')));
   }
   return values.filter(value => typeof value === 'string' && value.length <= 4000);
 }
@@ -44,9 +48,9 @@ function meetingCandidates(events, options = {}) {
   const now = Number.isFinite(options.now) ? options.now : Date.now();
   const result = [], seen = new Set();
   for (const event of Array.isArray(events) ? events : []) {
-    if (!event || event.status === 'cancelled') continue;
+    if (!event || event.status === 'cancelled' || event.isCancelled === true || event.isAllDay === true) continue;
     const startsAt = eventDateTime(event, 'start'), endsAt = eventDateTime(event, 'end');
-    if (startsAt == null || endsAt == null || startsAt <= now || endsAt <= startsAt) continue;
+    if (startsAt == null || endsAt == null || endsAt <= now || endsAt <= startsAt) continue;
     for (const joinUrl of candidateUrls(event)) {
       const provider = meetingProvider(joinUrl);
       if (!provider) continue;

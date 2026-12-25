@@ -70,6 +70,24 @@
     event?.preventDefault();
     try { await fn(event); } catch (error) { status(error.message || 'Could not update agent data.'); }
   };
+  function renderMeetings(result) {
+    el('meeting-status').textContent = (result.running ? 'Monitoring while Scold is open.' : 'Monitoring stopped.') +
+      (result.checkedAt ? ' Last checked ' + new Date(result.checkedAt).toLocaleTimeString() + '.' : '') +
+      (result.errors.length ? ' ' + result.errors.join(' ') : '');
+    const list = el('meeting-list'); list.replaceChildren();
+    for (const meeting of result.meetings) {
+      const row = document.createElement('p');
+      row.textContent = new Date(meeting.startsAt).toLocaleString() + ' · ' + meeting.title + ' · ' + meeting.provider + ' · ' + meeting.state;
+      list.append(row);
+    }
+  }
+  for (const action of ['start', 'stop', 'refresh']) {
+    el('meeting-' + action).onclick = handle(async () => renderMeetings(await window.fluffy.meetings(action)));
+  }
+  setInterval(async () => {
+    if (!el('agent-tools-dialog').open) return;
+    try { renderMeetings(await window.fluffy.meetings('status')); } catch {}
+  }, 15000);
   let scanning = false;
   function renderSuggestions(items) {
     const list = el('suggestions-list'); list.replaceChildren();
@@ -112,7 +130,9 @@
   setInterval(async () => {
     try { const state = await api('list'); if (state.preferences.proactive) await scanActivity(); } catch {}
   }, 15 * 60 * 1000);
-  el('agent-tools-open').onclick = handle(async () => { await refresh(); status(''); el('agent-tools-dialog').showModal(); });
+  el('agent-tools-open').onclick = handle(async () => {
+    await refresh(); renderMeetings(await window.fluffy.meetings('status')); status(''); el('agent-tools-dialog').showModal();
+  });
   el('agent-tools-close').onclick = () => el('agent-tools-dialog').close();
   el('memory-form').onsubmit = handle(async () => {
     await api('save', 'memory', { id: editingMemory, text: el('memory-text').value, kind: el('memory-kind').value });

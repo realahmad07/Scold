@@ -289,6 +289,12 @@
       <option value="gmail">Gmail</option><option value="gcalendar">Google Calendar</option><option value="gdrive">Google Drive</option><option value="outlook">Outlook</option><option value="onedrive">OneDrive</option><option value="teams">Microsoft Teams</option><option value="slack">Slack</option><option value="notion">Notion</option><option value="dropbox">Dropbox</option>
     </select></label><label>Access token<input id="connector-token" type="password" autocomplete="off" required></label>
     <button type="submit">Save connector token</button><button id="connector-test" type="button">Test saved connection</button></form><p id="connector-status"></p>
+    <h3>Meeting calendar monitor</h3>
+    <p>Check accessible Google Calendar and Outlook calendars every minute while Scold is open. If calendar discovery fails, Scold checks the default calendar. This currently lists meetings only. Live joining and audio are unavailable.</p>
+    <button id="meeting-start" type="button">Start monitoring</button>
+    <button id="meeting-stop" type="button">Stop monitoring</button>
+    <button id="meeting-refresh" type="button">Refresh meetings</button>
+    <p id="meeting-status" role="status"></p><div id="meeting-list"></div>
   </dialog>
   <div class="toast" id="toast" role="status"></div>
   <script src="agent-voice.js"></script>

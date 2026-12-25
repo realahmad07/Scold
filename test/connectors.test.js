@@ -101,3 +101,29 @@ test('connector IPC uses the encrypted token and reports HTTP errors without tok
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('meeting monitor IPC discovers calendars and returns only meeting summaries', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'scold-meetings-test-'));
+  const originalFetch = global.fetch, calls = [];
+  const now = Date.now();
+  global.fetch = async (url, options) => {
+    calls.push({ url, options });
+    const data = url.includes('calendarList') ? { items: [{ id: 'primary' }, { id: 'shared@example.test' }] } : {
+      items: [{ id: 'event', summary: 'Planning', start: { dateTime: new Date(now + 60000).toISOString() },
+        end: { dateTime: new Date(now + 3600000).toISOString() }, hangoutLink: 'https://meet.google.com/abc-defg-hij?secret=hidden' }]
+    };
+    return { ok: true, json: async () => data };
+  };
+  try {
+    connectors.registerConnectors(directory);
+    await handlers.get('fluffy:connectors:save')({}, 'gcalendar', 'fixture-token');
+    const result = await handlers.get('fluffy:meetings:start')();
+    assert.equal(result.meetings.length, 1); assert.equal(result.meetings[0].provider, 'google-meet');
+    assert.equal(JSON.stringify(result).includes('hidden'), false);
+    assert.equal(calls.length, 3); assert.ok(calls.every(call => call.options.headers.Authorization === 'Bearer fixture-token'));
+    assert.equal(handlers.get('fluffy:meetings:stop')().running, false);
+  } finally {
+    handlers.get('fluffy:meetings:stop')?.(); global.fetch = originalFetch;
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

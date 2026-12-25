@@ -44,7 +44,7 @@ test('reads Teams online meeting URLs and removes cancelled, past and all-day ev
   const events = [
     { ...base, onlineMeeting: { joinUrl: 'https://teams.microsoft.com/l/meetup-join/abc' } },
     { ...base, id: 'cancelled', status: 'cancelled', hangoutLink: 'https://meet.google.com/abc-defg-hij' },
-    { ...base, id: 'past', start: { dateTime: '2026-12-23T09:00:00Z' }, hangoutLink: 'https://meet.google.com/abc-defg-hij' },
+    { ...base, id: 'past', start: { dateTime: '2026-12-23T09:00:00Z' }, end: { dateTime: '2026-12-23T09:30:00Z' }, hangoutLink: 'https://meet.google.com/abc-defg-hij' },
     { ...base, id: 'all-day', start: { date: '2026-12-23' }, hangoutLink: 'https://meet.google.com/abc-defg-hij' }
   ];
   const result = meetingCandidates(events, { now });
