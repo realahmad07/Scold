@@ -7,7 +7,7 @@
 3. A fast decision request chooses the next grounded action. Complex requests, failed actions and redirects use the more deliberate decision setting. Scold checks action arguments before passing them to Windows.
 4. Window tasks use accessibility patterns for invoking, selecting, expanding, toggling and editing controls where supported. Applications without suitable patterns may require native input and may come to the foreground. Full-display control uses native input.
 5. After meaningful changes Scold captures a fresh observation. A separate verification request checks the original goal and current visible evidence before accepting a desktop completion claim. Tool workflows also check recorded results before accepting a planner's final reply. Directly verified playback and simple completed artifacts can finish without another model request.
-6. If evidence is incomplete, Scold replans or pauses with a checkpoint. It avoids repeating an unchanged action and checks the current state after interrupted input.
+6. If evidence is incomplete, Scold replans or pauses with a checkpoint. A temporary read failure can retry once. Repeated failures stop the same action, and uncertain writes require inspection before another attempt. Workspace writes read the saved bytes back to verify the result.
 
 ## Observation and consent
 
