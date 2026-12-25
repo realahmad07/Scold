@@ -6,6 +6,7 @@ const { randomUUID } = require('node:crypto');
 const { ipcMain } = require('electron');
 const { renameSyncWithRetry } = require('./rename-retry');
 const { validateWorkflow } = require('./workflow');
+const desktopWorkflow = require('./desktop-workflow');
 const { cleanLedger } = require('./decision-policy');
 const { cleanTaskMetric } = require('./quality-metrics');
 
@@ -70,7 +71,7 @@ function registerAgentState(file) {
     if (collection === 'skills') {
       const name = cleanText(item.name, 80), prompt = cleanText(item.prompt, 4000);
       if (!name || !prompt) throw new Error('A skill needs a name and instructions.');
-      const workflow = item.workflow ? validateWorkflow(item.workflow) : null;
+      const workflow = item.workflow ? (item.workflow.kind === 'windows' ? desktopWorkflow.validate(item.workflow) : validateWorkflow(item.workflow)) : null;
       return state.put('skills', { id: item.id, name, prompt, ...(workflow ? { workflow } : {}) }, 50);
     }
     if (collection === 'jobs') {

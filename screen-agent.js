@@ -363,6 +363,7 @@ async function resumeScreenOnTarget(task, selection) {
   const fullDesktop = selection.startsWith('screen:');
   Object.assign(task, { fullDesktop, displayId: fullDesktop ? selection.slice(7) : null,
     sourceId: fullDesktop ? null : selection, backgroundControl: !fullDesktop && $('#background-window-control')?.checked !== false,
+    strictBackground: !fullDesktop && $('#background-window-control')?.checked !== false && $('#strict-background-control')?.checked !== false,
     paused: false, stopped: false, shareSession: false, lastSignature: null, lastImage: null, unchanged: false,
     currentAction: '', nextApp: '', sessionSteps: 0, captureId: null });
   activeScreenTask = task;
@@ -393,6 +394,7 @@ async function analyzeScreenTask(text, body, answer, mode, observations = [], ha
   const task = {
     text, body, answer, mode, fullDesktop, handoffContext,
     backgroundControl: !fullDesktop && $('#background-window-control')?.checked !== false,
+    strictBackground: !fullDesktop && $('#background-window-control')?.checked !== false && $('#strict-background-control')?.checked !== false,
     displayId: fullDesktop ? selection.slice('screen:'.length) : null,
     sourceId: fullDesktop ? null : selection,
     progress: (Array.isArray(observations) ? observations : []).slice(-20).map(x => 'Prior tool result: ' + String(x).slice(0,550)), captureId: null, stopped: false, pendingDirections: [],
@@ -492,7 +494,7 @@ async function previewScreenRound(task) {
           window.fluffy.discardDesktopPreview(capture.captureId);
           task.captureId = null;
           const completed = await executeInterruptibleScreenActions(task, {
-            fullDesktop: task.fullDesktop, backgroundControl: task.backgroundControl, displayId: task.displayId,
+            fullDesktop: task.fullDesktop, backgroundControl: task.backgroundControl, displayId: task.displayId, strictBackground: task.strictBackground,
             sourceId: capture.sourceId, width: capture.width, height: capture.height
           }, localActions);
           if (task.stopped) return finishScreenTask(task, 'Task stopped. Completed actions were recorded.');
@@ -520,7 +522,7 @@ async function previewScreenRound(task) {
         const directions = task.pendingDirections.slice(0, 8);
         const result = await window.fluffy.analyzeDesktopWindow({
           captureId: capture.captureId, taskId: task.taskId, prompt: task.text, progress: task.progress, handoffContext: task.handoffContext || '',
-          directions, backgroundControl: task.backgroundControl,
+          directions, backgroundControl: task.backgroundControl, strictBackground: task.strictBackground,
           recovery: !!task.unchanged || !!task.recoveryAttempts || directions.length > 0,
           workspaceContext: typeof getActiveSpaceContext === 'function' ? getActiveSpaceContext() : ''
         });
@@ -605,7 +607,7 @@ async function previewScreenRound(task) {
           const actionStarted = performance.now();
           try {
             const completed = await executeInterruptibleScreenActions(task, {
-              fullDesktop: task.fullDesktop, backgroundControl: task.backgroundControl, displayId: task.displayId,
+              fullDesktop: task.fullDesktop, backgroundControl: task.backgroundControl, strictBackground: task.strictBackground, displayId: task.displayId,
               sourceId: result.sourceId, width: result.width, height: result.height
             }, plan.actions);
             if (task.stopped) return finishScreenTask(task, 'Task stopped. Completed actions were recorded.');

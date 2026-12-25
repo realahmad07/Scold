@@ -62,6 +62,8 @@
             <p class="eyebrow">SCOLD DESKTOP WORKSPACE</p>
             <h1>What would you like to work on?</h1>
             <p class="welcome-copy">Ask a question or hand off work across your apps. You stay in control of important actions.</p>
+            <div id="setup-hint" hidden><button type="button" id="setup-open">Set up your AI provider</button>
+              <small>Save a provider in Settings to start model-assisted tasks.</small></div>
             <div class="suggestion-grid">
               <button type="button" class="suggestion-card" data-prompt="Research the latest developments in AI agents and create a concise briefing.">
                 <span class="suggestion-icon"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.2"/><path d="m12.5 12.5 4 4"/></svg></span><span><strong>Research something</strong><small>Find information and make a briefing</small></span>
@@ -91,7 +93,8 @@
             <div><select id="screen-window-select" aria-label="Choose entire display full-screen control or one app window"><option value="">Choose full screen or app window — Choose an entire display (full screen) or one app window…</option></select><button type="button" id="refresh-screen">Refresh</button></div>
             <small><strong>Entire display (full screen)</strong> controls the selected monitor across all visible apps. <strong>App window</strong> limits control to one selected app. Every preview is shown for review before any sharing or action.</small>
             <label class="settings-check"><input type="checkbox" id="background-window-control" checked> Use background app controls when supported</label>
-            <small>Accessible buttons and fields can work without bringing the selected app forward. Other actions may still need the app in front.</small>
+            <label class="settings-check"><input type="checkbox" id="strict-background-control" checked> Prefer background input and stop if focus changes</label>
+            <small>Some controls cannot run in the background. An app may still change focus; Scold stops after detecting a change. Turn this off to allow foreground input.</small>
             <small id="screen-target-status" aria-live="polite">Refresh to find available displays and open app windows.</small>
           </div>
 
@@ -165,8 +168,15 @@
           <p id="key-status" class="muted" aria-live="polite">API keys are saved automatically on this PC.</p>
           <span class="secure-key-note">Encrypted on this PC</span>
         </div>
+        <button type="button" id="test-provider">Test saved provider</button>
+        <p id="test-provider-status" role="status" class="muted"></p>
         <p id="provider-help" class="provider-help">Your selected provider handles model requests. API keys are stored locally using Windows secure storage.</p>
         <a id="groq-keys-link" class="provider-key-link" href="https://console.groq.com/keys" hidden>Get a Groq API key</a>
+      </section>
+      <section class="settings-section"><strong>Help and privacy</strong>
+        <p>Review what Scold sends and stores before sharing content.</p>
+        <button type="button" id="privacy-open">Privacy guide</button>
+        <button type="button" id="support-open">Report an issue</button>
       </section>
       <section class="settings-section"><strong>Application updates</strong>
         <p id="update-status">Updates are checked only when requested.</p>
@@ -256,6 +266,17 @@
     <div class="skill-portability"><button id="skills-export" type="button">Export skills</button><button id="skills-import-button" type="button">Import skills</button><input id="skills-import-file" type="file" accept="application/json,.json" hidden></div>
     <p>Record clicks, page addresses and text-field positions in managed Chrome. Field values are excluded and become parameters. Review the steps before saving.</p>
     <button id="record-start" type="button">Record browser workflow</button><button id="record-stop" type="button" disabled>Finish recording</button>
+    <details><summary>Record a Windows workflow</summary>
+      <p>Select a window and refresh its controls as you demonstrate each step. Add clicks or parameterized fields. Optionally select a visible completion indicator at the end.</p>
+      <button id="windows-record-list" type="button">List windows</button>
+      <select id="windows-record-window" aria-label="Windows workflow target"><option value="">Choose a window…</option></select>
+      <button id="windows-record-capture" type="button">Inspect controls</button>
+      <select id="windows-record-control" aria-label="Windows workflow control"><option value="">Choose a control…</option></select>
+      <label>Field parameter name<input id="windows-record-parameter" maxlength="40" placeholder="field_1"></label>
+      <button id="windows-record-click" type="button">Add click</button>
+      <button id="windows-record-type" type="button">Add field</button>
+      <button id="windows-record-check" type="button">Set final indicator</button>
+    </details>
     <div id="skill-list"></div>
     <h3>Recent task checkpoints</h3><div id="job-list"></div>
     <h3>Task benchmarks</h3><div id="task-metric-list"></div>
@@ -272,6 +293,7 @@
   <script src="voice-conversation.js"></script>
   <script src="artifact-ui.js"></script>
   <script src="workflow.js"></script>
+  <script src="desktop-workflow.js"></script>
   <script src="parallel-analysis.js"></script>
   <script src="suggestions.js"></script>
   <script src="memory-policy.js"></script>
@@ -289,6 +311,8 @@
   <script src="sessions.js"></script>
   <script src="quality-metrics.js"></script>
   <script src="agent-tools-panel.js"></script>
+  <script src="desktop-workflow-ui.js"></script>
   <script src="app.js"></script>
+  <script src="onboarding.js"></script>
 </body>
 </html>

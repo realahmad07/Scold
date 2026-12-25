@@ -194,6 +194,16 @@ ipcMain.handle('fluffy:updates:install', () => {
   if (!app.isPackaged) throw new Error('Install the packaged app to apply updates.');
   autoUpdater.quitAndInstall(false, true); return { started: true };
 });
+ipcMain.handle('fluffy:settings:test-provider', async () => {
+  const settings = { ...readSettings(), fallbackProvider: '' };
+  const key = await modelKey(settings);
+  const start = performance.now();
+  const result = await modelClient.requestModel(settings, key, 'Reply with the word ready.',
+    [{ role: 'user', content: 'Connection test.' }], null, null,
+    { maxOutputTokens: 32, deadlineMs: 15000, reasoningEffort: 'none', task: 'setup-test' });
+  if (!String(result || '').trim()) throw new Error('The provider returned an empty response.');
+  return { provider: settings.provider, ms: Math.round(performance.now() - start) };
+});
 ipcMain.handle('fluffy:settings:save-key', async (_event, provider, key) => {
   await providerKeys.save(provider, key);
   return { saved: true };

@@ -96,6 +96,20 @@ test('screen task carries full-screen scope through capture and desktop actions'
   assert.match(agent, /task\.fullDesktop \? 'Working across the full screen/);
 });
 
+test('selected-window control defaults to strict background input and the helper enforces it', () => {
+  const html = read('index.html');
+  const agent = read('screen-agent.js');
+  const desktop = read('desktop.js');
+  const native = read('native/FluffyDesktop.cs');
+  assert.match(html, /id="strict-background-control" checked/);
+  assert.ok(agent.includes("strictBackground: !fullDesktop && $('#background-window-control')?.checked !== false && $('#strict-background-control')?.checked !== false"));
+  assert.equal((agent.match(/strictBackground: task\.strictBackground/g) || []).length, 3);
+  assert.match(desktop, /strictBackground: payload\?\.strictBackground === true/);
+  assert.match(native, /if \(strictBackground && \(action\.type == "uia_click" \|\| action\.type == "uia_type"\)\)/);
+  assert.match(native, /SendMessageTimeout\(control, 0x00F5/);
+  assert.match(native, /foregroundAfter != foregroundBefore/);
+});
+
 test('full-screen target discovery, capture and action dispatch use the selected display', async () => {
   const handlers = new Map();
   const display = {

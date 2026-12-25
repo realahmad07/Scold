@@ -134,7 +134,7 @@
   });
   el('skill-form').onsubmit = handle(async () => {
     const raw = el('skill-workflow').value.trim();
-    const workflow = raw ? ScoldWorkflow.validateWorkflow(JSON.parse(raw)) : null;
+    const workflow = raw ? normalizeSkillWorkflow(JSON.parse(raw)) : null;
     await api('save', 'skills', { id: editingSkill, name: el('skill-name').value, prompt: el('skill-text').value, workflow });
     editingSkill = ''; el('skill-name').value = ''; el('skill-text').value = ''; el('skill-workflow').value = ''; await refresh(); status('Skill saved. Use /skill name -- parameters.');
   });
@@ -163,7 +163,7 @@
       const key = name.toLocaleLowerCase();
       if (names.has(key)) throw new Error('The file contains duplicate skill names.');
       names.add(key);
-      normalized.push({ name, prompt, ...(skill.workflow ? { workflow: ScoldWorkflow.validateWorkflow(skill.workflow) } : {}),
+      normalized.push({ name, prompt, ...(skill.workflow ? { workflow: normalizeSkillWorkflow(skill.workflow) } : {}),
         id: existing.skills.find(item => item.name.toLocaleLowerCase() === key)?.id });
     }
     const newNames = normalized.filter(item => !item.id).length;
@@ -172,6 +172,9 @@
     const imported = normalized.length;
     await refresh(); status(imported + ' skill' + (imported === 1 ? '' : 's') + ' imported.');
   });
+  function normalizeSkillWorkflow(value) {
+    return value?.kind === 'windows' ? ScoldDesktopWorkflow.validate(value) : ScoldWorkflow.validateWorkflow(value);
+  }
   const record = type => window.fluffy.browserAction({ type, background: false, sessionId: 'workflow-recording', browser: 'chrome' });
   el('record-start').onclick = handle(async () => {
     await record('record_start'); el('record-start').disabled = true; el('record-stop').disabled = false;

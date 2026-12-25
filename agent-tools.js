@@ -398,8 +398,10 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         const values = skillCommand[2] ? JSON.parse(skillCommand[2]) : {};
         if (!values || typeof values !== 'object' || Array.isArray(values)) throw Error('Workflow parameters must be a JSON object.');
         answer.append(stop);
-        await runRecordedWorkflow(skill.workflow, values, answer, mode, run, skill);
-        run.outcome = run.stopped ? 'paused' : mode === 'plan' ? 'planned' : 'completed';
+        const verified = skill.workflow.kind === 'windows'
+          ? await runDesktopWorkflow(skill.workflow, values, answer, mode, run)
+          : await runRecordedWorkflow(skill.workflow, values, answer, mode, run, skill);
+        run.outcome = run.stopped ? 'paused' : mode === 'plan' ? 'planned' : skill.workflow.kind === 'windows' && !verified ? 'paused' : 'completed';
         return;
       }
     }

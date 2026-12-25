@@ -16,6 +16,17 @@ function actionKey(step) {
   }
   return value.length + ':' + (a >>> 0).toString(16) + ':' + (b >>> 0).toString(16);
 }
+// Identify a destination without retaining its name or payload in the ledger.
+function resourceKey(step) {
+  const a = step?.args || {};
+  let target;
+  if (['write_folder_file','create_folder_artifact'].includes(step?.tool) && typeof a.name === 'string')
+    target = ['folder', a.name.trim().toLowerCase()];
+  else if (['edit_office_document','save_office_document'].includes(step?.tool)) target = ['selected-office'];
+  else if (step?.tool === 'connector_write' && a.name) target = ['connector', String(a.name).toLowerCase()];
+  else if (step?.tool === 'write_clipboard') target = ['clipboard'];
+  return target ? actionKey({ tool:'resource', args:{target} }) : '';
+}
 function isReadOnly(step) {
   return readOnly.has(step?.tool) && (step.tool !== 'browser_tabs' || step.args?.action === 'list');
 }
@@ -29,6 +40,9 @@ function assessPlan(plan, ledger = []) {
     if (seen.has(key) && !isReadOnly(step)) problems.push('Duplicate action in this plan: ' + step.tool);
     seen.add(key);
     const prior = [...entries].reverse().find(entry => entry.key === key);
+    const resource = resourceKey(step);
+    if (resource && entries.some(entry => entry.resource === resource && entry.status === 'uncertain'))
+      problems.push('A previous write to this destination is uncertain. Inspect the destination before another write.');
     if (!prior) continue;
     if (prior.status === 'uncertain' && !isReadOnly(step))
       problems.push('Outcome of ' + step.tool + ' is uncertain. Inspect the current state before repeating it.');
@@ -40,15 +54,15 @@ function assessPlan(plan, ledger = []) {
   return { accepted: problems.length === 0, problems: problems.slice(0, 5) };
 }
 function ledgerEntry(step, status) {
-  return { key: actionKey(step).slice(0, 12000), tool: String(step.tool).slice(0, 80),
+  return { key: actionKey(step).slice(0, 12000), ...(resourceKey(step) ? { resource: resourceKey(step) } : {}), tool: String(step.tool).slice(0, 80),
     status: ['completed','failed','uncertain'].includes(status) ? status : 'uncertain' };
 }
 function cleanLedger(value) {
   return (Array.isArray(value) ? value : []).slice(-40).filter(x => x && typeof x.key === 'string' &&
     ['completed','failed','uncertain'].includes(x.status)).map(x => ({
-      key: x.key.slice(0,12000), tool: String(x.tool || '').slice(0,80), status: x.status
+      key: x.key.slice(0,12000), ...(typeof x.resource === 'string' ? { resource:x.resource.slice(0,100) } : {}), tool: String(x.tool || '').slice(0,80), status: x.status
     }));
 }
-const policy = { actionKey, isReadOnly, assessPlan, ledgerEntry, cleanLedger };
+const policy = { actionKey, resourceKey, isReadOnly, assessPlan, ledgerEntry, cleanLedger };
 if (typeof module === 'object' && module.exports) module.exports = policy;
 else globalThis.ScoldDecisionPolicy = policy;

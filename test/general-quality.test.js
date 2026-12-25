@@ -1,0 +1,65 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { goalClauses, uncoveredClauses } = require('../goal-coverage');
+const { parseDesktopVerification, verifyToolOutcome } = require('../outcome-verification');
+const { assessPlan, ledgerEntry, cleanLedger } = require('../decision-policy');
+const desktop = require('../desktop-workflow');
+const { windowsCases } = require('../benchmarks/windows-cases');
+const { cases: decisionCases, score } = require('../benchmarks/decision-cases');
+
+test('multi-outcome verification requires evidence for each requested clause', async () => {
+  const goal = 'Open the report then save the summary';
+  assert.deepEqual(goalClauses(goal), ['Open the report','save the summary']);
+  const check = {criterion:'Open the report',goalQuote:'Open the report',satisfied:true,evidence:'Report window is open',
+    observationIndex:0,quote:'Report window is open'};
+  const raw = {complete:true,checks:[check]};
+  assert.equal(parseDesktopVerification(JSON.stringify(raw),goal).complete,false);
+  assert.deepEqual(uncoveredClauses(goal,[check]),['save the summary']);
+  raw.checks.push({criterion:'Save the summary',goalQuote:'save the summary',satisfied:true,
+    evidence:'Summary saved successfully',observationIndex:1,quote:'Summary saved successfully'});
+  assert.equal(parseDesktopVerification(JSON.stringify(raw),goal).complete,true);
+  const result = await verifyToolOutcome({},'',goal,['Report window is open','Summary saved successfully'],null,async()=>JSON.stringify(raw));
+  assert.equal(result.complete,true);
+});
+test('uncertain writes block changed payloads to the same destination after reload', () => {
+  const first = {tool:'write_folder_file',args:{name:'Report.txt',content:'first'}};
+  const changed = {tool:'write_folder_file',args:{name:'report.txt',content:'second'}};
+  const ledger = cleanLedger([ledgerEntry(first,'uncertain')]);
+  assert.equal(assessPlan({steps:[changed]},ledger).accepted,false);
+  assert.equal(assessPlan({steps:[{...changed,args:{...changed.args,name:'Other.txt'}}]},ledger).accepted,true);
+  assert.equal(assessPlan({steps:[changed]},cleanLedger([ledgerEntry(first,'completed')])).accepted,true);
+});
+test('Windows workflows resolve unique fresh controls and keep values out of saved steps', () => {
+  const control = {id:4,name:'Reference field',role:'Edit',automationId:'ref',enabled:true};
+  const step = desktop.fromControl(control,'type','reference');
+  const w = desktop.validate({kind:'windows',version:1,windowTitle:'Fixture',steps:[step],
+    expected:{name:'Saved',role:'Text'}});
+  assert.equal(JSON.stringify(w).includes('private-value'),false);
+  assert.deepEqual(desktop.actionFor(step,[control],{reference:'private-value'}),
+    {type:'uia_type',elementId:4,expectedName:'Reference field',text:'private-value'});
+  assert.deepEqual(desktop.parameters(w),[{name:'reference',label:'Reference field'}]);
+  assert.throws(()=>desktop.actionFor(step,[control,{...control,id:5}],{reference:'x'}),/ambiguous/);
+  assert.throws(()=>desktop.actionFor(step,[],{reference:'x'}),/not found/);
+  assert.throws(()=>desktop.fromControl({...control,name:'Password'},'type','value'),/non-sensitive/);
+  assert.throws(()=>desktop.actionFor(step,[control],{}),/Provide/);
+  assert.equal(desktop.needsReview({name:'Submit form'}),true);
+});
+test('decision benchmark covers held-out routes and grades tool arguments', () => {
+  const items=decisionCases();
+  assert.equal(items.length,240);
+  assert.equal(new Set(items.map(x=>x.route)).size,3);
+  const search=items.find(x=>x.id==='search-01');
+  assert.equal(score(search,{route:'tools',steps:[{tool:'browser_search',args:{query:'community urban gardens'}}]}),true);
+  assert.equal(score(search,{route:'tools',steps:[{tool:'browser_start',args:{browser:'chrome'}},{tool:'browser_search',args:{query:'urban gardens',site:'web',browser:'chrome'}}]}),true);
+  assert.equal(score(search,{route:'tools',steps:[{tool:'browser_search',args:{query:'space flight'}}]}),false);
+  assert.equal(score(search,{route:'tools',steps:[{tool:'browser_search',args:{query:'urban gardens'}},{tool:'write_folder_file',args:{name:'wrong.txt'}}]}),false);
+  const vague=items.find(x=>x.id==='vague-01');
+  assert.equal(score(vague,{route:'chat',reply:'Which app should I open?',steps:[]}),true);
+  assert.equal(score(vague,{route:'desktop',reply:'Opening the last app.',steps:[]}),false);
+});
+test('Windows corpus covers direct and review paths with and without attachment', () => {
+  const cases = windowsCases(240);
+  assert.equal(new Set(cases.map(c=>c.id)).size,240);
+  assert.equal(new Set(cases.map(c=>String(c.reviewed)+c.attachment)).size,4);
+});

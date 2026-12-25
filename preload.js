@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('fluffy', {
     return result.value;
   },
   getSettings: () => invoke('settings:get'),
+  testSavedProvider: () => invoke('settings:test-provider'),
   agentState: (action, ...args) => invoke('state:' + action, ...args),
   connectors: (action, ...args) => invoke('connectors:' + action, ...args),
   checkForUpdate: () => invoke('updates:check'),

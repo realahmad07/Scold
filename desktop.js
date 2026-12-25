@@ -293,7 +293,9 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
         'Infer the intended outcome from the whole request and context, including spelling variants. Identify the relevant app, control and expected result before choosing an action. Do not match song names or other targets by exact text alone.',
         'Choose the shortest useful next action, or up to three actions whose targets remain stable. Prefer accessible controls with matching meaning and exact elementId and expectedName in uia_click or uia_type. Use screenshot coordinates when labels do not identify the target. Interpret ordinal targets by visible order.',
         'Candidate hints are approximate and may be wrong. Compare their meaning and location with the full goal and screenshot. For each step identify the expected visible change, then check the next observation.',
-        payload?.backgroundControl === true && capture.scope !== 'screen'
+        payload?.strictBackground === true && capture.scope !== 'screen'
+          ? 'Strict background mode is enabled. Use only uia_click or uia_type with exact elementId and expectedName. If the control cannot be used in the background, return needs_user. Do not propose pointer, key, scroll or coordinate actions.'
+          : payload?.backgroundControl === true && capture.scope !== 'screen'
           ? 'Background window control is enabled. Prefer {type:"uia_click",elementId,expectedName,x?,y?} or {type:"uia_type",elementId,expectedName,text,x?,y?} for a matching enabled accessibility label. Include the screenshot target center as x and y when available so the helper can reject moved controls. Supported UI Automation patterns work in the background; controls that expose only labels and bounds use a checked native input and may bring the selected window forward. For app shortcuts use {type:"key",key:"CTRL+SHIFT+S"} or a standard letter, function key or navigation key with CTRL, SHIFT or ALT. Otherwise use {type:"click|double_click|right_click",x,y}, {type:"drag",x,y,toX,toY}, {type:"type",text}, {type:"key",key} or {type:"scroll",direction:"up|down|left|right",amount:1,x?,y?}.'
           : 'Background window control is disabled or not available. Use {type:"click|double_click|right_click",x,y}, {type:"click",elementId}, {type:"drag",x,y,toX,toY}, {type:"type",text}, {type:"key",key} or {type:"scroll",direction:"up|down|left|right",amount:1,x?,y?}.',
         'After a page, window or dialog changes, observe again. Use the fewest useful actions. Avoid repeating an action without checking the result. Alt+Tab may switch apps.',
@@ -380,7 +382,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     const handle = sourceId.match(/^window:(\d+):/);
     if (!source || !handle) throw new Error('The selected window closed. Choose it again before continuing.');
     await runDesktopHelper({ windowHandle: handle[1], width, height,
-      backgroundControl: payload?.backgroundControl === true, actions }, controller.signal);
+      backgroundControl: payload?.backgroundControl === true, strictBackground: payload?.strictBackground === true, actions }, controller.signal);
     return { count: actions.length, scope: 'window', windowName: source.name };
     } finally {
       if (executionKey && executions.get(executionKey) === controller) executions.delete(executionKey);

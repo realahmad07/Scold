@@ -16,6 +16,8 @@ public sealed class DesktopJob
     public int height { get; set; }
     public bool fullDesktop { get; set; }
     public bool backgroundControl { get; set; }
+    public bool strictBackground { get; set; }
+    public bool reportProgress { get; set; }
     public int screenLeft { get; set; }
     public int screenTop { get; set; }
     public int screenWidth { get; set; }
@@ -78,6 +80,13 @@ internal static class FluffyDesktop
     [StructLayout(LayoutKind.Sequential)] private struct Input { public uint type; public InputData data; }
 
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr window);
+    [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr SendMessageTimeout(
+        IntPtr window, uint message, IntPtr wParam, string lParam, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SendMessageTimeout(
+        IntPtr window, uint message, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
@@ -101,6 +110,7 @@ internal static class FluffyDesktop
     private static int width, height;
     private static bool fullDesktop;
     private static bool backgroundControl;
+    private static bool strictBackground;
     private static volatile bool cancelled;
     private static Rect desktopBounds;
     private static void CheckCancelled()
@@ -325,6 +335,9 @@ internal static class FluffyDesktop
     private static void Run(DesktopAction action)
     {
         CheckCancelled();
+        if (strictBackground && (action.type == "uia_click" || action.type == "uia_type")) { RunBackgroundAccessible(action); return; }
+        if (strictBackground && action.type != "uia_click" && action.type != "uia_type")
+            throw new InvalidOperationException("This action needs foreground input. Turn off strict background control to continue.");
         if (backgroundControl && action.type == "uia_click") { InvokeAccessible(action); return; }
         if (backgroundControl && action.type == "uia_type") { SetAccessibleValue(action); return; }
         Focus();
@@ -441,6 +454,39 @@ internal static class FluffyDesktop
         int y = (int)Math.Round((centerY - frame.Top) * height / Math.Max(1.0, frame.Bottom - frame.Top));
         return new Point { X = Math.Max(0, Math.Min(width - 1, x)), Y = Math.Max(0, Math.Min(height - 1, y)) };
     }
+    // Standard native edit and button controls can accept window messages without
+    // activating the app. Other UI Automation providers may activate on Invoke
+    // or SetValue, so strict mode stops when no supported native control exists.
+    private static void RunBackgroundAccessible(DesktopAction action)
+    {
+        AutomationElement element = FindAccessible(action);
+        int raw = element.Current.NativeWindowHandle;
+        if (raw == 0) throw new InvalidOperationException("This control has no background window handle. Turn off strict background control to continue.");
+        IntPtr control = new IntPtr(raw);
+        if (!IsWindow(control) || !BelongsToTarget(control))
+            throw new InvalidOperationException("The background control no longer belongs to the selected app.");
+        StringBuilder className = new StringBuilder(256);
+        GetClassName(control, className, className.Capacity);
+        string name = className.ToString().ToLowerInvariant();
+        IntPtr result, sent;
+        if (action.type == "uia_type" && element.Current.ControlType == ControlType.Edit &&
+            (name == "edit" || name.StartsWith("windowsforms10.edit.")))
+        {
+            sent = SendMessageTimeout(control, 0x000C, IntPtr.Zero, action.text, 2, 1000, out result);
+        }
+        else if (action.type == "uia_click" && (name == "button" || name.StartsWith("windowsforms10.button.")) &&
+            (element.Current.ControlType == ControlType.Button || element.Current.ControlType == ControlType.CheckBox ||
+             element.Current.ControlType == ControlType.RadioButton))
+        {
+            IntPtr parent = GetParent(control);
+            int id = GetDlgCtrlID(control);
+            if (parent == IntPtr.Zero || id == 0) throw new InvalidOperationException("The background button has no usable parent.");
+            sent = SendMessageTimeout(control, 0x00F5, IntPtr.Zero, IntPtr.Zero, 2, 1000, out result);
+        }
+        else throw new InvalidOperationException("This control does not support strict background input. Turn off strict background control to continue.");
+        if (sent == IntPtr.Zero) throw new InvalidOperationException("The background control did not respond. Inspect its current state.");
+    }
+
     private static void InvokeAccessible(DesktopAction action)
     {
         AutomationElement element = FindAccessible(action);
@@ -460,6 +506,7 @@ internal static class FluffyDesktop
         }
         else
         {
+            if (strictBackground) throw new InvalidOperationException("This control does not support background activation. Turn off strict background control to continue.");
             // Some Chromium and Electron controls expose a name and bounds but
             // no InvokePattern. Use the verified bounds after foregrounding the
             // selected window so ordinary native input can activate the target.
@@ -480,6 +527,7 @@ internal static class FluffyDesktop
             value.SetValue(action.text);
             return;
         }
+        if (strictBackground) throw new InvalidOperationException("This field does not support background editing. Turn off strict background control to continue.");
         // Chromium controls may expose accessible bounds without ValuePattern.
         // Click only the verified field, then replace its contents in the
         // selected window. This may bring that window to the foreground.
@@ -661,6 +709,7 @@ internal static class FluffyDesktop
                 throw new InvalidOperationException("Invalid desktop action request.");
             fullDesktop = job.fullDesktop;
             backgroundControl = job.backgroundControl && !job.fullDesktop;
+            strictBackground = job.strictBackground && backgroundControl;
             width = job.width; height = job.height;
             if (fullDesktop)
             {
@@ -679,7 +728,20 @@ internal static class FluffyDesktop
                     throw new InvalidOperationException("Invalid window action request.");
                 target = new IntPtr(handle);
             }
-            foreach (DesktopAction action in job.actions) Run(action);
+            IntPtr foregroundBefore = strictBackground ? GetForegroundWindow() : IntPtr.Zero;
+            bool firstAction = true;
+            foreach (DesktopAction action in job.actions)
+            {
+                Run(action);
+                if (strictBackground)
+                {
+                    IntPtr foregroundAfter = GetForegroundWindow();
+                    if (foregroundAfter != foregroundBefore)
+                        throw new InvalidOperationException(String.Format("Foreground changed during strict background input (before 0x{0:X}, after 0x{1:X}, target 0x{2:X}). Inspect the result before continuing.", foregroundBefore.ToInt64(), foregroundAfter.ToInt64(), target.ToInt64()));
+                }
+                if (firstAction && job.reportProgress) { Console.WriteLine("first"); Console.Out.Flush(); }
+                firstAction = false;
+            }
             Console.WriteLine("ok");
             return 0;
         }
