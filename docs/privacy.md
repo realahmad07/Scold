@@ -1,0 +1,11 @@
+# Privacy guide
+
+Scold stores conversations in local SQLite and keeps agent memory, task checkpoints, metrics, skills and settings on the PC. Provider keys and connector tokens are stored separately using Windows-backed Electron storage. Local data can contain sensitive material from your work.
+
+Model requests send your prompt and relevant context to the selected provider. Depending on the task, context can include selected files, browser content, clipboard text or window previews. Review the preview before sharing. Permission to share fresh previews of the same target can last for the task. Continuous voice mode can send stable interim transcripts to the provider. Windows speech recognition runs locally.
+
+Connected services receive the requests you authorize using their configured accounts. Calendar monitoring is opt-in and checks accessible calendars while Scold is open. The optional Google Apps Script runner and hosted browser have separate deployments and data handling. Review their settings and service policies before enabling them.
+
+Use **Settings → Local conversation data → Manage history** to clear chats and archives. Other task records, memories, settings, connector credentials and files remain. Review and remove those records separately in the relevant controls. To remove the entire local profile, quit Scold and remove its application data folder after backing up anything you need. Removing the profile also removes locally saved keys. External services retain their own copies under their own policies.
+
+For help, see [Support](../SUPPORT.md).
