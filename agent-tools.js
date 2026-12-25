@@ -110,13 +110,24 @@ function completedPageHeading(prompt, steps, index, page) {
 
 function chooseRunAction(container, label, run) {
   if (run.stopped) return Promise.resolve(false);
+  run.transitionPhase?.('waiting_for_approval', 'Waiting for approval: ' + label);
   const actions = document.createElement('div'); actions.className = 'artifact-controls'; actions.dataset.private = 'true';
   const go = document.createElement('button'), stop = document.createElement('button');
   go.type = stop.type = 'button'; go.className = 'primary'; go.textContent = label; stop.textContent = 'Stop';
   actions.append(go, stop); container.append(actions);
   return new Promise(resolve => {
-    const finish = value => { actions.remove(); if (run.resolveChoice === finish) run.resolveChoice = null; resolve(value); };
-    run.resolveChoice = finish; go.onclick = () => finish(true); stop.onclick = () => { run.stopped = true; finish(false); };
+    const finish = value => {
+      actions.remove();
+      if (run.resolveChoice === finish) run.resolveChoice = null;
+      if (value && !run.stopped) run.transitionPhase?.('executing', 'Approval received: ' + label);
+      resolve(value && !run.stopped);
+    };
+    run.resolveChoice = finish;
+    go.onclick = () => finish(true);
+    stop.onclick = () => {
+      if (activeAgentRun === run) stopAgentRun();
+      else { run.stopped = true; finish(false); }
+    };
   });
 }
 function taskCheckpointKey(spaceId = 'personal') {
@@ -519,7 +530,6 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       stage.append(list);
       if (mode === 'plan') { clearAgentTaskCheckpoint(run.spaceId); summary.textContent += ' · Plan only. Nothing was run.'; setPhase('completed', 'Plan prepared; no actions executed'); return; }
       if (mode === 'ask') {
-        setPhase('waiting_for_approval', 'Waiting for approval to run these steps');
         if (!await chooseRunAction(stage, 'Run these steps', run)) {
           if (!run.stopped) setPhase('paused', 'Approval was declined');
           break;
