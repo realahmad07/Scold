@@ -120,6 +120,10 @@ The cloud runner is a separately configured Google Apps Script project. It suppo
 
 Read-only cloud computer jobs need an additional independently hosted process. See [Cloud computer worker setup](docs/cloud-agents.md#optional-cloud-computer-worker). The project includes source for the queue endpoint and worker, but no hosted service or Chromium runtime is included.
 
+## Product quality
+
+Scold records task outcomes, checks decisions against prior actions, and can resume eligible read-only work. Run `npm run regression:tasks` for the offline decision checks. See the [product quality guide](docs/product-quality.md) and [plugin SDK](docs/plugin-sdk.md) for details.
+
 ## Documentation
 
 - [Architecture](docs/architecture.md) explains the processes, modules, and data flow.

@@ -68,6 +68,10 @@ The optional cloud runner is a separate Apps Script project and execution enviro
 | Cloud runner | Reads commands from a private Google spreadsheet, schedules recurring jobs, calls an OpenAI-compatible model, and runs owner-authorized Google service connectors while the Windows PC is offline. |
 | Cloud task store | Keeps task state, pending approvals, run history, connector previews and task results in the script owner's spreadsheet. |
 
+## Product quality layer
+
+The planner validates proposed actions against a bounded outcome ledger in `decision-policy.js`. `outcome-verification.js` checks tool evidence against recorded observations and verifies desktop outcomes from fresh previews. `quality-metrics.js` summarizes task measurements, and `provider-health.js` manages short provider cooldowns. Bundled contributor tools are loaded by `plugin-sdk.js` and invoked through the normal task runner. See [Product quality](product-quality.md) and the [Plugin SDK](plugin-sdk.md).
+
 ## Request path
 
 1. The renderer records the user request, recent conversation, approval mode, preferred work method, and any previously selected desktop target.

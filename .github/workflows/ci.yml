@@ -19,6 +19,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Check held-out decision regressions
+        run: npm run regression:tasks
       - name: Check JavaScript syntax
         run: |
           for file in *.js test/*.js; do node --check "$file"; done
