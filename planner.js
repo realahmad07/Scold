@@ -13,10 +13,43 @@ const { validateInput } = require('./plugin-sdk');
 const activeRequests = new Map();
 
 function explicitlyTargetsDesktop(prompt, target) {
-  const action = '(?:click|double[- ]click|right[- ]click|type|press|scroll|select|drag|open|close|switch|save|read|copy|paste)\\b';
+  const action = '(?:click|double[- ]click|right[- ]click|type|press|scroll|select|find|locate|drag|open|close|switch|save|read|copy|paste)\\b';
   const selectedApp = new RegExp('^(?:in|on)\\s+the\\s+selected\\s+(?:windows\\s+)?(?:app|window|display)\\s*[,–-]\\s*' + action, 'i');
   const windowsDesktop = new RegExp('^(?:use|control)\\s+the\\s+windows\\s+desktop\\s+to\\s+' + action, 'i');
   return (Boolean(String(target || '').trim()) && selectedApp.test(prompt)) || windowsDesktop.test(prompt);
+}
+function simpleArtifactPlan(prompt) {
+  const cleanTitle = value => String(value || '').trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
+  const document = String(prompt || '').match(/^(?:please\s+)?(?:create|make|write)\s+(?:an?\s+)?(?:editable\s+)?(?:word\s+)?document\s+(?:titled|named)\s+(.+?)\s+with\s+(?:a\s+)?short introduction[.!]?$/i);
+  if (document) {
+    const title = cleanTitle(document[1]);
+    if (title && title.length <= 180) return { route: 'tools', reply: 'Creating an editable document titled ' + title + '.',
+      steps: [{ tool: 'create_artifact', args: { kind: 'document', title, body: 'Introduction\nThis document introduces ' + title + ' and provides a concise overview of its purpose and key points.' } }], continue: false };
+  }
+  const spreadsheet = String(prompt || '').match(/^(?:please\s+)?(?:make|create)\s+(?:an?\s+)?(?:excel\s+)?(?:spreadsheet|workbook)\s+(?:named|titled)\s+(.+?)\s+with\s+(.+?)\s+columns?[.!]?$/i);
+  if (spreadsheet) {
+    const title = cleanTitle(spreadsheet[1]);
+    const columns = spreadsheet[2].replace(/\s+and\s+/gi, ',').replace(/\s*&\s*/g, ',').split(',').map(cleanTitle);
+    if (title && title.length <= 180 && columns.length > 0 && columns.length <= 20 && columns.every(column => column && column.length <= 120)) {
+      return { route: 'tools', reply: 'Creating an Excel spreadsheet titled ' + title + ' with the requested columns.',
+        steps: [{ tool: 'create_artifact', args: { kind: 'spreadsheet', title, rows: [columns] } }], continue: false };
+    }
+  }
+  const presentation = String(prompt || '').match(/^(?:please\s+)?(?:create|make)\s+(?:an?\s+)?(?:powerpoint\s+)?presentation\s+(?:titled|named)\s+(.+?)\s+with\s+(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\s+slides?[.!]?$/i);
+  if (presentation) {
+    const numberWords = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+    const title = cleanTitle(presentation[1]), count = numberWords[presentation[2].toLowerCase()] || Number(presentation[2]);
+    if (title && title.length <= 180 && count >= 1 && count <= 10) {
+      const slides = Array.from({ length: count }, (_, index) => ({
+        title: index === 0 ? 'Introduction' : index === count - 1 && count > 1 ? 'Summary' : 'Key points',
+        bullets: [index === 0 ? 'Purpose: ' + title : index === count - 1 && count > 1
+          ? 'Summarize the main takeaways about ' + title + '.' : 'Add the main ideas for ' + title + ' here.']
+      }));
+      return { route: 'tools', reply: 'Creating an editable ' + count + '-slide starter presentation titled ' + title + '.',
+        steps: [{ tool: 'create_artifact', args: { kind: 'presentation', title, slides } }], continue: false };
+    }
+  }
+  return null;
 }
 
 function recentContext(items, maxCharacters, perItem) {
@@ -103,6 +136,10 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
         provider: providerDestination(settings) };
     }
     if (!payload?.ledger?.length && !payload?.verifyCompletion && !payload?.recovery && !(payload?.observations || []).length) {
+      if (!(Array.isArray(payload?.history) && payload.history.length) && !String(payload?.workspaceContext || '').trim()) {
+        const artifact = simpleArtifactPlan(prompt);
+        if (artifact) return { output: JSON.stringify(artifact), provider: providerDestination(settings) };
+      }
       const app = prompt.match(/^(?:please\s+)?(?:open|launch|start)\s+(notepad|calculator|explorer|word|excel|powerpoint|chrome|google chrome|edge|microsoft edge)(?:\s+(?:on|in)\s+(?:windows|this pc|my pc))?[.!?]?$/i);
       if (app) return { output: JSON.stringify({ route: 'tools', reply: 'Opening ' + app[1] + '.', steps: [{ tool: 'open_app', args: { name: app[1] } }], continue: false }),
         provider: providerDestination(settings) };

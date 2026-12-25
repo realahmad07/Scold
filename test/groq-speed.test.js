@@ -73,6 +73,17 @@ test('explicit desktop commands route without a model call and do not bypass ver
     assert.equal(calls, 2);
   } finally { global.fetch = original; }
 });
+test('natural find and select phrasing on the selected Windows app routes directly to desktop', async () => {
+  const handlers = planner(), original = global.fetch;
+  global.fetch = async () => { throw Error('Unexpected model request'); };
+  try {
+    const result = await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, {
+      prompt: 'In the selected Windows app, find the tab named North Meadow and select it.',
+      selectedDesktopTarget: 'BenchmarkApp'
+    });
+    assert.equal(validatePlan(result.output).route, 'desktop');
+  } finally { global.fetch = original; }
+});
 test('clear Windows app launches route without a model request', async () => {
   const handlers = planner(), original = global.fetch;
   let calls = 0;
@@ -92,6 +103,41 @@ test('clear Windows app launches route without a model request', async () => {
       assert.equal(plan.steps[0].args.name.toLowerCase(), expected);
     }
     assert.equal(calls, 0);
+  } finally { global.fetch = original; }
+});
+test('unambiguous new document and header-only spreadsheet requests use one direct artifact step', async () => {
+  const handlers = planner(), original = global.fetch;
+  global.fetch = async () => { throw Error('Unexpected model request'); };
+  try {
+    const plan = handlers.get('fluffy:agent:plan');
+    const document = validatePlan((await plan({ sender: { id: 1 } }, {
+      prompt: 'Create an editable document titled North Meadow with a short introduction.'
+    })).output);
+    assert.equal(document.route, 'tools');
+    assert.deepEqual(document.steps[0].args, { kind: 'document', title: 'North Meadow',
+      body: 'Introduction\nThis document introduces North Meadow and provides a concise overview of its purpose and key points.' });
+    const sheet = validatePlan((await plan({ sender: { id: 1 } }, {
+      prompt: 'Make an Excel spreadsheet named North Meadow with Item and Quantity columns.'
+    })).output);
+    assert.deepEqual(sheet.steps[0].args, { kind: 'spreadsheet', title: 'North Meadow', rows: [['Item', 'Quantity']] });
+    const presentation = validatePlan((await plan({ sender: { id: 1 } }, {
+      prompt: 'Create a presentation titled Cedar Report with three slides.'
+    })).output);
+    assert.equal(presentation.steps[0].args.kind, 'presentation');
+    assert.equal(presentation.steps[0].args.slides.length, 3);
+    assert.equal(presentation.steps[0].args.slides[0].bullets[0], 'Purpose: Cedar Report');
+  } finally { global.fetch = original; }
+});
+test('artifact fast path leaves contextual or underspecified writing requests to the model', async () => {
+  const handlers = planner(), original = global.fetch; let calls = 0;
+  global.fetch = async () => { calls++; return reply('{"route":"chat","reply":"Which topic?","steps":[],"continue":false}'); };
+  try {
+    await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, {
+      prompt: 'Create a document titled North Meadow with a short introduction.',
+      history: [{ role: 'user', content: 'Focus on the school garden.' }]
+    });
+    await handlers.get('fluffy:agent:plan')({ sender: { id: 1 } }, { prompt: 'Create a spreadsheet named North Meadow.' });
+    assert.equal(calls, 2);
   } finally { global.fetch = original; }
 });
 test('Qwen requests use JSON mode and requested reasoning without affecting other models', async () => {

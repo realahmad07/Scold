@@ -86,7 +86,8 @@ Open Scold from the cloud icon or press **Ctrl+Shift+Space**. Type a request or 
 | Research | Research [topic] using official sources and create a short briefing with links. |
 | Browser | Search YouTube for [song] by [artist], play the best match, and verify playback. |
 | Documents | Create a Word report about [topic] with a summary and action items. |
-| Spreadsheets | Analyze the selected spreadsheet, check missing values, and create a summary table. |
+| Spreadsheets | Analyze the selected spreadsheet, check missing values, and create a summary table. For an empty starter sheet, ask: “Make an Excel spreadsheet named Inventory with Item and Quantity columns.” |
+| Quick artifact | “Create an editable document titled North Meadow with a short introduction.” Scold can create this clear starter request directly, then use the model when your request includes context or a specific topic. |
 | Office | Select an open Word file with **Office**, then replace [old text] with [new text]. |
 | Desktop | Select an app window or display, then ask Scold to find [item] and report what it sees. |
 | Voice | Start a task, say "stop", then give a new direction or resume. |
