@@ -20,7 +20,7 @@ function createArtifactCard(answer, initial) {
       const table = document.createElement('table');
       for (const row of (artifact.rows || []).slice(0, 100)) {
         const tr = document.createElement('tr');
-        for (const value of row) { const td = document.createElement('td'); td.textContent = String(value); tr.append(td); }
+        for (const value of row) { const td = document.createElement('td'); td.textContent = value?.formula ? '=' + value.formula : String(value ?? ''); tr.append(td); }
         table.append(tr);
       }
       previewBody.append(table);
@@ -76,8 +76,13 @@ function createArtifactCard(answer, initial) {
         const tr = document.createElement('tr'), index = document.createElement('th'); index.textContent = String(ri + 1); tr.append(index);
         for (let ci = 0; ci < columns; ci++) {
           const td = document.createElement('td'), input = document.createElement('input');
-          input.value = String(row[ci] ?? ''); input.setAttribute('aria-label', 'Row ' + (ri + 1) + ', column ' + (ci + 1));
-          input.oninput = () => { row[ci] = input.value; update(); }; td.append(input); tr.append(td);
+          input.value = row[ci]?.formula ? '=' + row[ci].formula : String(row[ci] ?? ''); input.setAttribute('aria-label', 'Row ' + (ri + 1) + ', column ' + (ci + 1));
+          input.oninput = () => {
+            const value = input.value;
+            row[ci] = value.startsWith('=') ? { formula: value.slice(1) }
+              : /^-?(?:\d+\.?\d*|\.\d+)$/.test(value) && Number.isFinite(Number(value)) ? Number(value) : value;
+            update();
+          }; td.append(input); tr.append(td);
         }
         grid.append(tr);
       });

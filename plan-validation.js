@@ -74,7 +74,10 @@ function validStep(step) {
     case 'create_artifact': return oneOf(a.kind, ['document', 'presentation', 'spreadsheet']) && text(a.title) &&
       (a.kind === 'document' ? text(a.body) : a.kind === 'presentation' ? Array.isArray(a.slides) && a.slides.length > 0 &&
         a.slides.every(slide => object(slide) && text(slide.title) && Array.isArray(slide.bullets) && slide.bullets.every(text))
-        : Array.isArray(a.rows) && a.rows.length > 0);
+        : Array.isArray(a.rows) && a.rows.length > 0 && a.rows.length <= 1000 &&
+          a.rows.every(row => Array.isArray(row) && row.length <= 40 && row.every(value =>
+            typeof value === 'string' || Number.isFinite(value) ||
+            (object(value) && typeof value.formula === 'string' && value.formula.trim().length > 0 && value.formula.length <= 500))));
     case 'write_folder_file': return text(a.name) && typeof a.content === 'string';
     case 'create_folder_artifact': return text(a.name) && object(a.artifact);
     case 'edit_office_document':

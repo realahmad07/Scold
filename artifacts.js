@@ -3,6 +3,7 @@ const { ipcMain, dialog, BrowserWindow } = require('electron');
 const { Document, Paragraph, HeadingLevel, Packer } = require('docx');
 const PptxGenJS = require('pptxgenjs');
 const ExcelJS = require('exceljs');
+const { calculateRows } = require('./spreadsheet-formulas');
 const artifactFormats = { document: ['docx', 'pdf', 'txt', 'md'], presentation: ['pptx'], spreadsheet: ['xlsx'] };
 
 function normalizeArtifact(input) {
@@ -19,7 +20,13 @@ function normalizeArtifact(input) {
     return { kind, title, slides };
   }
   const rows = (Array.isArray(input?.rows) ? input.rows : []).slice(0, 1000).map(row =>
-    (Array.isArray(row) ? row : []).slice(0, 40).map(value => typeof value === 'number' ? value : String(value ?? '').slice(0, 1000)));
+    (Array.isArray(row) ? row : []).slice(0, 40).map(value => {
+      if (value && typeof value === 'object') {
+        if (typeof value.formula !== 'string' || !value.formula.trim() || value.formula.length > 500) throw Error('Invalid spreadsheet formula.');
+        return { formula: value.formula.trim().replace(/^=/, '') };
+      }
+      return typeof value === 'number' && Number.isFinite(value) ? value : String(value ?? '').slice(0, 1000);
+    }));
   if (!rows.length) throw new Error('Add at least one row.');
   return { kind, title, rows };
 }
@@ -59,10 +66,20 @@ async function renderArtifact(artifact, format) {
   }
   if (artifact.kind === 'spreadsheet' && format === 'xlsx') {
     const book = new ExcelJS.Workbook(), sheet = book.addWorksheet('Sheet 1');
+    const formulas = calculateRows(artifact.rows);
     artifact.rows.forEach(row => sheet.addRow(row));
+    for (const item of formulas) sheet.getCell(item.row, item.column).value = { formula: item.formula, result: item.result };
     sheet.getRow(1).font = { bold: true };
     sheet.columns.forEach(column => { column.width = 20; });
-    return Buffer.from(await book.xlsx.writeBuffer());
+    const bytes = Buffer.from(await book.xlsx.writeBuffer());
+    if (formulas.length) {
+      const check = new ExcelJS.Workbook(); await check.xlsx.load(bytes);
+      for (const item of formulas) {
+        const value = check.worksheets[0].getCell(item.row, item.column).value;
+        if (value?.formula !== item.formula || value?.result !== item.result) throw Error('Exported spreadsheet formula verification failed.');
+      }
+    }
+    return bytes;
   }
   throw new Error('That format does not match the artifact.');
 }
@@ -77,7 +94,9 @@ function registerArtifacts(getWindow) {
     if (picked.canceled || !picked.filePath) return null;
     const bytes = await renderArtifact(artifact, format);
     await fs.promises.writeFile(picked.filePath, bytes);
-    return { path: picked.filePath };
+    const actual = await fs.promises.readFile(picked.filePath);
+    if (!actual.equals(bytes)) throw Error('The file was saved, but its contents could not be verified. Inspect it before retrying.');
+    return { path: picked.filePath, verified: true };
   });
 }
 module.exports = { registerArtifacts, normalizeArtifact, renderArtifact, artifactFormats };
