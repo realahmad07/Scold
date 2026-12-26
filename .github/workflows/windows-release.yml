@@ -93,6 +93,13 @@ jobs:
           body: |
             Electron desktop release for Windows.
 
+            New in 0.4.0:
+            - Asks before sending, deleting or paying in Act and report. Payments always ask.
+            - Press Esc twice to stop a task. Using the mouse or keyboard pauses foreground control.
+            - Simple commands run without a model, and reading steps start sooner.
+            - Talk over replies, answer approvals by voice, and choose local Whisper or OpenAI Live (both new and lightly tested).
+            - Try a demo without a key, and use Settings > Check my setup.
+
             - Run `Scold-Setup.exe` on Windows 10/11 (64-bit).
             - The installer includes the native Windows helpers.
             - Tests run before packaging.

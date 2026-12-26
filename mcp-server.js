@@ -125,7 +125,7 @@ function registerScoldMcpTools(server, bridge) {
 }
 
 function createScoldMcpServer(bridge) {
-  const server = new McpServer({ name: 'fluffy-scold', version: '0.3.0' }, { capabilities: { tools: {} } });
+  const server = new McpServer({ name: 'fluffy-scold', version: require('./package.json').version }, { capabilities: { tools: {} } });
   return registerScoldMcpTools(server, bridge);
 }
 
