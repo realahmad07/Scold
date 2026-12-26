@@ -24,6 +24,8 @@ In foreground control, Scold can select a unique exact phrase in a text control 
 
 When a visible operation is still loading, Scold can wait and capture a fresh view after 1, 2 and 4 seconds. Stop and redirect remain available during the wait. If loading persists, Scold pauses for inspection. Automatic sharing follows the existing selection for the current window.
 
+During analysis, Scold also checks small clusters of changed pixels in its local frame sample. This can detect a compact dialog or control change even when most of the window is unchanged. Isolated sample noise is ignored. A changed preview is checked again before input is dispatched. Small or low-contrast changes can still escape detection.
+
 For requests such as “the second result,” Scold can suggest a visible control using its position and label. The suggestion is a hint for the planner. It does not establish that the control is the intended result when the page has ambiguous labels or a complex layout.
 
 The task metrics panel reports median and p95 time to the first tool-step start or desktop action dispatch when available. This measures from task start, including any review time before that point. A tool step can still require review before it acts. Dispatch alone does not prove that the action succeeded. Completion timing and independent outcome checks are recorded separately.

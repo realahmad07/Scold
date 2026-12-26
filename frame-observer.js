@@ -16,6 +16,25 @@ function frameDifference(a, b) {
   }
   return compared ? changed / compared : null;
 }
+// A compact change can matter even when most of the window stays unchanged.
+// Require a dense neighborhood to ignore isolated sampling noise.
+function meaningfulFrameChange(a, b, threshold = 0.035) {
+  const difference = frameDifference(a, b);
+  if (difference == null) return null;
+  if (difference > threshold) return true;
+  if (a.length !== 640) return false;
+  const changed = a.map((value, i) => value != null && b[i] != null && Math.abs(value - b[i]) > 20);
+  for (let y = 0; y < 18; y++) for (let x = 0; x < 30; x++) {
+    let count = 0, valid = 0;
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) {
+      const i = (y + dy) * 32 + x + dx;
+      if (a[i] == null || b[i] == null) continue;
+      valid++; if (changed[i]) count++;
+    }
+    if (valid >= 7 && count >= 6 && count / valid >= 2 / 3) return true;
+  }
+  return false;
+}
 // Ignore the agent's own windows when observing an entire display.
 function maskFrameSignature(signature, windows, display) {
   if (!signature || signature.length !== 640 || !display?.width || !display?.height) return signature;
@@ -40,9 +59,9 @@ function watchSelectedFrame(initial, read, onChange, intervalMs = 650, changeThr
     try {
       const frame = await read();
       if (stopped) return;
-      const diff = frameDifference(initial, frame);
+      const changed = meaningfulFrameChange(initial, frame, threshold);
       missing = frame == null ? missing + 1 : 0;
-      changes = diff != null && diff > threshold ? changes + 1 : 0;
+      changes = changed === true ? changes + 1 : 0;
       idle = changes || missing ? 0 : Math.min(30, idle + 1);
       if (changes >= 2 || missing >= 2) {
         stopped = true; onChange(missing >= 2 ? 'unavailable' : 'changed'); return;
@@ -68,6 +87,6 @@ async function previewSignature(dataUrl) {
     return Array.from({ length: 2560 }, (_, i) => Math.round((bytes[i * 4] + bytes[i * 4 + 1] + bytes[i * 4 + 2]) / 3));
   } catch { return null; }
 }
-const frameTools = { frameSignature, frameDifference, maskFrameSignature, watchSelectedFrame, previewSignature };
+const frameTools = { frameSignature, frameDifference, meaningfulFrameChange, maskFrameSignature, watchSelectedFrame, previewSignature };
 if (typeof module === 'object' && module.exports) module.exports = frameTools;
 else globalThis.ScoldFrames = frameTools;

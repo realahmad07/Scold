@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { frameDifference, maskFrameSignature, watchSelectedFrame } = require('../frame-observer');
+const { frameDifference, meaningfulFrameChange, maskFrameSignature, watchSelectedFrame } = require('../frame-observer');
 
 test('local frame comparison ignores masked agent windows and small changes', () => {
   const frame = Array(640).fill(10);
@@ -36,4 +36,18 @@ test('watcher can detect a small loading change with a tighter task threshold', 
 test('watcher reports a missing selected window', async () => {
   const reason = await new Promise(resolve => watchSelectedFrame(Array(640).fill(0), async () => null, resolve, 5));
   assert.equal(reason, 'unavailable');
+});
+
+test('localized changes are detected while isolated noise and masked areas are ignored', async () => {
+  const initial = Array(640).fill(20), changed = initial.slice(), noise = initial.slice();
+  for (let y = 5; y < 7; y++) for (let x = 8; x < 11; x++) changed[y * 32 + x] = 100;
+  for (const i of [0, 40, 80, 120, 160, 200]) noise[i] = 100;
+  assert.ok(frameDifference(initial, changed) < .035);
+  assert.equal(meaningfulFrameChange(initial, changed), true);
+  assert.equal(meaningfulFrameChange(initial, noise), false);
+  const masked = initial.map((v, i) => changed[i] !== v ? null : v);
+  assert.equal(meaningfulFrameChange(masked, changed), false);
+  assert.equal(meaningfulFrameChange(initial, null), null);
+  const reason = await new Promise(resolve => watchSelectedFrame(initial, async () => changed, resolve, 5));
+  assert.equal(reason, 'changed');
 });

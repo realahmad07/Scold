@@ -10,7 +10,7 @@ const { parseDecision } = require('./decision-models');
 const { verifyDesktopOutcome } = require('./outcome-verification');
 const { rankVisibleControls, useDeliberateDecision } = require('./desktop-context');
 const { sensitive: sensitiveWorkflowLabel } = require('./desktop-workflow');
-const { frameSignature, frameDifference, maskFrameSignature, watchSelectedFrame } = require('./frame-observer');
+const { frameSignature, frameDifference, meaningfulFrameChange, maskFrameSignature, watchSelectedFrame } = require('./frame-observer');
 const { captureWindowPreview, preparePreview, PREVIEW_MAX_WIDTH, PREVIEW_MAX_HEIGHT } = require('./window-preview');
 const { requestDesktopDecision } = require('./desktop-decision');
 
@@ -202,7 +202,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     const difference = frameDifference(capture.frame, current);
     if (difference == null)
       throw new Error('The selected app or display could not be checked against its preview. Capture a fresh preview before acting.');
-    if (difference > 0.035)
+    if (meaningfulFrameChange(capture.frame, current) === true)
       throw new Error('The selected app or display changed after its preview. Capture a fresh preview before acting.');
   }
   ipcMain.handle('fluffy:desktop:wait-for-change', async (event, payload) => {

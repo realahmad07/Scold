@@ -40,7 +40,8 @@ test('Electron main confirms an exact sensitive control and rejects a stale targ
       if (request === './desktop-context') return { rankVisibleControls: () => [], useDeliberateDecision: () => false };
       if (request === './desktop-workflow') return { sensitive: /delete|password/i };
       if (request === './frame-observer') return { frameSignature: () => frame,
-        frameDifference: (before, after) => before === after ? 0 : 0.5, maskFrameSignature: value => value,
+        frameDifference: (before, after) => before === after ? 0 : 0.5,
+        meaningfulFrameChange: (before, after) => before !== after, maskFrameSignature: value => value,
         watchSelectedFrame: () => () => {} };
       if (request === './window-preview') return {
         captureWindowPreview: async () => ({ source, thumbnail: image, frameSource: 'thumbnail' }),
