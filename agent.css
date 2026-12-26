@@ -74,3 +74,10 @@
 .tool-result { border-radius: 0 5px 5px 0; background: #f6f5f7; color: #5f5b66; }
 .screen-steering-controls { background: #fafafa; }
 .screen-steering-controls button { background: #f1f1f2; color: #4c4c54; }
+
+.task-chart { margin: 8px 0 14px; }
+.task-duration-chart { display: block; width: 100%; max-width: 440px; height: auto; }
+.task-chart-axis { stroke: #a5a5ae; stroke-width: 1; fill: none; }
+.task-chart-completed { fill: #21845b; }
+.task-chart-failed { fill: #bf4747; }
+.task-chart figcaption { font-size: 11px; color: #777781; }

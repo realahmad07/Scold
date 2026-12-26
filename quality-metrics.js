@@ -36,6 +36,14 @@ function taskModelUsage(taskId, rows) {
     cost: costs.length ? costs.reduce((a, b) => a + b, 0) : null,
     costComplete: calls.length > 0 && calls.every(row => row.costComplete === true) && costs.length === calls.length };
 }
+function taskDurationSeries(rows, limit = 50) {
+  const tasks = (Array.isArray(rows) ? rows : []).filter(row => row && ['completed', 'failed'].includes(row.status) &&
+    typeof row.elapsedMs === 'number' && Number.isFinite(row.elapsedMs) && row.elapsedMs >= 0)
+    .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0)).slice(0, Math.max(1, Math.min(100, limit))).reverse();
+  const maxMs = Math.max(1, ...tasks.map(row => row.elapsedMs));
+  return { maxMs, points: tasks.map((row, index) => ({ status: row.status, elapsedMs: row.elapsedMs,
+    at: Number(row.updatedAt) || null, x: tasks.length === 1 ? .5 : index / (tasks.length - 1), y: 1 - row.elapsedMs / maxMs })) };
+}
 function cleanTaskMetric(item) {
   if (!item || typeof item.id !== 'string' || !['completed','failed','paused','planned','delegated'].includes(item.status))
     throw new Error('Invalid task measurement.');
@@ -45,6 +53,6 @@ function cleanTaskMetric(item) {
     cost: typeof item.cost === 'number' && item.cost >= 0 && Number.isFinite(item.cost) ? item.cost : null,
     kind: ['tools','desktop','workflow','chat','task'].includes(item.kind) ? item.kind : 'task' };
 }
-const quality = { percentile, summarizeTasks, usageFromResponse, taskModelUsage, cleanTaskMetric };
+const quality = { percentile, summarizeTasks, usageFromResponse, taskModelUsage, taskDurationSeries, cleanTaskMetric };
 if (typeof module === 'object' && module.exports) module.exports = quality;
 else globalThis.ScoldQuality = quality;

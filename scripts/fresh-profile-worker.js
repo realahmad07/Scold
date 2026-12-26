@@ -29,13 +29,19 @@ else {
       const before = window.fluffy.chatStore('getConversation', 'smoke-profile');
       if (${JSON.stringify(phase)} === 'first') {
         window.fluffy.chatStore('setConversation', 'smoke-profile', [{role:'user',content:'Profile smoke fixture'}]);
+        await window.fluffy.agentState('save', 'taskMetrics', { id:'smoke-complete', status:'completed', elapsedMs:100 });
+        await window.fluffy.agentState('save', 'taskMetrics', { id:'smoke-failed', status:'failed', elapsedMs:200 });
       }
+      document.querySelector('#agent-tools-open').click();
+      for (let i = 0; i < 100 && !document.querySelector('#agent-tools-dialog').open; i++) await new Promise(r => setTimeout(r, 50));
+      const chartPoints = document.querySelectorAll('.task-duration-chart circle').length;
+      document.querySelector('#agent-tools-dialog').close();
       const after = window.fluffy.chatStore('getConversation', 'smoke-profile');
       return { provider: settings.provider, configuredProviders: settings.configuredProviders.length,
         setupHintVisible: !document.querySelector('#setup-hint').hidden,
-        before: before?.[0]?.content || null, after: after?.[0]?.content || null };
+        before: before?.[0]?.content || null, after: after?.[0]?.content || null, chartPoints };
     })()`);
-    if (result.provider !== 'groq' || result.configuredProviders !== 0 || !result.setupHintVisible ||
+    if (result.provider !== 'groq' || result.configuredProviders !== 0 || !result.setupHintVisible || result.chartPoints !== 2 ||
       result.after !== 'Profile smoke fixture' || (phase === 'first' ? result.before !== null : result.before !== 'Profile smoke fixture'))
       throw Error('Fresh profile state did not match expectations.');
     console.log('SCOLD_PROFILE_RESULT ' + JSON.stringify({ phase, ...result }));

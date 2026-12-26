@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {cleanTaskMetric,summarizeTasks,taskModelUsage}=require('../quality-metrics');
+const {cleanTaskMetric,summarizeTasks,taskModelUsage,taskDurationSeries}=require('../quality-metrics');
 test('first action metrics exclude missing values and paused tasks',()=>{
   const metric=cleanTaskMetric({id:'a',status:'completed',elapsedMs:100,firstActionMs:25});
   const old=cleanTaskMetric({id:'b',status:'failed',elapsedMs:200});
@@ -31,4 +31,13 @@ test('task usage includes workers without mixing unrelated tasks or assuming mis
   ]);
   assert.deepEqual(usage, { calls: 3, retries: 1, cost: 3, costComplete: false });
   assert.equal(taskModelUsage('missing', []).cost, null);
+});
+
+test('duration chart uses recent finished tasks in chronological order', () => {
+  const series = taskDurationSeries([{ status: 'completed', elapsedMs: 20, updatedAt: 2 },
+    { status: 'paused', elapsedMs: 999, updatedAt: 4 }, { status: 'failed', elapsedMs: 40, updatedAt: 3 },
+    { status: 'completed', elapsedMs: 5, updatedAt: 1 }], 2);
+  assert.equal(series.maxMs, 40);
+  assert.deepEqual(series.points.map(p => [p.status, p.x, p.y]), [['completed', 0, .5], ['failed', 1, 0]]);
+  assert.deepEqual(taskDurationSeries([]).points, []);
 });

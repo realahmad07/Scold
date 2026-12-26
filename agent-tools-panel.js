@@ -14,6 +14,28 @@
   const button = (label, handler) => {
     const node = document.createElement('button'); node.type = 'button'; node.textContent = label; node.onclick = handler; return node;
   };
+  function taskDurationChart(rows) {
+    const { points, maxMs } = ScoldQuality.taskDurationSeries(rows);
+    if (!points.length) return null;
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 320 92'); svg.setAttribute('class', 'task-duration-chart');
+    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Recent task durations, oldest to newest. Green completed, red failed.');
+    const line = document.createElementNS(ns, 'path'); line.setAttribute('d', 'M 8 6 V 82 H 312');
+    line.setAttribute('class', 'task-chart-axis'); svg.append(line);
+    for (const point of points) {
+      const dot = document.createElementNS(ns, 'circle');
+      dot.setAttribute('cx', String(12 + point.x * 296)); dot.setAttribute('cy', String(8 + point.y * 70));
+      dot.setAttribute('r', '3'); dot.setAttribute('class', 'task-chart-' + point.status);
+      const title = document.createElementNS(ns, 'title');
+      title.textContent = (point.at ? new Date(point.at).toLocaleString() + ' · ' : '') + point.status + ' · ' + Math.round(point.elapsedMs) + ' ms';
+      dot.append(title); svg.append(dot);
+    }
+    const figure = document.createElement('figure'); figure.className = 'task-chart'; figure.append(svg);
+    const caption = document.createElement('figcaption');
+    caption.textContent = 'Last ' + points.length + ' finished tasks · oldest to newest · scale 0–' + Math.round(maxMs) + ' ms · green completed, red failed';
+    figure.append(caption); return figure;
+  }
   async function refresh() {
     const state = await api('list');
     configuredConnectors = await window.fluffy.connectors('list');
@@ -64,6 +86,8 @@
       ' · reported cost ' + (summary.cost == null ? 'unavailable' : summary.cost.toFixed(4) + ' (' + summary.costKnown + ' tasks with cost data)') +
       ' · cost per success ' + (summary.costPerSuccess == null ? 'unavailable' : summary.costPerSuccess.toFixed(4));
     el('task-metric-list').append(taskRow);
+    const chart = taskDurationChart(state.taskMetrics || []);
+    if (chart) el('task-metric-list').append(chart);
     const groups = new Map();
     for (const m of state.metrics) {
       const key = m.provider + ' / ' + m.task;
