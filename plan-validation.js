@@ -56,7 +56,10 @@ function validStep(step) {
     case 'parallel_analyze':
       try { require('./parallel-analysis').validateWork(a.tasks); return true; } catch { return false; }
     case 'parallel_work':
-      try { require('./parallel-analysis').validateParallelWork(a.tasks); return true; } catch { return false; }
+      try {
+        require('./parallel-analysis').validateParallelWork(a.tasks);
+        return a.tasks.every(task => task.kind !== 'connector' || validStep({ tool: 'connector_read', args: task.read }));
+      } catch { return false; }
     case 'find_apps': return typeof a.query === 'string' && a.query.length <= 120;
     case 'open_app': return text(a.name) && (a.appId == null || text(a.appId));
     case 'read_folder_file': case 'open_folder_file': return text(a.name);

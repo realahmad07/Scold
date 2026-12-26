@@ -343,6 +343,12 @@ async function runRecordedWorkflow(workflow, supplied, answer, mode, run, skill 
 async function runParallelWorkers(tasks, text, answer, provider, run) {
   ScoldParallel.validateParallelWork(tasks);
   run.workerController = new AbortController(); run.workerIds = new Set();
+  let reviewQueue = Promise.resolve();
+  const reviewWorkerContent = content => {
+    const review = reviewQueue.then(() => !run.stopped && reviewObservation(answer, content, provider, run));
+    reviewQueue = review.catch(() => false);
+    return review;
+  };
   const findings = await ScoldParallel.runParallelAnalysis(tasks, async (job, dependencies) => {
     const item = tasks.find(t => t.id === job.id), taskId = run.taskId + '-worker-' + job.id;
     run.workerIds.add(taskId);
@@ -354,7 +360,13 @@ async function runParallelWorkers(tasks, text, answer, provider, run) {
           results.push(await window.fluffy.browserAction({ ...step, background: true, sessionId: taskId }));
         }
         const content = JSON.stringify(results).slice(0, 16000);
-        if (!await reviewObservation(answer, content, provider, run)) throw Error('Browser result sharing declined.');
+        if (!await reviewWorkerContent(content)) throw Error('Browser result sharing declined.');
+        return content;
+      }
+      if (item.kind === 'connector') {
+        const details = { ...item.read }; delete details.name;
+        const content = String(await window.fluffy.connectors('run', item.read.name, 'read', details)).slice(0, 16000);
+        if (!await reviewWorkerContent(content)) throw Error('Connector result sharing declined.');
         return content;
       }
       return await window.fluffy.analyzeWorker({ taskId, prompt: job.prompt, context: text, dependencies });

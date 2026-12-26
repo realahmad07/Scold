@@ -9,6 +9,12 @@
 5. After meaningful changes Scold captures a fresh observation. A separate verification request checks the original goal and current visible evidence before accepting a desktop completion claim. Tool workflows also check recorded results before accepting a planner's final reply. Directly verified playback and simple completed artifacts can finish without another model request.
 6. If evidence is incomplete, Scold replans or pauses with a checkpoint. A temporary read failure can retry once. Repeated failures stop the same action, and uncertain writes require inspection before another attempt. Workspace writes read the saved bytes back to verify the result.
 
+## Coordinating independent work
+
+The planner can start up to three independent workers at once. A worker can analyze supplied context, read an authorized connector, or use an isolated browser session for search and reading. A task can name dependencies by ID. Scold starts it after those dependencies succeed and supplies their results to analysis workers. Failed dependencies prevent the dependent task from running.
+
+Connector and browser results require a sharing review before they become available to analysis. Reviews appear one at a time so each can be approved or declined. Stop releases the coordinator immediately and cancels pending model requests. A connector read already sent to a service may still finish locally. Workers cannot write to connected accounts or control the desktop. The main task runner handles changes and approvals.
+
 ## Observation and consent
 
 During a desktop model request, Scold samples small local images of the selected target to detect substantial changes. Two changed samples cancel stale analysis. This is local change detection, and does not stream video to the model. Small changes, animations, inaccessible windows and background rendering can limit detection.

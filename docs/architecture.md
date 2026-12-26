@@ -55,7 +55,7 @@ The optional cloud runner is a separate Apps Script project and execution enviro
 | Browser controller | Launches or reconnects to task-isolated Chrome/Edge profiles over loopback CDP; navigates, searches, reads page text, clicks semantic controls, types into safe fields, manages tabs and controls media. |
 | Windows input helper | Maps preview coordinates to the selected window and performs pointer, keyboard, typing, and scrolling actions. With background control enabled it invokes supported UI Automation patterns; if an app exposes only a label and bounds, Scold rechecks that target and uses native input in the selected window, which can bring it forward. Other actions use the foreground desktop. |
 | Connector hub | Stores user supplied Microsoft Graph, Slack, Notion and Dropbox tokens using Windows secure storage, then makes bounded read/write requests. |
-| Independent analysis workers | Validate a small dependency graph and run independent read-only model analyses concurrently. |
+| Independent workers | Validate dependencies and run read-only analysis, connector reads, or isolated browser sessions concurrently. Sharing reviews are serialized. |
 | Update service | Checks packaged GitHub releases through Electron's updater. Source runs display an installed-app message. |
 | Document tools | Open Windows pickers, extract supported document text, list a chosen folder, launch apps, and open web links. |
 | Workspace connector | Creates files in the chosen folder, previews text replacements, and reads or writes clipboard text on request. |
@@ -100,7 +100,7 @@ For Groq requests that return server-sent events, Scold can surface parsed chat 
 2. Setup creates a spreadsheet and installs a one-minute clock trigger plus an edit trigger. The spreadsheet is the durable queue; commands can be entered from the Google Sheets phone app. Google can delay trigger execution.
 3. The runner validates the request and persists task state before making a model request. The model can request bounded reads from Gmail, Calendar, Drive or Docs. With the default review policy, connector content remains pending until the user shares it with the model.
 4. Every connector write is recorded as a pending action and waits for a separate approval command. Approved writes execute as the Google account that owns and authorized the script.
-5. The coordinator may launch two to four independent analysis workers. Their model calls run together, workers can request read-only connectors subject to the task sharing policy, and only the coordinator can propose a write.
+5. The coordinator may launch up to three independent workers at once. Workers can analyze context, read a connector, or use an isolated browser session. Dependent analysis receives approved results. Only the coordinator can propose a write.
 6. Results and run history are written to the spreadsheet. Recurring jobs schedule the next occurrence after completion; failed runs pause for review. Google trigger delays and service quotas affect timing.
 
 This runner has no access to Windows apps, local files, screen captures, or the desktop agent's settings. The cloud model configuration is not copied from the desktop application. Spreadsheet editors can issue commands as the script owner, so the spreadsheet and Apps Script project should only be shared with trusted people.
