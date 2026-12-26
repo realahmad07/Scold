@@ -2,7 +2,7 @@ const { app, ipcMain, dialog } = require('electron');
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
-const { providerDestination } = require('./model-client');
+const { providerDestinations } = require('./model-client');
 
 function runOffice(job) {
   const executable = app.isPackaged
@@ -53,7 +53,7 @@ function registerOffice({ getWindow, getSettings }) {
     const result = await runOffice({ operation: 'read', ...target(item) });
     return { kind: item.kind, name: result.info.name, text: result.text.slice(0, 23000), complete: result.complete && result.text.length <= 23000 };
   }
-  ipcMain.handle('fluffy:office:destination', () => providerDestination(getSettings()));
+  ipcMain.handle('fluffy:office:destination', () => providerDestinations(getSettings()));
   ipcMain.handle('fluffy:office:list', async () => {
     const docs = await runOffice({ operation: 'list' });
     candidates = new Map();

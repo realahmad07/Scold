@@ -10,11 +10,14 @@ const { readModelStream } = require('./model-stream');
 const { tuningFor, outputLimit, mentionsTuning, refuseTuning } = require('./model-tuning');
 const { usageFromResponse } = require('./quality-metrics');
 const { ProviderHealth, isTemporaryFailure } = require('./provider-health');
+const { ModelSwitcher, retryAfterMs, label } = require('./model-switching');
 const providerHealth = new ProviderHealth();
+let switcher = new ModelSwitcher();
 let modelObserver = null;
 let fallbackKeyProvider = null;
+let configuredProviders = () => [];
 function setModelObserver(observer) { modelObserver = observer; }
-function setFallbackKeyProvider(provider) { fallbackKeyProvider = provider; }
+function setFallbackKeyProvider(provider, configured = () => []) { fallbackKeyProvider = provider; configuredProviders = configured; switcher = new ModelSwitcher(); }
 
 const MAX_RETRIES = 2;
 const REQUEST_TIMEOUT_MS = 90000;
@@ -52,6 +55,13 @@ function providerConfig(settings = {}) {
   return { provider, base, mode, model: String(settings.model || preset.model).trim() };
 }
 
+// Every service that may receive a request, for the places that ask before sharing.
+function providerDestinations(settings) {
+  const config = providerConfig(settings), first = providerDestination(settings);
+  const routes = settings.autoSwitch ? new ModelSwitcher().routes(settings, config, presets, configuredProviders()).map(route => new URL(route.base).host)
+    : presets[settings.fallbackProvider] ? [new URL(presets[settings.fallbackProvider].base).host] : [];
+  return [...new Set([first, ...routes])].join(', ');
+}
 function providerDestination(settings) {
   return new URL(providerConfig(settings).base).host;
 }
@@ -126,7 +136,7 @@ function modelFetch(endpoint, options) {
   return globalThis.fetch(endpoint, options);
 }
 
-async function fetchWithRetry(endpoint, options, signal, interactiveGroq = false, onAttempt = null, preferFallback = false) {
+async function fetchWithRetry(endpoint, options, signal, interactiveGroq = false, onAttempt = null, preferFallback = false, timeoutMs = REQUEST_TIMEOUT_MS) {
   const retries = interactiveGroq ? 1 : MAX_RETRIES;
   for (let attempt = 0; attempt <= retries; attempt++) {
     onAttempt?.({ attempt, phase: 'start' });
@@ -138,7 +148,7 @@ async function fetchWithRetry(endpoint, options, signal, interactiveGroq = false
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, REQUEST_TIMEOUT_MS);
+    }, timeoutMs);
     try {
       const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       const response = await modelFetch(endpoint, { ...options, signal: requestSignal });
@@ -262,7 +272,7 @@ async function requestModelCore(settings, key, instructions, messages, image = n
     }
     else if (event.phase === 'retry') options._trace?.retryWaitMs.push(event.waitMs || 0);
     else if (event.phase === 'transport-error') options._trace?.transportErrors.push(event.kind);
-  }, Boolean(settings.fallbackProvider && settings.fallbackProvider !== provider));
+  }, options._switching || Boolean(settings.fallbackProvider && settings.fallbackProvider !== provider), options._switching || REQUEST_TIMEOUT_MS);
   if (streaming && response.ok && response.body?.getReader) {
     try {
       return await readModelStream(response.body, options.onDelta, data => {
@@ -297,6 +307,7 @@ async function requestModelCore(settings, key, instructions, messages, image = n
   }
   if (!response.ok) {
     const error = new Error(formatProviderError(provider, response.status, data));
+    error.status = response.status; error.retryAfterMs = retryAfterMs(response, data);
     if (provider === 'groq' && response.status === 400 &&
         (data?.error?.code === 'json_validate_failed' || /failed to validate json/i.test(String(data?.error?.message || '')))) {
       error.code = 'MODEL_JSON_INVALID';
@@ -317,11 +328,16 @@ async function requestModel(settings, key, instructions, messages, image = null,
   const trace = { calls: 0, inputTokens: 0, outputTokens: 0, cost: null, provider: settings.provider,
     httpStatuses: [], responseDetails: [], retryWaitMs: [], transportErrors: [] };
   options = { ...options, _trace: trace };
-  const target = String(settings.fallbackProvider || '');
+  const target = settings.autoSwitch ? '' : String(settings.fallbackProvider || '');
   const canFallback = Boolean(target && target !== settings.provider && presets[target] && fallbackKeyProvider);
   const healthKey = JSON.stringify(providerConfig(settings));
   let success = false;
   try {
+    if (settings.autoSwitch && fallbackKeyProvider) {
+      const result = await requestWithSwitching(settings, key, instructions, messages, image, signal, options, trace);
+      success = true;
+      return result;
+    }
     let primaryError;
     if (!canFallback || providerHealth.available(healthKey)) {
       try {
@@ -354,6 +370,38 @@ async function requestModel(settings, key, instructions, messages, image = null,
       retryWaitMs: trace.retryWaitMs, transportErrors: trace.transportErrors,
       inputTokens: trace.inputTokens, outputTokens: trace.outputTokens }); } catch {}
   }
+}
+async function requestWithSwitching(settings, key, instructions, messages, image, signal, options, trace) {
+  const config = providerConfig(settings), routes = switcher.routes(settings, config, presets, configuredProviders()), failures = [];
+  let shown = false;
+  for (const [index, route] of routes.entries()) {
+    if (signal?.aborted) throw new Error('Request cancelled.');
+    if (failures.some(item => item.route.provider === route.provider && item.wholeProvider)) continue;
+    const last = index === routes.length - 1, short = options.maxOutputTokens <= 1024 || options.onDelta;
+    const attempt = { ...options, _attemptCount: 0,
+      // A silent model should not hold everything up while another is ready.
+      _switching: last ? REQUEST_TIMEOUT_MS : short ? 15000 : 45000,
+      // Groq reserves its limit from this number, and its small default cuts plans short.
+      ...(route.provider === 'groq' && !options.maxOutputTokens ? { maxOutputTokens: 1536 } : {}),
+      // Never mix the text of two models in one visible reply.
+      onDelta: options.onDelta && !shown ? (...parts) => { shown = true; return options.onDelta(...parts); } : undefined };
+    try {
+      const routeKey = route.provider === config.provider ? key : await fallbackKeyProvider(route.provider);
+      const result = await requestModelWithDeadline({ ...settings, autoSwitch: false, fallbackProvider: '', provider: route.provider, model: route.model,
+        apiBase: route.base, apiMode: route.mode }, routeKey, instructions, messages, image, signal, attempt);
+      trace.provider = route.provider;
+      if (failures.length || route.provider !== config.provider || route.model !== config.model) options.onProviderFallback?.(label(route));
+      return result;
+    } catch (error) {
+      if (signal?.aborted || !switcher.failed(route, error, { image: !!image })) throw error;
+      failures.push({ route, error, wholeProvider: [401, 402, 403].includes(error.status) || /api key/i.test(error.message) });
+    }
+  }
+  if (failures.length === 1) throw failures[0].error;
+  const error = new Error('None of your connected AI models could answer. ' + failures.map(item => label(item.route) + ': ' +
+    (item.error.status === 429 ? 'limit reached' : item.wholeProvider ? 'the key was not accepted' : item.error.status ? 'HTTP ' + item.error.status : 'no answer')).join('; ') +
+    '. Wait a minute, or add another provider key in Settings.' + (failures.some(item => item.error.status === 429) ? ' (HTTP 429)' : ''));
+  throw error;
 }
 async function requestModelWithDeadline(settings, key, instructions, messages, image = null, signal = null, options = {}) {
   const deadline = Number(options.deadlineMs);
@@ -392,5 +440,5 @@ function warmConnection(settings, session, now = Date.now()) {
   return true;
 }
 
-module.exports = { modelFetch, warmConnection, presets, providerConfig, providerDestination, requestModel, setModelObserver, setFallbackKeyProvider,
+module.exports = { modelFetch, warmConnection, presets, providerConfig, providerDestination, providerDestinations, requestModel, setModelObserver, setFallbackKeyProvider,
   formatProviderError, MAX_RETRIES, REQUEST_TIMEOUT_MS };

@@ -701,7 +701,14 @@ const providerHelp = {
   compatible: 'Use an OpenAI-compatible provider such as OpenRouter. Set the endpoint and model supported by that service.',
   local: 'Connect to a local OpenAI-compatible server. No API key is required.'
 };
+function describeSwitching() {
+  const ready = (settings.configuredProviders || []).filter(id => ['gemini', 'groq', 'openai', 'anthropic'].includes(id)).map(id => providerLabels[id]);
+  $('#auto-switch-note').textContent = 'When a model is busy or out of quota, Scold uses another one from your saved keys. ' +
+    (ready.length ? 'Ready: ' + ready.join(', ') + '. ' : '') + 'To add one, choose it under Provider and paste its key. ' +
+    'Your requests, screenshots and voice may then go to any of these services, and paid ones may bill you.';
+}
 function populateProvider(changed = false) {
+  describeSwitching();
   const id = $('#provider').value, preset = settings.providers[id];
   keyEditingProvider = id;
   $('#fast-model').value = settings.roleModels?.[id]?.fast || '';
@@ -752,6 +759,7 @@ $('#settings-open').onclick = async () => {
       ...Object.keys(settings.providers).filter(id => id !== 'local').map(id => new Option(providerLabels[id] || id, id)));
     $('#provider').value = settings.provider; $('#model').value = settings.model; $('#api-base').value = settings.apiBase;
     $('#fallback-provider').value = settings.fallbackProvider || '';
+    $('#auto-switch').checked = settings.autoSwitch === true;
     $('#api-key').value = ''; $('#api-key').type = 'password'; $('#api-key-toggle').textContent = 'Show'; $('#api-key-toggle').setAttribute('aria-pressed', 'false'); $('#personality').value = settings.personality; $('#speak-replies').checked = speakReplies;
     $('#settings-error').textContent = ''; populateProvider(); dialog.showModal();
   } catch (error) { toast(error.message); }
@@ -816,7 +824,7 @@ $('#settings-form').onsubmit = async event => {
     await flushProviderKey();
     $('#api-key').value = '';
     await window.fluffy.saveSettings({
-      provider: id, fallbackProvider: $('#fallback-provider').value,
+      provider: id, autoSwitch: $('#auto-switch').checked, fallbackProvider: $('#fallback-provider').value,
       model: $('#model').value.trim(), apiBase: $('#api-base').value, apiMode: settings.providers[id].mode,
     fastModel: $('#fast-model').value, visionModel: $('#vision-model').value, deepModel: $('#deep-model').value,
       apiKey: $('#api-key').value, personality: $('#personality').value, speakReplies: $('#speak-replies').checked,

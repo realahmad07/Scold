@@ -2,7 +2,7 @@ const { app, ipcMain, desktopCapturer, nativeImage, screen, dialog } = require('
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
-const { providerDestination, requestModel } = require('./model-client');
+const { providerDestinations, requestModel } = require('./model-client');
 const DesktopActions = require('./desktop-actions');
 const ActionRisk = require('./action-risk');
 const { inspectDesktopActions, executeWithSensitiveReview, sameTarget, findTargetForAction } = require('./desktop-safety');
@@ -410,7 +410,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       };
       captures.set(captureId, record); actionCaptures.set(captureId, record); expireCaptures();
       let provider = 'your configured AI provider';
-      try { provider = providerDestination(readSettings()) || provider; } catch {}
+      try { provider = providerDestinations(readSettings()) || provider; } catch {}
       return {
         captureId, scope: 'screen', name: 'Entire display (full screen)', displayId: String(display.id),
         displayBounds: { ...display.bounds }, sourceId: source.id, image, width, height, elements, provider,
@@ -443,7 +443,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       frame: frameSignature(frameSource === 'thumbnail' ? source.thumbnail : thumbnail), createdAt: Date.now() };
     captures.set(captureId, record); actionCaptures.set(captureId, record); expireCaptures();
     let provider = 'your configured AI provider';
-    try { provider = providerDestination(readSettings()) || provider; } catch {}
+    try { provider = providerDestinations(readSettings()) || provider; } catch {}
     return { captureId, name: source.name, sourceId: source.id, image, width, height, elements, provider,
       timings: { captureMs: Math.round(performance.now() - started) } };
   });

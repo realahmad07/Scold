@@ -65,7 +65,7 @@ const dataPath = name => path.join(app.getPath('userData'), name);
 const mcpAccess = readOrCreateMcpAccess(resolveMcpAccessPath({ appUserDataDir: app.getPath('userData') }));
 const secretPath = provider => dataPath('provider-' + provider + '.bin');
 const providerKeys = new ProviderKeys(app.getPath('userData'), safeStorage, presets);
-require('./groq-transcription').registerGroqTranscription(providerKeys);
+require('./groq-transcription').registerGroqTranscription(providerKeys, () => readSettings());
 const agentState = registerAgentState(dataPath('agent-state.json'));
 const mcpTasks = new McpTaskManager({
   initialTasks: agentState.data.mcpTasks,
@@ -100,7 +100,8 @@ const getConnectorNames = registerConnectors(app.getPath('userData'), url => she
 });
 const modelClient = require('./model-client');
 modelClient.setModelObserver(metric => agentState.recordMetric(metric));
-modelClient.setFallbackKeyProvider(provider => providerKeys.read(provider));
+modelClient.setFallbackKeyProvider(provider => providerKeys.read(provider),
+  () => Object.keys(presets).filter(id => id !== 'local' && providerKeys.configured(id)));
 
 function readSettings() {
   try {
@@ -274,7 +275,7 @@ ipcMain.handle('fluffy:updates:install', () => {
   autoUpdater.quitAndInstall(false, true); return { started: true };
 });
 async function testSavedProvider() {
-  const settings = { ...readSettings(), fallbackProvider: '' };
+  const settings = { ...readSettings(), fallbackProvider: '', autoSwitch: false };
   const key = await modelKey(settings);
   const start = performance.now();
   const result = await modelClient.requestModel(settings, key, 'Reply with the word ready.',
@@ -305,11 +306,13 @@ ipcMain.handle('fluffy:settings:save', async (_event, values) => {
   const current = readSettings();
   const provider = Object.hasOwn(presets, values.provider) ? values.provider : 'openai';
   const preset = presets[provider];
-  const next = { ...current, provider,
+  const next = { ...current, provider, autoSwitch: values.autoSwitch === undefined ? current.autoSwitch === true : values.autoSwitch === true,
     fallbackProvider: Object.hasOwn(presets, values.fallbackProvider) && values.fallbackProvider !== provider ? values.fallbackProvider : '',
     apiBase: String(values.apiBase || preset.base).trim().replace(/\/+$/, ''),
     apiMode: values.apiMode === 'chat-completions' ? 'chat-completions' : preset.mode, model: String(values.model || preset.model).trim(),
     personality: ['adaptive', 'encouraging', 'playful', 'focused'].includes(values.personality) ? values.personality : 'adaptive', speakReplies: values.speakReplies === true };
+  // Switching uses the model last chosen for each provider at its own address.
+  if (next.apiBase === preset.base) next.providerModels = { ...current.providerModels, [provider]: next.model.slice(0, 160) };
   next.roleModels = { ...current.roleModels, [provider]: {
     fast: String(values.fastModel || '').trim().slice(0, 160), vision: String(values.visionModel || '').trim().slice(0, 160),
     deep: String(values.deepModel || '').trim().slice(0, 160)

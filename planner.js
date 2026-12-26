@@ -318,7 +318,7 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
         try {
           output = await requestModel(planSettings, key, instructions, messages, null, controller.signal,
             { responseFormat: 'json', reasoningEffort: effort, maxOutputTokens, deadlineMs: 25000, task: 'planning', taskId,
-              onProviderFallback: provider => event.sender.send?.('fluffy:agent:progress', { taskId, text: 'The primary provider is unavailable. Continuing with ' + provider + '.' }),
+              onProviderFallback: provider => event.sender.send?.('fluffy:agent:progress', { taskId, text: 'Continuing with ' + provider + '.' }),
               onDelta: onReplyDelta });
         } catch (error) {
           if (error.code !== 'MODEL_JSON_INVALID') throw error;
@@ -346,7 +346,7 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
         }
       }
       if (!output) output = await requestModel(planSettings, key, instructions, messages, null, controller.signal,
-        { responseFormat: 'json', reasoningEffort: isComplexTask(prompt, payload) ? 'medium' : 'low', deadlineMs: 30000, task: 'planning', taskId, onDelta: onReplyDelta });
+        { onProviderFallback: provider => event.sender.send?.('fluffy:agent:progress', { taskId, text: 'Continuing with ' + provider + '.' }), responseFormat: 'json', reasoningEffort: isComplexTask(prompt, payload) ? 'medium' : 'low', deadlineMs: 30000, task: 'planning', taskId, onDelta: onReplyDelta });
       if (!groq) {
         let issue = '';
         try { validatePlan(output, prompt, hasArtifactContext); } catch (error) { issue = error.message; }
