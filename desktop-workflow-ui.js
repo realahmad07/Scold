@@ -4,7 +4,7 @@ async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
   const w = ScoldDesktopWorkflow.validate(workflow);
   if (mode === 'plan') {
     const p = document.createElement('p');
-    p.textContent = 'Windows workflow: ' + w.steps.map(s => s.type + ' ' + s.name).join(' → ') + '. Nothing was changed.';
+    p.textContent = 'Windows workflow: ' + w.steps.map(s => s.type + ' ' + s.name + (s.optional ? ' (if present)' : '')).join(' → ') + '. Nothing was changed.';
     answer.append(p); return;
   }
   const targets = await window.fluffy.listDesktopTargets();
@@ -77,6 +77,10 @@ async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
       await refreshCapture(id);
       const control = await ScoldDesktopWorkflow.waitForControl(step, () => captures.get(id).elements, () => refreshCapture(id), () => run.stopped);
       if (run.stopped) break;
+      if (ScoldDesktopWorkflow.shouldSkipMissing(step, control)) {
+        const row = document.createElement('p'); row.textContent = 'Skipped optional step because the control was not present: ' + step.name + '.';
+        answer.append(row); continue;
+      }
       if (!control) throw Error('The workflow control did not appear: ' + step.name + '. Inspect the window before retrying.');
       const capture = captures.get(id);
       const action = ScoldDesktopWorkflow.actionFor(step, capture.elements, values, true);

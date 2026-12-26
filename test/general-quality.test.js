@@ -63,6 +63,20 @@ test('Windows workflows resolve unique fresh controls and keep values out of sav
   assert.throws(()=>desktop.actionFor(step,[control],{}),/Provide/);
   assert.equal(desktop.needsReview({name:'Submit form'}),true);
 });
+test('Windows workflows can explicitly skip an absent conditional control but still fail required steps', () => {
+  const optional = desktop.validate({kind:'windows',version:1,windowTitle:'Fixture',steps:[
+    {type:'click',name:'Dismiss tip',role:'Button',optional:true},
+    {type:'click',name:'Save',role:'Button'}
+  ]});
+  assert.equal(optional.steps[0].optional,true);
+  assert.equal(optional.steps[1].optional,undefined);
+  assert.equal(desktop.shouldSkipMissing(optional.steps[0],null),true);
+  assert.equal(desktop.shouldSkipMissing(optional.steps[1],null),false);
+  assert.equal(desktop.shouldSkipMissing(optional.steps[0],{id:1}),false);
+  assert.throws(()=>desktop.validate({kind:'windows',version:1,windowTitle:'Fixture',steps:[
+    {type:'click',name:'Dismiss tip',role:'Button',optional:'yes'}
+  ]}),/true or false/);
+});
 test('Windows demonstration recording keeps control events and parameter names but never field values', () => {
   const workflow = desktop.recordedDesktopWorkflow('Fixture App', [
     {type:'field',name:'Reference field',role:'Edit',automationId:'ref',value:'private typed text'},

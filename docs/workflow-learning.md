@@ -24,6 +24,8 @@ Windows workflows use accessibility events from one selected app window. The rec
 
 Recorded steps store control names, roles, optional automation IDs, and parameter names. The Windows helper compares field contents with labels in memory to prevent apps that expose entered text as an accessibility name from recording that content. Replays refresh accessibility data before actions and prefer a unique Automation ID within the recorded control role, so label changes can be tolerated. If that ID is missing, replay falls back to a unique role and name; duplicate IDs or names stop the workflow instead of guessing. A completion indicator verifies success only if it was absent from the initial preview and appears afterward. Controls without stable accessibility identities, custom drawing surfaces, and WPF controls without native child handles may need the guided builder or standard desktop workflow; strict mode fails closed on unsupported controls.
 
+Windows workflow steps can include `"optional": true` in the editable skill JSON. Scold waits for the named control, then skips that step if the control is still absent. Required steps still stop on a missing or ambiguous target. This supports simple branches such as dismissing an occasional banner only when it appears; it does not add unbounded loops or guess what a missing control means.
+
 If a recorded control or completion indicator is still loading, replay refreshes the selected window up to three times with short delays. It stops on ambiguous controls and never repeats the previous action just to make a control appear.
 
 ## Record across Windows apps

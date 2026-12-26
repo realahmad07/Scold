@@ -21,14 +21,17 @@
     const validWindow=id=>!windows || windows.some(w=>w.id===id);
     const steps = value.steps.map(step => {
       const name = clean(step?.name,160), role = clean(step?.role,40), automationId = clean(step?.automationId,100);
+      if (Object.hasOwn(step || {}, 'optional') && typeof step.optional !== 'boolean') throw Error('Optional workflow steps must be true or false.');
+      const optional = step.optional === true;
       if (!name || sensitive.test(name) || sensitive.test(automationId)) throw Error('Choose a named, non-sensitive control.');
       if (!validWindow(step.windowId)) throw Error('Choose a valid window for every step.');
       const target=windows ? {windowId:step.windowId} : {};
-      if (step.type === 'click' && clickRoles.has(role)) return { type:'click', name, role, ...target, ...(automationId ? {automationId} : {}) };
+      const condition = optional ? { optional:true } : {};
+      if (step.type === 'click' && clickRoles.has(role)) return { type:'click', name, role, ...target, ...(automationId ? {automationId} : {}), ...condition };
       if (step.type === 'type' && role === 'Edit') {
         const parameter = clean(step.parameter,40);
         if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(parameter)) throw Error('Enter a valid field parameter name.');
-        return { type:'type', name, role, parameter, ...target, ...(automationId ? {automationId} : {}) };
+        return { type:'type', name, role, parameter, ...target, ...(automationId ? {automationId} : {}), ...condition };
       }
       throw Error('Choose an accessible button or editable field.');
     });
@@ -122,6 +125,7 @@
   function needsReview(step) {
     return /\b(send|submit|publish|delete|remove|purchase|buy|pay|transfer|share|book|confirm|install|uninstall)\b/i.test(step.name);
   }
+  function shouldSkipMissing(step, control) { return !control && step?.optional === true; }
   function fromControl(control, type, parameter) {
     const step = { type, name:control?.name, role:control?.role, automationId:control?.automationId,
       ...(type === 'type' ? { parameter } : {}) };
@@ -149,5 +153,5 @@
     if (!steps.length) throw Error('No supported accessibility actions were recorded. Try the guided control builder for this app.');
     return validate({ kind:'windows', version:1, windowTitle, steps });
   }
-  return { validate, windowList, appendWorkflow, resolveControl, waitForControl, actionFor, parameters, needsReview, fromControl, recordedDesktopWorkflow, sensitive };
+  return { validate, windowList, appendWorkflow, resolveControl, waitForControl, actionFor, parameters, needsReview, shouldSkipMissing, fromControl, recordedDesktopWorkflow, sensitive };
 });
