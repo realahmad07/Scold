@@ -202,6 +202,7 @@ test('full-screen target discovery, capture and action dispatch use the selected
 
   const sender = { id: 7, isDestroyed: () => false, send: (channel, value) => actionProgress.push({ channel, value }) };
   const result = await handlers.get('fluffy:desktop:execute-actions')( { sender }, {
+    captureId: capture.captureId,
     fullDesktop: true,
     displayId: 'display-7',
     width: capture.width,

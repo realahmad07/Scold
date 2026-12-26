@@ -1,9 +1,10 @@
-const { app, ipcMain, desktopCapturer, nativeImage, screen } = require('electron');
+const { app, ipcMain, desktopCapturer, nativeImage, screen, dialog } = require('electron');
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { providerDestination, requestModel } = require('./model-client');
 const DesktopActions = require('./desktop-actions');
+const { inspectDesktopActions, executeWithSensitiveReview, sameTarget, findTargetForAction } = require('./desktop-safety');
 const { resolveDisplayForSource } = require('./desktop-targets');
 const { parseDecision } = require('./decision-models');
 const { verifyDesktopOutcome } = require('./outcome-verification');
@@ -128,6 +129,7 @@ function hasActionableLabels(elements) {
 
 module.exports = function registerDesktop({ readSettings, modelKey, getWindows = () => ({}), showCursor = async () => {}, hideCursor = () => {} }) {
   const captures = new Map();
+  const actionCaptures = new Map();
   const analyses = new Map();
   const executions = new Map();
   const workflowRecordings = new Map();
@@ -143,6 +145,22 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
   }
   async function screens(thumbnailSize) {
     return desktopCapturer.getSources({ types: ['screen'], thumbnailSize });
+  }
+  function expireCaptures() {
+    for (const [id, capture] of captures) if (Date.now() - capture.createdAt > 5 * 60000) captures.delete(id);
+    for (const [id, capture] of actionCaptures) if (Date.now() - capture.createdAt > 5 * 60000) actionCaptures.delete(id);
+  }
+  async function currentElements(capture) {
+    if (capture.scope === 'screen') {
+      const display = screen.getAllDisplays().find(item => String(item.id) === capture.displayId);
+      if (!display) return [];
+      const b = display.bounds, scale = Number(display.scaleFactor) || 1;
+      return scaleElements(await elementsWithHelper(['--elements-screen', Math.round(b.x * scale), Math.round(b.y * scale),
+        Math.round(b.width * scale), Math.round(b.height * scale), 10000, 10000], 2500), capture.width, capture.height);
+    }
+    const handle = String(capture.sourceId || '').match(/^window:(\d+):/);
+    if (!handle) return [];
+    return scaleElements(await elementsWithHelper(['--elements-window', handle[1], 10000, 10000], 2500), capture.width, capture.height);
   }
   async function withoutScoldWindows(work) {
     const windows = getWindows() || {};
@@ -291,12 +309,12 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       const { width, height, dataUrl: image } = preparePreview(thumbnail);
       const captureId = randomUUID();
       const elements = scaleElements(await labels, width, height);
-      captures.set(captureId, {
+      const record = {
         scope: 'screen', name: 'Entire display (full screen)', displayId: String(display.id),
         displayBounds: { ...display.bounds }, sourceId: source.id, image, width, height, elements,
         frame: frameSignature(thumbnail), createdAt: Date.now()
-      });
-      for (const [id, capture] of captures) if (Date.now() - capture.createdAt > 5 * 60000) captures.delete(id);
+      };
+      captures.set(captureId, record); actionCaptures.set(captureId, record); expireCaptures();
       let provider = 'your configured AI provider';
       try { provider = providerDestination(readSettings()) || provider; } catch {}
       return {
@@ -327,9 +345,9 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     const elements = scaleElements(await labels, width, height);
     // Compare like with like while a model is working. The native preview and
     // Electron thumbnail can have different borders and dimensions.
-    captures.set(captureId, { name: source.name, sourceId: source.id, image, width, height, elements, frameSource,
-      frame: frameSignature(frameSource === 'thumbnail' ? source.thumbnail : thumbnail), createdAt: Date.now() });
-    for (const [id, capture] of captures) if (Date.now() - capture.createdAt > 5 * 60000) captures.delete(id);
+    const record = { name: source.name, sourceId: source.id, image, width, height, elements, frameSource,
+      frame: frameSignature(frameSource === 'thumbnail' ? source.thumbnail : thumbnail), createdAt: Date.now() };
+    captures.set(captureId, record); actionCaptures.set(captureId, record); expireCaptures();
     let provider = 'your configured AI provider';
     try { provider = providerDestination(readSettings()) || provider; } catch {}
     return { captureId, name: source.name, sourceId: source.id, image, width, height, elements, provider,
@@ -410,6 +428,13 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
           output = JSON.stringify(proposed);
         }
       }
+      if (proposed?.status === 'continue') {
+        const blocked = inspectDesktopActions(proposed.actions, capture.elements).find(item => item.kind === 'blocked');
+        if (blocked) {
+          proposed = { status: 'needs_user', actions: [], summary: blocked.reason };
+          output = JSON.stringify(proposed);
+        }
+      }
       if (proposed?.status === 'done') {
         try {
           const verificationGoal = directions.length ? prompt + '\nLatest user directions: ' + directions.join('\n') : prompt;
@@ -432,7 +457,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
         }
       }
       return {
-        output, windowName: capture.name, sourceId: capture.sourceId,
+        output, captureId: id, windowName: capture.name, sourceId: capture.sourceId,
         scope: capture.scope || 'window', displayId: capture.displayId || null,
         displayBounds: capture.displayBounds || null, width: capture.width, height: capture.height,
         timings: { analysisMs: Math.round(performance.now() - started) }
@@ -445,7 +470,9 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
       analyses.delete(analysisKey);
     }
   });
-  ipcMain.on('fluffy:desktop:discard-preview', (_event, id) => captures.delete(String(id || '')));
+  ipcMain.on('fluffy:desktop:discard-preview', (_event, id) => {
+    const captureId = String(id || ''); captures.delete(captureId); actionCaptures.delete(captureId);
+  });
   ipcMain.handle('fluffy:desktop:execute-actions', async (event, payload) => {
     const executionId = String(payload?.executionId || '').slice(0, 100);
     const executionKey = executionId ? event.sender.id + ':' + executionId : '';
@@ -456,29 +483,74 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     };
     if (executionKey) executions.set(executionKey, controller);
     try {
+    const captureId = String(payload?.captureId || '');
+    const capture = actionCaptures.get(captureId);
+    actionCaptures.delete(captureId); captures.delete(captureId);
+    if (!capture || Date.now() - capture.createdAt > 5 * 60000)
+      throw new Error('The desktop preview expired. Capture and review the current app again before acting.');
     const width = Number(payload?.width), height = Number(payload?.height);
+    if (width !== capture.width || height !== capture.height || (payload?.fullDesktop === true) !== (capture.scope === 'screen'))
+      throw new Error('The desktop action no longer matches its approved preview. Capture the target again.');
     const actions = DesktopActions.validateActions(payload?.actions, width, height);
+    const reviews = inspectDesktopActions(actions, capture.elements);
     try { await showCursor(payload, actions); } catch {}
-    if (payload?.fullDesktop === true) {
-      const display = screen.getAllDisplays().find(item => String(item.id) === String(payload?.displayId || ''));
-      if (!display) throw new Error('The selected display is no longer connected. Refresh targets before continuing.');
-      const bounds = display.bounds, scale = Number(display.scaleFactor) || 1;
-      await withoutScoldWindows(() => runDesktopHelper({
-        fullDesktop: true, width, height, backgroundControl: false,
-        screenLeft: Math.round(bounds.x * scale), screenTop: Math.round(bounds.y * scale),
-        screenWidth: Math.round(bounds.width * scale), screenHeight: Math.round(bounds.height * scale),
-        reportActionProgress: payload?.reportActionProgress === true, actions
-      }, controller.signal, reportActionComplete));
-      return { count: actions.length, scope: 'screen', name: 'Full screen' };
-    }
-    const sourceId = String(payload?.sourceId || '');
-    const source = (await windows({ width: 1, height: 1 })).find(item => item.id === sourceId);
-    const handle = sourceId.match(/^window:(\d+):/);
-    if (!source || !handle) throw new Error('The selected window closed. Choose it again before continuing.');
-    await runDesktopHelper({ windowHandle: handle[1], width, height,
-      backgroundControl: payload?.backgroundControl === true, strictBackground: payload?.strictBackground === true,
-      reportActionProgress: payload?.reportActionProgress === true, actions }, controller.signal, reportActionComplete);
-    return { count: actions.length, scope: 'window', windowName: source.name };
+    const executeSegment = (segment, offset) => {
+      const reportSegmentProgress = completed => reportActionComplete(offset + completed);
+      if (payload?.fullDesktop === true) {
+        const display = screen.getAllDisplays().find(item => String(item.id) === String(payload?.displayId || '') &&
+          String(item.id) === capture.displayId);
+        if (!display) throw new Error('The selected display is no longer connected. Refresh targets before continuing.');
+        const bounds = display.bounds, scale = Number(display.scaleFactor) || 1;
+        return withoutScoldWindows(() => runDesktopHelper({
+          fullDesktop: true, width, height, backgroundControl: false,
+          screenLeft: Math.round(bounds.x * scale), screenTop: Math.round(bounds.y * scale),
+          screenWidth: Math.round(bounds.width * scale), screenHeight: Math.round(bounds.height * scale),
+          reportActionProgress: payload?.reportActionProgress === true, actions: segment
+        }, controller.signal, reportSegmentProgress));
+      }
+      const sourceId = String(payload?.sourceId || ''), handle = sourceId.match(/^window:(\d+):/);
+      if (sourceId !== capture.sourceId || !handle) throw new Error('The selected app no longer matches its approved preview.');
+      return windows({ width: 1, height: 1 }).then(available => {
+        const source = available.find(item => item.id === sourceId && item.name === capture.name);
+        if (!source) throw new Error('The selected window closed or changed. Choose it again before continuing.');
+        return runDesktopHelper({ windowHandle: handle[1], width, height,
+          backgroundControl: payload?.backgroundControl === true, strictBackground: payload?.strictBackground === true,
+          reportActionProgress: payload?.reportActionProgress === true, actions: segment }, controller.signal, reportSegmentProgress);
+      });
+    };
+    const completed = await executeWithSensitiveReview(actions, reviews, {
+      execute: executeSegment,
+      confirm: async review => {
+        if (controller.signal.aborted) return false;
+        const owner = (getWindows() || {}).agentWindow;
+        const result = await dialog.showMessageBox(owner, {
+          type: 'warning', title: 'Confirm this desktop action',
+          message: 'Allow this exact action once?',
+          detail: 'App: ' + capture.name + '\nControl: ' + review.targetName + '\nAction: ' +
+            (review.actionType === 'uia_type' || review.actionType === 'type' ? 'enter text in this control' : 'activate this control') +
+            '\nThis approval applies to this one action only.',
+          buttons: ['Allow this action once', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true
+        });
+        return result.response === 0 && !controller.signal.aborted;
+      },
+      revalidate: async review => {
+        if (controller.signal.aborted) return false;
+        if (capture.scope === 'screen') {
+          if (!screen.getAllDisplays().some(item => String(item.id) === capture.displayId)) return false;
+          const target = await withoutScoldWindows(() => currentElements(capture));
+          return sameTarget(review.target, findTargetForAction(review.action, target));
+        } else {
+          const available = await windows({ width: 1, height: 1 });
+          if (!available.some(item => item.id === capture.sourceId && item.name === capture.name)) return false;
+        }
+        const target = findTargetForAction(review.action, await currentElements(capture));
+        return sameTarget(review.target, target);
+      }
+    });
+    if (payload?.fullDesktop === true) return { count: completed, scope: 'screen', name: 'Full screen' };
+    const source = (await windows({ width: 1, height: 1 })).find(item => item.id === capture.sourceId && item.name === capture.name);
+    if (!source) throw new Error('The selected window closed after the action. Refresh targets before continuing.');
+    return { count: completed, scope: 'window', windowName: source.name };
     } finally {
       if (executionKey && executions.get(executionKey) === controller) executions.delete(executionKey);
     }

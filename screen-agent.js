@@ -221,11 +221,13 @@ function describeScreenAction(action) {
   return DesktopActions.describe(action);
 }
 
-function requiresHumanReview(plan) {
+function requiresHumanReview(plan, capture = null) {
   const summary = String(plan?.summary || '').toLowerCase();
   const highImpact = /\b(send|submit|purchase|buy|pay|payment|transfer|delete|remove|publish|post|book|booking|checkout|install|uninstall|share|grant access|change password|security setting|permission change)\b|\bconfirm\s+(?:the\s+)?(?:purchase|payment|booking|submission|transfer|order)\b/i;
   const credentialHandling = /\b(password|passcode|one.?time code|otp|recovery code|private key|secret key|cvv|card number|bank login)\b/i;
-  return highImpact.test(summary) || credentialHandling.test(summary);
+  const desktopReviews = globalThis.DesktopSafety?.inspectDesktopActions?.(plan?.actions || [], capture?.elements || []) || [];
+  return credentialHandling.test(summary) || desktopReviews.some(item => item.kind === 'blocked') ||
+    (highImpact.test(summary) && !desktopReviews.some(item => item.kind === 'confirm'));
 }
 
 function addScreenSteeringControls(answer, task) {
@@ -518,12 +520,12 @@ async function previewScreenRound(task) {
         stop.disabled = true;
         task.busy = true;
         try {
-          window.fluffy.discardDesktopPreview(capture.captureId);
           task.captureId = null;
           const completed = await executeInterruptibleScreenActions(task, {
-            fullDesktop: task.fullDesktop, backgroundControl: task.backgroundControl, displayId: task.displayId, strictBackground: task.strictBackground,
+            captureId: capture.captureId, fullDesktop: task.fullDesktop, backgroundControl: task.backgroundControl, displayId: task.displayId, strictBackground: task.strictBackground,
             sourceId: capture.sourceId, width: capture.width, height: capture.height
           }, localActions);
+          window.fluffy.discardDesktopPreview(capture.captureId);
           if (task.stopped) return finishScreenTask(task, 'Task stopped. Completed actions were recorded.');
           if (task.pendingDirections.length) {
             task.text = task.pendingDirections.splice(0).join('\n');
@@ -596,7 +598,7 @@ async function previewScreenRound(task) {
           task.busy = false;
           return previewScreenRound(task);
         }
-        if (plan.status === 'needs_user' || requiresHumanReview(plan)) {
+        if (plan.status === 'needs_user' || requiresHumanReview(plan, capture)) {
           task.progress.push('Human action required: ' + summary.textContent);
           return pauseForManualControl(task, 'Fluffy stopped before a potentially sensitive action. Review and complete the action yourself if appropriate. ' + summary.textContent);
         }
@@ -654,7 +656,7 @@ async function previewScreenRound(task) {
           const actionStarted = performance.now();
           try {
             const completed = await executeInterruptibleScreenActions(task, {
-              fullDesktop: task.fullDesktop, backgroundControl: task.backgroundControl, strictBackground: task.strictBackground, displayId: task.displayId,
+              captureId: capture.captureId, fullDesktop: task.fullDesktop, backgroundControl: task.backgroundControl, strictBackground: task.strictBackground, displayId: task.displayId,
               sourceId: result.sourceId, width: result.width, height: result.height
             }, plan.actions);
             if (completed > 0) task.waitAttempts = 0;
