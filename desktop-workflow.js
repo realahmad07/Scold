@@ -19,7 +19,7 @@
         throw Error('Each workflow window needs a unique ID and title.');
     }
     const validWindow=id=>!windows || windows.some(w=>w.id===id);
-    const steps = value.steps.map(step => {
+    const validateAction = step => {
       const name = clean(step?.name,160), role = clean(step?.role,40), automationId = clean(step?.automationId,100);
       if (Object.hasOwn(step || {}, 'optional') && typeof step.optional !== 'boolean') throw Error('Optional workflow steps must be true or false.');
       const optional = step.optional === true;
@@ -34,7 +34,16 @@
         return { type:'type', name, role, parameter, ...target, ...(automationId ? {automationId} : {}), ...condition };
       }
       throw Error('Choose an accessible button or editable field.');
+    };
+    const steps = value.steps.map(step => {
+      if (step?.type !== 'repeat') return validateAction(step);
+      const count = Number(step.count);
+      if (!Number.isInteger(count) || count < 1 || count > 10 || !Array.isArray(step.steps) || !step.steps.length || step.steps.length > 10)
+        throw Error('Use a repeat count from 1 to 10 with 1 to 10 action steps.');
+      return { type:'repeat', count, steps:step.steps.map(validateAction) };
     });
+    const expandedCount = steps.reduce((total, step) => total + (step.type === 'repeat' ? step.count * step.steps.length : 1), 0);
+    if (expandedCount > 40) throw Error('A workflow can run up to 40 expanded actions.');
     let expected;
     if (value.expected) {
       const name = clean(value.expected.name,160), role = clean(value.expected.role,40), automationId = clean(value.expected.automationId,100);
@@ -47,11 +56,26 @@
     const w=validate(workflow);
     return w.version===2 ? w.windows : [{id:'window_1',title:w.windowTitle}];
   }
+  function actionSteps(steps) {
+    return (Array.isArray(steps) ? steps : []).flatMap(step => step?.type === 'repeat' ? step.steps : [step]);
+  }
+  function executionSteps(workflow) {
+    const result = [];
+    for (const step of validate(workflow).steps) {
+      if (step.type !== 'repeat') { result.push(step); continue; }
+      for (let index = 0; index < step.count; index++) for (const action of step.steps)
+        result.push({ ...action, repeatIndex:index + 1, repeatCount:step.count });
+    }
+    return result;
+  }
   function appendWorkflow(existing, segment, {reuseParameters=false,targetWindowId='',newWindow=false}={}) {
     const next=validate(segment);
     if (!existing) return next;
     const prior=validate(existing), windows=windowList(prior).map(w=>({...w}));
-    const steps=prior.steps.map(s=>({...s,windowId:s.windowId || windows[0].id}));
+    const mapPriorWindow = step => step.type === 'repeat'
+      ? { ...step, steps:step.steps.map(mapPriorWindow) }
+      : { ...step, windowId:step.windowId || windows[0].id };
+    const steps=prior.steps.map(mapPriorWindow);
     const nextWindows=windowList(next), ids=new Map();
     if ((targetWindowId || newWindow) && nextWindows.length!==1) throw Error('Choose a target for one recorded window at a time.');
     if (targetWindowId && !windows.some(w=>w.id===targetWindowId)) throw Error('The recorded window target was not found.');
@@ -66,8 +90,9 @@
       }
       ids.set(w.id,target.id);
     }
-    const used=new Set(steps.filter(s=>s.type==='type').map(s=>s.parameter)), parameters=new Map();
-    for (const s of next.steps) {
+    const used=new Set(actionSteps(steps).filter(s=>s.type==='type').map(s=>s.parameter)), parameters=new Map();
+    const remap = s => {
+      if (s.type === 'repeat') return { ...s, steps:s.steps.map(remap) };
       const step={...s,windowId:ids.get(s.windowId || nextWindows[0].id)};
       if (step.type==='type') {
         if (!parameters.has(step.parameter)) {
@@ -77,7 +102,10 @@
         }
         step.parameter=parameters.get(step.parameter);
       }
-      steps.push(step);
+      return step;
+    };
+    for (const s of next.steps) {
+      steps.push(remap(s));
     }
     return validate({kind:'windows',version:2,windows,steps});
   }
@@ -119,7 +147,7 @@
     return action;
   }
   function parameters(value) {
-    return [...new Map(validate(value).steps.filter(s => s.type === 'type').map(s => [s.parameter,s.name]))]
+    return [...new Map(actionSteps(validate(value).steps).filter(s => s.type === 'type').map(s => [s.parameter,s.name]))]
       .map(([name,label]) => ({name,label}));
   }
   function needsReview(step) {
@@ -153,5 +181,5 @@
     if (!steps.length) throw Error('No supported accessibility actions were recorded. Try the guided control builder for this app.');
     return validate({ kind:'windows', version:1, windowTitle, steps });
   }
-  return { validate, windowList, appendWorkflow, resolveControl, waitForControl, actionFor, parameters, needsReview, shouldSkipMissing, fromControl, recordedDesktopWorkflow, sensitive };
+  return { validate, windowList, appendWorkflow, actionSteps, executionSteps, resolveControl, waitForControl, actionFor, parameters, needsReview, shouldSkipMissing, fromControl, recordedDesktopWorkflow, sensitive };
 });

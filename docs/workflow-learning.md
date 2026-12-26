@@ -26,6 +26,8 @@ Recorded steps store control names, roles, optional automation IDs, and paramete
 
 Windows workflow steps can include `"optional": true` in the editable skill JSON. Scold waits for the named control, then skips that step if the control is still absent. Required steps still stop on a missing or ambiguous target. This supports simple branches such as dismissing an occasional banner only when it appears; it does not add unbounded loops or guess what a missing control means.
 
+For a bounded loop, wrap one to ten actions in a `repeat` step and set `count` from 1 to 10. For example, `{"type":"repeat","count":3,"steps":[{"type":"click","name":"Next page","role":"Button","optional":true}]}` checks for the button again on every iteration and stops each missing optional action without clicking a different control. Nested repeats are rejected, and the whole workflow is capped at 40 expanded actions. Each iteration gets a fresh accessibility observation and retains the workflow's normal approval and stop behavior.
+
 If a recorded control or completion indicator is still loading, replay refreshes the selected window up to three times with short delays. It stops on ambiguous controls and never repeats the previous action just to make a control appear.
 
 ## Record across Windows apps

@@ -4,7 +4,9 @@ async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
   const w = ScoldDesktopWorkflow.validate(workflow);
   if (mode === 'plan') {
     const p = document.createElement('p');
-    p.textContent = 'Windows workflow: ' + w.steps.map(s => s.type + ' ' + s.name + (s.optional ? ' (if present)' : '')).join(' → ') + '. Nothing was changed.';
+    p.textContent = 'Windows workflow: ' + w.steps.map(s => s.type === 'repeat'
+      ? 'repeat ' + s.count + '× (' + s.steps.map(a => a.type + ' ' + a.name + (a.optional ? ' if present' : '')).join(', ') + ')'
+      : s.type + ' ' + s.name + (s.optional ? ' (if present)' : '')).join(' → ') + '. Nothing was changed.';
     answer.append(p); return;
   }
   const targets = await window.fluffy.listDesktopTargets();
@@ -44,7 +46,7 @@ async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
     };
   });
   if (!sources || run.stopped) return false;
-  for (const step of w.steps) if (step.type === 'type') ScoldDesktopWorkflow.actionFor(step,
+  for (const step of ScoldDesktopWorkflow.actionSteps(w.steps)) if (step.type === 'type') ScoldDesktopWorkflow.actionFor(step,
     [{ id:0, name:step.name, role:step.role, automationId:step.automationId }], values);
   const captures = new Map();
   const refreshCapture = async id => {
@@ -71,20 +73,20 @@ async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
     answer.append(preview);
     if (!await chooseRunAction(preview, 'Run Windows workflow', run)) return;
     preview.remove();
-    for (const step of w.steps) {
+    for (const step of ScoldDesktopWorkflow.executionSteps(w)) {
       if (run.stopped) break;
       const id = step.windowId || primaryId, sourceId = sources.get(id);
       await refreshCapture(id);
       const control = await ScoldDesktopWorkflow.waitForControl(step, () => captures.get(id).elements, () => refreshCapture(id), () => run.stopped);
       if (run.stopped) break;
       if (ScoldDesktopWorkflow.shouldSkipMissing(step, control)) {
-        const row = document.createElement('p'); row.textContent = 'Skipped optional step because the control was not present: ' + step.name + '.';
+        const row = document.createElement('p'); row.textContent = 'Skipped optional step' + (step.repeatCount ? ' · repeat ' + step.repeatIndex + '/' + step.repeatCount : '') + ' because the control was not present: ' + step.name + '.';
         answer.append(row); continue;
       }
       if (!control) throw Error('The workflow control did not appear: ' + step.name + '. Inspect the window before retrying.');
       const capture = captures.get(id);
       const action = ScoldDesktopWorkflow.actionFor(step, capture.elements, values, true);
-      const row = document.createElement('p'); row.textContent = step.type + ' ' + step.name; answer.append(row);
+      const row = document.createElement('p'); row.textContent = (step.repeatCount ? 'Repeat ' + step.repeatIndex + '/' + step.repeatCount + ' · ' : '') + step.type + ' ' + step.name; answer.append(row);
       if ((mode === 'ask' || ScoldDesktopWorkflow.needsReview(step)) && !await chooseRunAction(row, 'Approve ' + step.name, run)) break;
       if (run.stopped) break;
       await window.fluffy.executeDesktopActions({ sourceId, width:capture.width, height:capture.height,

@@ -86,6 +86,8 @@ async function run() {
       step('type','Reference field','Edit','reference'),step('click','Commit record','Button')]},
       {kind:'windows',version:1,windowTitle:'Second',steps:[
         step('type','Description field','Edit','description'),step('click','Commit record','Button'),step('click','Review record','Button')]});
+    const review = w.steps.pop();
+    w.steps.push({type:'repeat',count:2,steps:[review]});
     w.expected={windowId:'window_2',name:'Confirm record',role:'Button'};
     const verified=await context.runDesktopWorkflow(w,{reference:'Synthetic reference',description:'Synthetic description'},answer,'act',{stopped:false});
     const read=name=>JSON.parse(fs.readFileSync(path.join(dir,name,'results.jsonl'),'utf8').trim().split(/\r?\n/).at(-1));
@@ -93,7 +95,7 @@ async function run() {
     if (!verified || first.reference!=='Synthetic reference' || second.description!=='Synthetic description' ||
         first.activations!==0 || second.activations!==0) throw Error('Independent fixture results did not match.');
     passed=true;
-    console.log(JSON.stringify({passed,windows:2,verifiedIndicator:true,foregroundActivations:0,
+    console.log(JSON.stringify({passed,windows:2,verifiedIndicator:true,repeatedClicks:2,foregroundActivations:0,
       scope:'Two disposable WinForms windows; native helper and workflow replay with simulated selection UI.'},null,2));
   } finally {
     const closed=await Promise.all(children.map(stop));
