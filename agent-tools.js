@@ -615,14 +615,15 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         } else if (step.tool === 'connector_read' || step.tool === 'connector_write') {
           const service = step.args.name, operation = step.tool === 'connector_read' ? 'read' : 'write';
           const details = { ...step.args }; delete details.name;
-          if (operation === 'write') {
-            const preview = document.createElement('pre');
-            preview.textContent = JSON.stringify({ service, operation, details }, null, 2);
-            stage.append(preview);
-            if (mode === 'ask' && !await chooseRunAction(stage, 'Confirm ' + service + ' change', run)) { run.stopped = true; break; }
-          }
           if (run.stopped) break;
-          const content = await window.fluffy.connectors('run', service, operation, details);
+          let content;
+          try { content = await window.fluffy.connectors('run', service, operation, details, run.taskId); }
+          catch (error) {
+            if (operation === 'write' && String(error.message || error).includes('The connector action was cancelled.')) {
+              run.ledger.pop(); run.currentStep = ''; run.stopped = true; break;
+            }
+            throw error;
+          }
           if (operation === 'read' && !await reviewObservation(answer, content, response.provider, run)) {
             run.stopped = true; break;
           }

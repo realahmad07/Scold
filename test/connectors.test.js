@@ -8,8 +8,10 @@ const Module = require('node:module');
 const { validStep } = require('../plan-validation');
 
 const handlers = new Map();
+const listeners = new Map();
 const electron = {
-  ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
+  ipcMain: { handle: (channel, handler) => handlers.set(channel, handler), on: (channel, handler) => listeners.set(channel, handler) },
+  dialog: { showMessageBox: async () => ({ response: 0 }) },
   safeStorage: {
     encryptStringAsync: async value => Buffer.from('fixture:' + value),
     decryptStringAsync: async bytes => ({ result: bytes.toString().slice(8) })
@@ -131,6 +133,37 @@ test('connector writes reject missing targets, path traversal and malformed iden
   assert.throws(() => connectors.connectorRequest('teams', 'write', { teamId: 'team-1', channelId: '', text: 'Hi' }), /channel ID is required/);
   assert.throws(() => connectors.connectorRequest('notion', 'write', { databaseId: '../private', title: 'Hi' }), /Invalid database ID/);
   assert.throws(() => connectors.connectorRequest('dropbox', 'write', { filename: '../private.txt', text: 'Hi' }), /simple \.txt file name/);
+});
+
+test('connector writes require approval of the exact action and stop before sending on cancellation', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'scold-connector-approval-'));
+  const originalFetch = global.fetch, originalDialog = electron.dialog.showMessageBox;
+  const calls = [], previews = [], event = { sender: { id: 17 } };
+  global.fetch = async (url, options) => { calls.push({ url, options }); return { ok: true, text: async () => '{"ok":true}' }; };
+  try {
+    connectors.registerConnectors(directory);
+    await handlers.get('fluffy:connectors:save')({}, 'slack', 'fixture-token');
+    const run = handlers.get('fluffy:connectors:run');
+    electron.dialog.showMessageBox = async options => { previews.push(options); return { response: 0 }; };
+    await assert.rejects(run(event, 'slack', 'write', { channelId: 'C123', text: 'Hello' }, 'task1'), /cancelled/);
+    assert.equal(calls.length, 0);
+    assert.match(previews[0].detail, /C123/);
+    assert.match(previews[0].detail, /Hello/);
+    electron.dialog.showMessageBox = async options => { previews.push(options); return { response: 1 }; };
+    await run(event, 'slack', 'write', { channelId: 'C123', text: 'Hello' }, 'task1');
+    assert.equal(calls.length, 1);
+    assert.deepEqual(JSON.parse(calls[0].options.body), { channel: 'C123', text: 'Hello' });
+    let approve;
+    electron.dialog.showMessageBox = () => new Promise(resolve => { approve = resolve; });
+    const pending = run(event, 'slack', 'write', { channelId: 'C123', text: 'Second' }, 'task2');
+    listeners.get('fluffy:agent:cancel')(event, 'task2');
+    approve({ response: 1 });
+    await assert.rejects(pending, /cancelled/);
+    assert.equal(calls.length, 1);
+  } finally {
+    global.fetch = originalFetch; electron.dialog.showMessageBox = originalDialog;
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('connector IPC uses the encrypted token and reports HTTP errors without token contents', async () => {

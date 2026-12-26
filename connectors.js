@@ -1,5 +1,5 @@
 'use strict';
-const { ipcMain, safeStorage, app, net } = require('electron');
+const { ipcMain, safeStorage, app, net, dialog, BrowserWindow } = require('electron');
 const { ProviderKeys } = require('./provider-keys');
 const { MeetingMonitor } = require('./meeting-monitor');
 const { listMeetingCalendars } = require('./meeting-calendar');
@@ -7,6 +7,19 @@ const names = ['gmail', 'gcalendar', 'gmeet', 'gdrive', 'outlook', 'onedrive', '
 const registry = Object.fromEntries(names.map(name => [name, {}]));
 const short = value => String(value || '').trim().slice(0, 2000);
 const bounded = (value, limit) => typeof value === 'string' ? value.slice(0, limit) : '';
+function connectorWritePreview(name, args = {}) {
+  const fields = {
+    gmail: ['to', 'subject', 'text'], outlook: ['to', 'subject', 'text'],
+    gcalendar: ['title', 'start', 'end', 'text'], gdrive: ['filename', 'text'],
+    onedrive: ['filename', 'text'], dropbox: ['filename', 'text'],
+    slack: ['channelId', 'text'], teams: ['teamId', 'channelId', 'text'], notion: ['databaseId', 'title']
+  }[name];
+  if (!fields) throw new Error('This connector does not support changes.');
+  const action = { gmail: 'Create Gmail draft', outlook: 'Create Outlook draft', gcalendar: 'Create calendar event',
+    gdrive: 'Create Drive file', onedrive: 'Upload OneDrive file', dropbox: 'Upload Dropbox file',
+    slack: 'Post Slack message', teams: 'Post Teams message', notion: 'Create Notion page' }[name];
+  return { action, fields: fields.map(field => field + ':\n' + short(args[field])).join('\n\n') };
+}
 function connectorRequest(name, action, args = {}) {
   if (!names.includes(name) || !['read', 'write'].includes(action)) throw new Error('Unknown connector operation.');
   const query = short(args.query), enc = encodeURIComponent;
@@ -125,6 +138,13 @@ function connectorRequest(name, action, args = {}) {
 }
 function registerConnectors(directory, openExternal = async () => {}, meetingSettings = {}) {
   const keys = new ProviderKeys(directory, safeStorage, registry);
+  const pendingWrites = new Map();
+  const writeKey = (event, taskId) => event?.sender && typeof taskId === 'string' && taskId.length > 0 && taskId.length <= 100
+    ? event.sender.id + ':' + taskId : '';
+  ipcMain.on('fluffy:agent:cancel', (event, taskId) => {
+    const key = writeKey(event, taskId);
+    if (key) pendingWrites.get(key)?.abort();
+  });
   const monitor = new MeetingMonitor({ configured: name => keys.configured(name), discover: listMeetingCalendars,
     getSelections: meetingSettings.getSelections, saveSelections: meetingSettings.saveSelections,
     fetchPage: async (name, request, signal) => {
@@ -151,12 +171,28 @@ function registerConnectors(directory, openExternal = async () => {}, meetingSet
   });
   ipcMain.handle('fluffy:connectors:list', () => names.filter(name => keys.configured(name)));
   ipcMain.handle('fluffy:connectors:save', async (_event, name, token) => { await keys.save(name, token); return true; });
-  ipcMain.handle('fluffy:connectors:run', async (_event, name, action, args) => {
-    const request = connectorRequest(name, action, args), token = await keys.read(name);
+  ipcMain.handle('fluffy:connectors:run', async (event, name, action, args, taskId) => {
+    const request = connectorRequest(name, action, args);
+    const key = action === 'write' ? writeKey(event, taskId) : '';
+    const controller = key ? new AbortController() : null;
+    if (key && pendingWrites.has(key)) throw new Error('A connector action is already pending for this task.');
+    if (key) pendingWrites.set(key, controller);
+    try {
+    if (action === 'write') {
+      const preview = connectorWritePreview(name, args);
+      const options = { type: 'warning', title: 'Confirm connector action', message: preview.action + ' using ' + name + '?',
+        detail: preview.fields, buttons: ['Cancel', 'Confirm action'], defaultId: 0, cancelId: 0, noLink: true };
+      const owner = event?.sender && BrowserWindow?.fromWebContents(event.sender);
+      const answer = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options);
+      if (answer.response !== 1 || controller?.signal.aborted) throw new Error('The connector action was cancelled.');
+    }
+    const token = await keys.read(name);
+    if (controller?.signal.aborted) throw new Error('The connector action was cancelled.');
     const fetcher = app.isReady() ? net.fetch.bind(net) : fetch;
     const response = await fetcher(request.url, { method: request.method || 'GET', headers: {
       Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...request.headers
-    }, ...(request.body !== undefined ? { body: request.body } : {}), signal: AbortSignal.timeout(30000) });
+    }, ...(request.body !== undefined ? { body: request.body } : {}),
+      signal: controller ? AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000) });
     if (!response.ok) throw new Error(name + ' returned HTTP ' + response.status + '. Check the connector in Settings.');
     const text = await response.text();
     let result; try { result = JSON.parse(text); } catch { result = text; }
@@ -217,7 +253,8 @@ function registerConnectors(directory, openExternal = async () => {}, meetingSet
       result = { messages };
     }
     return JSON.stringify(result).slice(0, 20000);
+    } finally { if (key && pendingWrites.get(key) === controller) pendingWrites.delete(key); }
   });
   return () => names.filter(name => keys.configured(name));
 }
-module.exports = { names, connectorRequest, registerConnectors };
+module.exports = { names, connectorRequest, connectorWritePreview, registerConnectors };

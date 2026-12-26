@@ -15,6 +15,8 @@ The planner can start up to three independent workers at once. A worker can anal
 
 Connector and browser results require a sharing review before they become available to analysis. Reviews appear one at a time so each can be approved or declined. Stop releases the coordinator immediately and cancels pending model requests. A connector read already sent to a service may still finish locally. Workers cannot write to connected accounts or control the desktop. The main task runner handles changes and approvals.
 
+Connector changes require a separate confirmation in the Windows app in either task mode. The app displays the destination and content before sending the request. Cancelling while the confirmation is open prevents sending. If a request was already sent, inspect the service before retrying.
+
 ## Observation and consent
 
 During a desktop model request, Scold samples small local images of the selected target to detect substantial changes. Two changed samples cancel stale analysis. This is local change detection, and does not stream video to the model. Small changes, animations, inaccessible windows and background rendering can limit detection.
