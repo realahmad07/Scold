@@ -29,6 +29,8 @@ Stop and redirect cancel pending model requests and signal the Windows input hel
 
 Continuous conversation uses Windows speech recognition and a local speech voice concurrently when available. Stable partial speech can interrupt spoken output, while final transcripts determine task directions. Speaker echo filtering is approximate. This is not a streaming audio model, and microphone quality and installed Windows speech components affect behavior.
 
+An explicit stop command remains available during an active task even if the current spoken reply contains the same words. A repeated partial or a final stop transcript stops the task. Because echo detection cannot reliably distinguish speakers, a matching spoken stop can also stop a task.
+
 If the recognizer stops unexpectedly, continuous conversation reconnects to the default microphone up to three times with increasing delays. The status shows each attempt. Unfinished speech is discarded during recovery, and the same conversation stays open. Stop cancels pending retries. A missing speech language stops immediately and requires installing a matching Windows recognizer.
 
 ## Verification and model settings

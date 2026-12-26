@@ -126,8 +126,10 @@ function receiveConversationVoice(event) {
   }
   if (!['partial', 'final'].includes(event.type)) return;
   const text = String(event.text || '').trim(), key = voiceTextKey(text);
-  // Local speakers can be picked up by the microphone. Ignore matching echo.
-  if (!key || (spokenVoiceText && (spokenVoiceText.includes(key) || key.includes(spokenVoiceText)))) return;
+  // A stop must remain available even when the spoken reply contains that word.
+  // Matching echoes are otherwise ignored to avoid feeding speech back to the agent.
+  const stoppingActiveTask = isVoiceStopCommand(text) && (activeAgentRun || activeScreenTask || isSubmittingTask);
+  if (!key || (!stoppingActiveTask && spokenVoiceText && (spokenVoiceText.includes(key) || key.includes(spokenVoiceText)))) return;
   // Repeated partial stop recognition is enough to stop safely. A single
   // partial can still change as the recognizer finishes the utterance.
   if (event.type === 'partial') {

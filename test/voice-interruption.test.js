@@ -95,6 +95,21 @@ test('stable speech interrupts playback while a matching speaker echo is ignored
   assert.deepEqual(h.calls.sent, []);
 });
 
+test('an active task can be stopped when the spoken reply contains the stop command', () => {
+  const h = harness();
+  h.context.activeAgentRun = { prompt: 'Open notes' };
+  h.run("trackSpokenText({ text: 'You can stop the task at any time.' })");
+  h.receive({ id: 'voice', type: 'partial', text: 'stop' });
+  h.receive({ id: 'voice', type: 'partial', text: 'stop' });
+  assert.equal(h.calls.stop, 1);
+  assert.equal(h.calls.screenStop, 1);
+  const final = harness();
+  final.context.activeScreenTask = { pendingDirections: [] };
+  final.run("trackSpokenText({ text: 'Please stop when you need to.' })");
+  final.receive({ id: 'voice', type: 'final', text: 'Please stop' });
+  assert.equal(final.calls.screenStop, 1);
+});
+
 test('an old utterance ending cannot clear the current spoken text', () => {
   const h = harness();
   h.run("var first = { text: 'First' }; trackSpokenText(first); trackSpokenText({ text: 'Second' }); first.onend()");
