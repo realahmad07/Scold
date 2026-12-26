@@ -14,7 +14,7 @@ const cleanText = (value, max) => String(value || '').trim().slice(0, max);
 class AgentState {
   constructor(file) {
     this.file = file;
-    this.data = { memory: [], jobs: [], metrics: [], taskMetrics: [], skills: [], schedules: [], preferences: {}, suggestions: [] };
+    this.data = { memory: [], jobs: [], metrics: [], taskMetrics: [], mcpTasks: [], skills: [], schedules: [], preferences: {}, suggestions: [] };
     this.metricTimer = null; this.metricsDirty = false;
     try { Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (error) {
       if (error.code !== 'ENOENT') throw new Error('Could not read agent state. The existing file was preserved.');

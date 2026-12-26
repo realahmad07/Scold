@@ -62,6 +62,8 @@ const secretPath = provider => dataPath('provider-' + provider + '.bin');
 const providerKeys = new ProviderKeys(app.getPath('userData'), safeStorage, presets);
 const agentState = registerAgentState(dataPath('agent-state.json'));
 const mcpTasks = new McpTaskManager({
+  initialTasks: agentState.data.mcpTasks,
+  onChange: tasks => { agentState.data.mcpTasks = tasks; agentState.save(); },
   start: task => {
     if (!agentWindow || agentWindow.isDestroyed()) createAgentWindow();
     const target = agentWindow;

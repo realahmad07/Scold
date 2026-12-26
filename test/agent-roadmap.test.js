@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { AgentState } = require('../agent-state');
+const { McpTaskManager } = require('../mcp-task-manager');
 const { validateWork, runParallelAnalysis } = require('../parallel-analysis');
 const { frameDifference, watchSelectedFrame } = require('../frame-observer');
 const { recoveryAdvice } = require('../recovery-policy');
@@ -39,6 +40,21 @@ test('agent state retries short Windows rename locks when replacing persisted da
     fs.renameSync = realRename;
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+test('MCP task history persists in agent state and is safely interrupted after restart', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scold-mcp-state-test-'));
+  const file = path.join(dir, 'state.json');
+  const bind = state => new McpTaskManager({ initialTasks: state.data.mcpTasks,
+    start: () => true, onChange: tasks => { state.data.mcpTasks = tasks; state.save(); } });
+  try {
+    const state = new AgentState(file), manager = bind(state);
+    const task = manager.submit('Prepare a report.');
+    manager.update({ taskId: task.taskId, status: 'executing' });
+    const reopened = new AgentState(file), resumed = bind(reopened);
+    assert.equal(resumed.get(task.taskId).status, 'interrupted');
+    assert.match(resumed.get(task.taskId).result, /restarted while this task was running/);
+    assert.equal(reopened.data.mcpTasks.length, 1);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 test('parallel analysis respects dependencies, failure and cancellation', async () => {
   const tasks = [{ id: 'a', prompt: 'first' }, { id: 'b', prompt: 'second', dependsOn: ['a'] },

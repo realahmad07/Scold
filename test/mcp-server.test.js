@@ -48,6 +48,29 @@ test('MCP task manager bounds prompts, serializes work and preserves cancellatio
   assert.equal(tasks.update({ taskId: task.taskId, status: 'paused', result: 'Stopped at checkpoint.' }).status, 'paused');
 });
 
+test('MCP task history survives restart and active tasks become interrupted without replay', () => {
+  let now = 100;
+  let saved = [];
+  const starts = [];
+  const tasks = new McpTaskManager({ now: () => now, start: task => { starts.push(task); return true; },
+    onChange: snapshot => { saved = snapshot; } });
+  const done = tasks.submit('Summarize the release notes.');
+  tasks.update({ taskId: done.taskId, status: 'completed', result: 'Summary verified.' });
+  now++;
+  const active = tasks.submit('Prepare a report from the selected workbook.');
+  tasks.update({ taskId: active.taskId, status: 'executing' });
+  assert.equal(saved.some(row => Object.hasOwn(row, 'prompt')), false);
+
+  const recoveredStarts = [];
+  const recovered = new McpTaskManager({ initialTasks: saved, now: () => now + 1,
+    start: task => { recoveredStarts.push(task); return true; }, onChange: snapshot => { saved = snapshot; } });
+  assert.equal(recoveredStarts.length, 0);
+  assert.deepEqual(recovered.get(done.taskId), { ...done, status: 'completed', updatedAt: now - 1, result: 'Summary verified.' });
+  assert.equal(recovered.get(active.taskId).status, 'interrupted');
+  assert.match(recovered.get(active.taskId).result, /restarted while this task was running/);
+  assert.equal(starts.length, 2);
+});
+
 test('MCP tools expose safe task, workflow, app and open-window operations', async () => {
   const { tasks, started, requests, tools } = fixture();
   assert.deepEqual([...tools.keys()], ['scold_submit_task', 'scold_open_app', 'scold_browser_task', 'scold_file_task',
