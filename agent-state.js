@@ -9,12 +9,15 @@ const { validateWorkflow } = require('./workflow');
 const desktopWorkflow = require('./desktop-workflow');
 const { cleanLedger } = require('./decision-policy');
 const { cleanTaskMetric, taskModelUsage } = require('./quality-metrics');
+const { reviseSkill, restoreSkill } = require('./skill-revisions');
+const { suggestSkill } = require('./skill-discovery');
+const skillInputs = require('./skill-inputs');
 
 const cleanText = (value, max) => String(value || '').trim().slice(0, max);
 class AgentState {
   constructor(file) {
     this.file = file;
-    this.data = { memory: [], jobs: [], metrics: [], taskMetrics: [], mcpTasks: [], skills: [], schedules: [], preferences: {}, suggestions: [] };
+    this.data = { memory: [], jobs: [], metrics: [], taskMetrics: [], mcpTasks: [], skills: [], skillRuns: [], schedules: [], preferences: {}, suggestions: [] };
     this.metricTimer = null; this.metricsDirty = false;
     try { Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (error) {
       if (error.code !== 'ENOENT') throw new Error('Could not read agent state. The existing file was preserved.');
@@ -49,6 +52,7 @@ class AgentState {
   remove(collection, id) {
     if (!['memory', 'jobs', 'skills', 'schedules', 'suggestions'].includes(collection)) throw new Error('Unknown collection.');
     this.data[collection] = this.data[collection].filter(row => row.id !== id);
+    if (collection === 'skills') this.data.skillRuns = (this.data.skillRuns || []).filter(row => row.skillId !== id);
     this.save();
   }
   context() {
@@ -59,6 +63,7 @@ class AgentState {
 }
 function registerAgentState(file) {
   const state = new AgentState(file);
+  ipcMain.handle('fluffy:state:discover-skills', (_event, request) => suggestSkill(String(request || '').slice(0, 4000), state.data.skills));
   ipcMain.handle('fluffy:state:list', () => structuredClone(state.data));
   ipcMain.handle('fluffy:state:save', (_event, collection, item) => {
     if (!item || typeof item !== 'object') throw new Error('Invalid item.');
@@ -69,10 +74,32 @@ function registerAgentState(file) {
       return state.put('memory', { id: item.id, text, kind, enabled: item.enabled !== false }, 50);
     }
     if (collection === 'skills') {
+      const previous = state.data.skills.find(skill => skill.id === item.id);
+      if (item.id && !previous) throw new Error('This skill was removed. Refresh the skill list.');
+      if (item.restoreVersion !== undefined) {
+        if (!previous || !Number.isInteger(item.restoreVersion)) throw new Error('Choose a saved skill version.');
+        const restored = restoreSkill(previous, item.restoreVersion);
+        if (state.data.skills.some(skill => skill.id !== previous.id && skill.name.toLowerCase() === restored.name.toLowerCase()))
+          throw new Error('Another skill already uses that name.');
+        return state.put('skills', { id: previous.id, ...restored }, 50);
+      }
       const name = cleanText(item.name, 80), prompt = cleanText(item.prompt, 4000);
       if (!name || !prompt) throw new Error('A skill needs a name and instructions.');
+      if (state.data.skills.some(skill => skill.id !== previous?.id && skill.name.toLowerCase() === name.toLowerCase()))
+        throw new Error('A skill with this name already exists. Edit it to create a new version.');
       const workflow = item.workflow ? (item.workflow.kind === 'windows' ? desktopWorkflow.validate(item.workflow) : validateWorkflow(item.workflow)) : null;
-      return state.put('skills', { id: item.id, name, prompt, ...(workflow ? { workflow } : {}) }, 50);
+      const parameters = workflow ? (workflow.kind === 'windows' ? desktopWorkflow.parameters(workflow) : require('./workflow').parameters(workflow)) : [];
+      const inputs = skillInputs.validateSchema(item.inputs, parameters);
+      return state.put('skills', { id: previous?.id, ...reviseSkill(previous, { name, prompt, workflow, inputs }) }, 50);
+    }
+    if (collection === 'skillRuns') {
+      const skill = state.data.skills.find(row => row.id === item.skillId);
+      if (!skill || !['verified', 'finished_unverified', 'paused', 'failed', 'planned'].includes(item.status))
+        throw new Error('Invalid skill execution record.');
+      const version = Number(item.version);
+      if (!Number.isInteger(version) || version < 1 || version > (skill.version || 1)) throw new Error('Invalid skill version.');
+      return state.put('skillRuns', { id: cleanText(item.id, 100), skillId: skill.id, version, status: item.status,
+        elapsedMs: Math.min(86400000, Math.max(0, Number(item.elapsedMs) || 0)) }, 200);
     }
     if (collection === 'jobs') {
       const prompt = cleanText(item.prompt, 16000);

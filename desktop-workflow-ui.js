@@ -1,6 +1,6 @@
 'use strict';
 // Windows demonstrations capture accessibility events only; unsupported apps keep the guided builder.
-async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
+async function runDesktopWorkflow(workflow, supplied, answer, mode, run, inputSchema) {
   const w = ScoldDesktopWorkflow.validate(workflow);
   if (mode === 'plan') {
     const p = document.createElement('p');
@@ -24,13 +24,14 @@ async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
     if (suggested) select.value = suggested;
     label.append(select); form.append(label); selectors.push({id:target.id,select});
   }
-  const values = { ...supplied }, inputs = [];
-  for (const field of ScoldDesktopWorkflow.parameters(w)) {
-    if (typeof values[field.name] === 'string' && values[field.name]) continue;
-    const fieldLabel = document.createElement('label'), input = document.createElement('input');
-    fieldLabel.textContent = field.label + ' (' + field.name + ')'; input.required = true; input.maxLength = 4000;
+  const fields = ScoldDesktopWorkflow.parameters(w), resolved = ScoldSkillInputs.resolveInputs(fields, inputSchema, supplied);
+  const values = { ...resolved.values }, inputs = [];
+  for (const field of resolved.missing) {
+    const fieldLabel = document.createElement('label'), input = ScoldSkillInputs.inputControl(field);
+    fieldLabel.textContent = field.label + ' (' + field.name + ')';
     fieldLabel.append(input); form.append(fieldLabel); inputs.push({ name:field.name, input });
   }
+  const error = document.createElement('p'); error.setAttribute('role', 'alert'); form.append(error);
   const go = document.createElement('button'), stop = document.createElement('button');
   go.type = 'submit'; go.textContent = 'Preview selected windows'; stop.type = 'button'; stop.textContent = 'Stop';
   form.append(go, stop); answer.append(form);
@@ -42,11 +43,15 @@ async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
       e.preventDefault();
       const selected = new Map(selectors.map(({id,select})=>[id,select.value]));
       if (new Set(selected.values()).size !== selected.size) { alert('Choose a distinct app window for each recorded window.'); return; }
-      inputs.forEach(({name,input}) => { values[name] = input.value; }); finish(selected);
+      try {
+        const entered = Object.fromEntries(inputs.map(({name,input}) => [name,input.value]));
+        Object.assign(values, ScoldSkillInputs.resolveInputs(fields, inputSchema, { ...values, ...entered }).values);
+        finish(selected);
+      } catch (failure) { error.textContent = failure.message; }
     };
   });
   if (!sources || run.stopped) return false;
-  for (const step of ScoldDesktopWorkflow.actionSteps(w.steps)) if (step.type === 'type') ScoldDesktopWorkflow.actionFor(step,
+  for (const step of ScoldDesktopWorkflow.actionSteps(w.steps)) if (step.type === 'type' && values[step.parameter]) ScoldDesktopWorkflow.actionFor(step,
     [{ id:0, name:step.name, role:step.role, automationId:step.automationId }], values);
   const captures = new Map();
   const refreshCapture = async id => {
@@ -75,6 +80,7 @@ async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
     preview.remove();
     for (const step of ScoldDesktopWorkflow.executionSteps(w)) {
       if (run.stopped) break;
+      if (step.type === 'type' && !values[step.parameter]) continue;
       const id = step.windowId || primaryId, sourceId = sources.get(id);
       await refreshCapture(id);
       const control = await ScoldDesktopWorkflow.waitForControl(step, () => captures.get(id).elements, () => refreshCapture(id), () => run.stopped);
@@ -87,7 +93,10 @@ async function runDesktopWorkflow(workflow, supplied, answer, mode, run) {
       const capture = captures.get(id);
       const action = ScoldDesktopWorkflow.actionFor(step, capture.elements, values, true);
       const row = document.createElement('p'); row.textContent = (step.repeatCount ? 'Repeat ' + step.repeatIndex + '/' + step.repeatCount + ' · ' : '') + step.type + ' ' + step.name; answer.append(row);
-      if ((mode === 'ask' || ScoldDesktopWorkflow.needsReview(step)) && !await chooseRunAction(row, 'Approve ' + step.name, run)) break;
+      if ((mode === 'ask' || ScoldDesktopWorkflow.needsReview(step)) && !await chooseRunAction(row, 'Approve ' + step.name, run)) {
+        answer.append(document.createTextNode(' Workflow stopped before the requested action. Inspect the window before restarting.'));
+        return false;
+      }
       if (run.stopped) break;
       await window.fluffy.executeDesktopActions({ sourceId, width:capture.width, height:capture.height,
         backgroundControl:true, strictBackground:true, actions:[action] });

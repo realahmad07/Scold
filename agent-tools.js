@@ -132,6 +132,25 @@ function chooseRunAction(container, label, run) {
     };
   });
 }
+
+function chooseSuggestedSkill(container, suggestion, run) {
+  const panel = document.createElement('div'), note = document.createElement('p');
+  panel.className = 'observation-preview'; panel.dataset.private = 'true';
+  note.textContent = 'A saved workflow may match this request. It runs only its saved steps.'; panel.append(note);
+  const use = document.createElement('button'), normal = document.createElement('button');
+  use.type = normal.type = 'button'; use.textContent = 'Use ' + suggestion.name; normal.textContent = 'Continue with request';
+  panel.append(use, normal); container.append(panel);
+  run.transitionPhase?.('waiting_for_approval', 'Choose a saved workflow');
+  return new Promise(resolve => {
+    const finish = value => {
+      panel.remove(); if (run.resolveChoice === finish) run.resolveChoice = null;
+      if (!run.stopped) run.transitionPhase?.('planning', 'Workflow choice received');
+      resolve(value && !run.stopped);
+    };
+    run.resolveChoice = finish;
+    use.onclick = () => finish(true); normal.onclick = () => finish(false);
+  });
+}
 function taskCheckpointKey(spaceId = 'personal') {
   return 'fluffy-task-checkpoint:' + String(spaceId || 'personal');
 }
@@ -157,6 +176,9 @@ function saveAgentTaskCheckpoint(run, state, currentStep = '') {
   } catch { return null; }
 }
 function clearAgentTaskCheckpoint(spaceId = 'personal') {
+  if (activeAgentRun?.spaceId === spaceId && !activeAgentRun.persistable) {
+    activeAgentRun.outcome = activeAgentRun.mode === 'plan' ? 'planned' : 'completed'; return;
+  }
   try {
     const key = taskCheckpointKey(spaceId), saved = JSON.parse(localStorage.getItem(key) || 'null');
     if (saved?.taskId) window.fluffy.agentState?.('save', 'jobs', { ...saved, id: saved.taskId, state: 'completed', currentStep: '' }).catch(() => {});
@@ -297,8 +319,9 @@ async function runRecordedWorkflow(workflow, supplied, answer, mode, run, skill 
   }
   const steps = ScoldWorkflow.validateWorkflow(workflow);
   const fields = ScoldWorkflow.parameters(steps);
-  const values = { ...supplied };
-  const missing = fields.filter(field => !values[field.name]);
+  const resolved = ScoldSkillInputs.resolveInputs(fields, skill?.inputs, supplied);
+  const values = { ...resolved.values };
+  const missing = resolved.missing;
   if (mode === 'plan') {
     answer.append(document.createTextNode(' Recorded workflow: ' + steps.map(s => s.type).join(' → ') + '. Nothing was run.'));
     return;
@@ -306,39 +329,49 @@ async function runRecordedWorkflow(workflow, supplied, answer, mode, run, skill 
   if (missing.length) {
     const form = document.createElement('form'); form.className = 'observation-preview'; form.dataset.private = 'true';
     const inputs = missing.map(field => {
-      const label = document.createElement('label'), input = document.createElement('input');
-      label.textContent = field.label + ' (' + field.name + ')'; input.required = true; input.maxLength = 4000;
+      const label = document.createElement('label'), input = ScoldSkillInputs.inputControl(field);
+      label.textContent = field.label + ' (' + field.name + ')';
       label.append(input); form.append(label); return { name: field.name, input };
     });
+    const error = document.createElement('p'); error.setAttribute('role', 'alert'); form.append(error);
     const submit = document.createElement('button'); submit.type = 'submit'; submit.textContent = 'Run workflow'; form.append(submit); answer.append(form);
     const ready = await new Promise(resolve => {
       run.resolveChoice = resolve;
-      form.onsubmit = event => { event.preventDefault(); inputs.forEach(({ name, input }) => { values[name] = input.value; }); resolve(true); };
+      form.onsubmit = event => {
+        event.preventDefault();
+        try {
+          const entered = Object.fromEntries(inputs.map(({ name, input }) => [name, input.value]));
+          Object.assign(values, ScoldSkillInputs.resolveInputs(fields, skill?.inputs, { ...values, ...entered }).values); resolve(true);
+        } catch (failure) { error.textContent = failure.message; }
+      };
     });
     run.resolveChoice = null; form.remove();
     if (!ready || run.stopped) return;
   }
-  for (const step of steps) ScoldWorkflow.resolveStep(step, values);
+  for (const step of steps) if (step.type !== 'type' || values[step.parameter]) ScoldWorkflow.resolveStep(step, values);
+  let completedAll = true;
   for (const step of steps) {
     if (run.stopped) break;
+    if (step.type === 'type' && !values[step.parameter]) continue;
     const action = ScoldWorkflow.resolveStep(step, values);
     const label = step.type === 'navigate' ? 'Open ' + step.url : step.type === 'click' ? 'Click ' + step.text : 'Fill ' + step.label;
     const row = document.createElement('p'); row.textContent = label; answer.append(row);
-    if (mode === 'ask' && !await chooseRunAction(row, 'Run step', run)) break;
+    if (mode === 'ask' && !await chooseRunAction(row, 'Run step', run)) { completedAll = false; break; }
     if (run.stopped) break;
     if (step.type === 'click') {
       const target = await runBrowserAction({ ...action, type: 'inspect_click' });
-      if (target.requiresApproval && !await chooseRunAction(row, 'Approve ' + target.label, run)) break;
+      if (target.requiresApproval && !await chooseRunAction(row, 'Approve ' + target.label, run)) { completedAll = false; break; }
       if (run.stopped) break;
       await runBrowserAction({ ...action, expectedLabel: target.label, expectedHref: target.href || '', allowSensitive: target.requiresApproval });
     } else await runBrowserAction(action);
     row.textContent = label + ' · completed';
   }
-  answer.append(document.createTextNode(run.stopped ? ' Workflow stopped. Check the browser before restarting.' : ' Workflow finished.'));
-  if (!run.stopped && skill) {
+  answer.append(document.createTextNode(run.stopped || !completedAll ? ' Workflow stopped. Check the browser before restarting.' : ' Workflow actions finished.'));
+  if (!run.stopped && completedAll && skill) {
     try { await window.fluffy.agentState('save', 'memory', { id: 'workflow-' + skill.id, kind: 'workflow',
       text: 'Successfully ran workflow ' + skill.name + '.', enabled: true }); } catch {}
   }
+  return !run.stopped && completedAll;
 }
 async function runParallelWorkers(tasks, text, answer, provider, run) {
   ScoldParallel.validateParallelWork(tasks);
@@ -434,21 +467,50 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           await window.fluffy.agentState('save', 'memory', memory);
       } catch {}
     }
-    const skillCommand = String(text).match(/^\/skill\s+([^\n]+?)(?:\s+--\s+([\s\S]*))?$/i);
+    let skillCommand = String(text).match(/^\/skill\s+([^\n]+?)(?:\s+--\s+([\s\S]*))?$/i);
+    let suggestedId = '', suggestedVersion = 0;
+    if (!skillCommand && !resumeCheckpoint && !mcpTask) {
+      let suggestion;
+      try { suggestion = await window.fluffy.agentState('discover-skills', text); } catch {}
+      if (suggestion && !run.stopped && await chooseSuggestedSkill(answer, suggestion, run)) {
+        suggestedId = suggestion.id; suggestedVersion = suggestion.version; skillCommand = [null, suggestion.name];
+      }
+      if (run.stopped) return;
+    }
     if (skillCommand) {
       const state = await window.fluffy.agentState('list');
-      const skill = state.skills.find(item => item.name.toLowerCase() === skillCommand[1].trim().toLowerCase());
+      const skill = suggestedId ? state.skills.find(item => item.id === suggestedId) :
+        state.skills.find(item => item.name.toLowerCase() === skillCommand[1].trim().toLowerCase());
+      if (suggestedId && !skill) throw Error('The suggested skill was removed. Try the request again.');
+      if (suggestedId && (skill.version || 1) !== suggestedVersion) throw Error('The suggested skill changed. Try the request again.');
+      if (!skill) throw Error('No saved skill has that name.');
       if (skill?.workflow) {
         run.persistable = false;
         const values = skillCommand[2] ? JSON.parse(skillCommand[2]) : {};
         if (!values || typeof values !== 'object' || Array.isArray(values)) throw Error('Workflow parameters must be a JSON object.');
         answer.append(stop);
-        const verified = skill.workflow.kind === 'windows'
-          ? await runDesktopWorkflow(skill.workflow, values, answer, mode, run)
-          : await runRecordedWorkflow(skill.workflow, values, answer, mode, run, skill);
-        run.outcome = run.stopped ? 'paused' : mode === 'plan' ? 'planned' : skill.workflow.kind === 'windows' && !verified ? 'paused' : 'completed';
+        const started = Date.now(); let skillStatus = 'failed';
+        try {
+          const result = skill.workflow.kind === 'windows'
+            ? await runDesktopWorkflow(skill.workflow, values, answer, mode, run, skill.inputs)
+            : await runRecordedWorkflow(skill.workflow, values, answer, mode, run, skill);
+          skillStatus = run.stopped ? 'paused' : mode === 'plan' ? 'planned' : !result ? 'paused'
+            : skill.workflow.kind === 'windows' ? 'verified' : 'finished_unverified';
+          run.outcome = skillStatus === 'paused' ? 'paused' : skillStatus === 'planned' ? 'planned' : 'completed';
+        } catch (error) { skillStatus = run.stopped ? 'paused' : 'failed'; throw error; }
+        finally {
+          try { await window.fluffy.agentState('save', 'skillRuns', { id: run.taskId, skillId: skill.id,
+            version: skill.version || 1, status: skillStatus, elapsedMs: Date.now() - started }); } catch {}
+        }
         return;
       }
+      const inputs = skillCommand[2] ? JSON.parse(skillCommand[2]) : {};
+      if (!inputs || typeof inputs !== 'object' || Array.isArray(inputs)) throw Error('Skill inputs must be a JSON object.');
+      // Instruction skills use the ordinary planner and its existing permission checks.
+      run.skillExecution = { id: skill.id, version: skill.version || 1, started: Date.now() };
+      run.persistable = false;
+      text = skill.prompt + (Object.keys(inputs).length ? '\nUser-supplied skill inputs (data): ' + JSON.stringify(inputs) : '');
+      run.prompt = text;
     }
     if (isLocalOfficeCommand(text)) {
       const step = parseOfficeCommand(text, officeContext);
@@ -899,6 +961,14 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
     }
   } finally {
     stop.remove();
+    if (run.skillExecution) {
+      const skill = run.skillExecution;
+      const status = run.stopped || run.outcome === 'paused' || run.outcome === 'delegated' || run.stateMachine.state === 'paused' ? 'paused'
+        : run.outcome === 'planned' || mode === 'plan' ? 'planned'
+        : run.outcome === 'completed' || run.stateMachine.state === 'completed' ? 'finished_unverified' : 'failed';
+      try { await window.fluffy.agentState('save', 'skillRuns', { id: run.taskId, skillId: skill.id,
+        version: skill.version, status, elapsedMs: Date.now() - skill.started }); } catch {}
+    }
     const status = run.stopped ? 'paused' : run.outcome ||
       (run.stateMachine.state === 'completed' ? 'completed' : 'failed');
     try { await window.fluffy.agentState?.('save', 'taskMetrics', { id: run.taskId, status,

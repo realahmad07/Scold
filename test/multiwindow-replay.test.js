@@ -10,6 +10,7 @@ test('replay dispatches each step to its chosen window and verifies the final wi
     constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.value='';}
     append(...items){this.children.push(...items);}
     addEventListener(){}
+    setAttribute(){}
     remove(){}
   }
   const ids=new Map(), document={
@@ -35,7 +36,7 @@ test('replay dispatches each step to its chosen window and verifies the final wi
       selects[0].value='w';selects[1].value='x';form.onsubmit({preventDefault(){}});
     });
   };
-  const context=vm.createContext({document,Option,window:{fluffy},ScoldDesktopWorkflow:workflow,
+  const context=vm.createContext({document,Option,window:{fluffy},ScoldDesktopWorkflow:workflow,ScoldSkillInputs:require('../skill-inputs'),
     chooseRunAction:async()=>true,queueMicrotask,console,setTimeout});
   vm.runInContext(fs.readFileSync(require.resolve('../desktop-workflow-ui'),'utf8'),context);
   const w=workflow.appendWorkflow(

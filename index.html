@@ -262,7 +262,7 @@
     <form id="memory-form"><label>Memory type<select id="memory-kind"><option value="note">Note</option><option value="preference">Preference</option><option value="correction">Correction</option><option value="workflow">Workflow</option></select></label><label>Memory or correction<textarea id="memory-text" maxlength="600" required></textarea></label><button type="submit">Save memory</button></form>
     <div id="memory-list"></div>
     <form id="writing-form"><label>Writing preferences<textarea id="writing-text" maxlength="2000"></textarea></label><button type="submit">Save preferences</button></form>
-    <form id="skill-form"><label>Skill name<input id="skill-name" maxlength="80" required></label><label>Workflow instructions<textarea id="skill-text" maxlength="4000" required></textarea></label><label>Recorded steps (optional JSON)<textarea id="skill-workflow" maxlength="18000"></textarea></label><button type="submit">Save skill</button></form>
+    <form id="skill-form"><label>Skill name<input id="skill-name" maxlength="80" required></label><label>Workflow instructions<textarea id="skill-text" maxlength="4000" required></textarea></label><label>Recorded steps (optional JSON)<textarea id="skill-workflow" maxlength="18000"></textarea></label><label>Input types (optional JSON)<textarea id="skill-inputs" maxlength="8000" placeholder='{"field_1":{"type":"number","required":false}}'></textarea></label><button type="submit">Save skill</button></form>
     <div class="skill-portability"><button id="skills-export" type="button">Export skills</button><button id="skills-import-button" type="button">Import skills</button><input id="skills-import-file" type="file" accept="application/json,.json" hidden></div>
     <p>Record clicks, page addresses and text-field positions in managed Chrome. Field values are excluded and become parameters. Review the steps before saving.</p>
     <button id="record-start" type="button">Record browser workflow</button><button id="record-stop" type="button" disabled>Finish recording</button>
@@ -304,6 +304,7 @@
   <script src="voice-conversation.js"></script>
   <script src="artifact-ui.js"></script>
   <script src="workflow.js"></script>
+  <script src="skill-inputs.js"></script>
   <script src="desktop-workflow.js"></script>
   <script src="parallel-analysis.js"></script>
   <script src="suggestions.js"></script>

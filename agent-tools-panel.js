@@ -53,10 +53,30 @@
       el('memory-list').append(row);
     }
     for (const item of state.skills) {
-      const row = document.createElement('p'); row.textContent = '/skill ' + item.name + ' ';
+      const row = document.createElement('div'); row.textContent = '/skill ' + item.name + ' · version ' + (item.version || 1) + ' ';
       row.append(button('Edit', () => { editingSkill = item.id; el('skill-name').value = item.name; el('skill-text').value = item.prompt;
-        el('skill-workflow').value = item.workflow ? JSON.stringify(item.workflow, null, 2) : ''; }),
+        el('skill-workflow').value = item.workflow ? JSON.stringify(item.workflow, null, 2) : '';
+        el('skill-inputs').value = item.inputs ? JSON.stringify(item.inputs, null, 2) : ''; }),
         button('Remove', async () => { await api('remove', 'skills', item.id); await refresh(); }));
+      const history = document.createElement('details'), title = document.createElement('summary');
+      title.textContent = 'Versions and runs'; history.append(title);
+      for (const revision of [...(item.revisions || [])].reverse()) {
+        const detail = document.createElement('details'), label = document.createElement('summary'), content = document.createElement('pre');
+        label.textContent = 'Version ' + revision.version + (revision.version === item.version ? ' · current' : '') + ' · ' + new Date(revision.at).toLocaleString();
+        content.textContent = JSON.stringify({ name: revision.name, prompt: revision.prompt, workflow: revision.workflow, inputs: revision.inputs }, null, 2);
+        detail.append(label, content);
+        if (revision.version !== item.version) detail.append(button('Restore as new version', handle(async () => {
+          await api('save', 'skills', { id: item.id, restoreVersion: revision.version }); await refresh(); status('Skill version restored.');
+        })));
+        history.append(detail);
+      }
+      const runs = (state.skillRuns || []).filter(run => run.skillId === item.id).slice(0, 10);
+      if (!runs.length) { const note = document.createElement('p'); note.textContent = 'No recorded runs yet.'; history.append(note); }
+      for (const run of runs) {
+        const note = document.createElement('p'); note.textContent = new Date(run.updatedAt).toLocaleString() + ' · v' + run.version +
+          ' · ' + run.status.replaceAll('_', ' ') + ' · ' + Math.round(run.elapsedMs / 1000) + 's'; history.append(note);
+      }
+      row.append(history);
       el('skill-list').append(row);
     }
     for (const job of state.jobs.slice(0, 20)) {
@@ -238,12 +258,13 @@
   el('skill-form').onsubmit = handle(async () => {
     const raw = el('skill-workflow').value.trim();
     const workflow = raw ? normalizeSkillWorkflow(JSON.parse(raw)) : null;
-    await api('save', 'skills', { id: editingSkill, name: el('skill-name').value, prompt: el('skill-text').value, workflow });
-    editingSkill = ''; el('skill-name').value = ''; el('skill-text').value = ''; el('skill-workflow').value = ''; await refresh(); status('Skill saved. Use /skill name -- parameters.');
+    const rawInputs = el('skill-inputs').value.trim(), inputs = rawInputs ? JSON.parse(rawInputs) : undefined;
+    await api('save', 'skills', { id: editingSkill, name: el('skill-name').value, prompt: el('skill-text').value, workflow, inputs });
+    editingSkill = ''; el('skill-name').value = ''; el('skill-text').value = ''; el('skill-workflow').value = ''; el('skill-inputs').value = ''; await refresh(); status('Skill saved. Use /skill name -- parameters.');
   });
   el('skills-export').onclick = handle(async () => {
     const state = await api('list');
-    const contents = JSON.stringify({ schema: 'scold.skills.v1', skills: state.skills.map(({ name, prompt, workflow }) => ({ name, prompt, ...(workflow ? { workflow } : {}) })) }, null, 2);
+    const contents = JSON.stringify({ schema: 'scold.skills.v1', skills: state.skills.map(({ name, prompt, workflow, inputs }) => ({ name, prompt, ...(workflow ? { workflow } : {}), ...(inputs ? { inputs } : {}) })) }, null, 2);
     const url = URL.createObjectURL(new Blob([contents], { type: 'application/json' }));
     const link = document.createElement('a'); link.href = url; link.download = 'scold-skills.json'; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -266,7 +287,7 @@
       const key = name.toLocaleLowerCase();
       if (names.has(key)) throw new Error('The file contains duplicate skill names.');
       names.add(key);
-      normalized.push({ name, prompt, ...(skill.workflow ? { workflow: normalizeSkillWorkflow(skill.workflow) } : {}),
+      normalized.push({ name, prompt, ...(skill.workflow ? { workflow: normalizeSkillWorkflow(skill.workflow) } : {}), ...(skill.inputs ? { inputs: skill.inputs } : {}),
         id: existing.skills.find(item => item.name.toLocaleLowerCase() === key)?.id });
     }
     const newNames = normalized.filter(item => !item.id).length;

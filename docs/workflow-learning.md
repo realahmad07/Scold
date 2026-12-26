@@ -11,6 +11,18 @@ Replay uses the managed browser, checks the visible target before each click and
 
 Skills can be exported and imported from the same panel. Successful replays add an editable workflow memory without storing parameter values. Explicit messages beginning with “Remember”, “I prefer” or “Correction:” also create editable memory records. Review or remove records in the memory panel.
 
+## Skill versions and discovery
+
+Editing a skill creates a new version when its definition changes. Expand **Versions and runs** to inspect retained definitions, restore an earlier version as a new version, or review recent execution status and duration. Scold retains the latest ten definitions per skill and 200 run records across skills. Run records contain the skill ID and version, outcome and elapsed time. They exclude supplied field values.
+
+When a request clearly matches a saved recorded workflow, Scold can offer it as an option. Choose the saved workflow to run its recorded steps, or continue with the original request. Scold does not automatically execute a suggested skill. Ambiguous matches are not offered. Browser action completion is marked **finished unverified** because dispatch alone does not prove the final page outcome. Windows workflows require a newly visible completion indicator to be marked **verified**.
+
+## Typed inputs and instruction skills
+
+For a recorded skill, add an **Input types** JSON object keyed by the recorded parameter names. For example, `{"field_1":{"type":"number","required":false},"field_2":{"type":"choice","choices":["East","West"],"default":"East"}}`. Supported types are `text`, `number`, `boolean`, `date` and `choice`. Dates use `YYYY-MM-DD`. A default is saved with the skill, so avoid secrets in defaults. Required inputs are checked before any action. An empty optional input skips the corresponding field action. Supply values with `/skill Name -- {"field_1":3}` or fill the form when prompted.
+
+Save a skill without recorded steps to reuse its instructions. `/skill Name` sends those instructions through the regular planner and its existing action permissions. Optional JSON after `--` is provided as input data to the planner. This mode can adapt to a new request, but does not guarantee a fixed sequence. Its run history excludes the supplied inputs.
+
 ## Record a Windows workflow
 
 Windows workflows use accessibility events from one selected app window. The recorder captures supported button, selection and field-change events while you demonstrate a task. It keeps the control identity and replaces field contents with a parameter such as `field_1`; typed text and keystrokes are not saved. Sensitive controls are skipped. Apps with unavailable or unstable accessibility events can use the guided step builder. Arbitrary pointer movement, drag gestures, and keyboard shortcuts are not recorded.
