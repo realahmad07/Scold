@@ -93,10 +93,11 @@ jobs:
           body: |
             Electron desktop release for Windows.
 
-            New in 0.4.1:
-            - Fixed: Scold spoke when the microphone turned on, then heard and wrote down its own voice.
-            - Scold now ignores its own voice even when the microphone mishears it.
-            - Voice stays on after a brief transcription failure. If it does stop, the reason stays on screen.
+            New in 0.4.2:
+            - Gemini can now do the listening for voice, with your saved Gemini key. Scold offers this the first time you press the microphone, because Windows recognition often gets words wrong. It sends microphone audio to Google while voice is on.
+            - If a Gemini speech model is busy or out of quota, Scold switches to another one.
+            - With Gemini, Groq or Whisper, Scold ignores the microphone while it talks unless you talk over it, and adapts to background noise.
+            - For Urdu script, set Speech language to Urdu.
 
             - Run `Scold-Setup.exe` on Windows 10/11 (64-bit).
             - The installer includes the native Windows helpers.
