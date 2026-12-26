@@ -350,8 +350,46 @@ function initializeChatChrome() {
 // Bind frameless window controls before the rest of startup initialization.
 initializeWindowControls();
 
+// Simple requests run in one step without waiting for a model. If one cannot
+// run here, the planner takes over as usual.
+let lastInstantCommand = null;
+function matchInstantCommand(text) {
+  const command = globalThis.ScoldLocalCommands?.parseInstantCommand?.(text, { previous: lastInstantCommand });
+  const chosenWindow = !!document.querySelector('#screen-window-select')?.value;
+  const mode = $('#task-mode')?.value;
+  // With an app window selected, "scroll down" means that window, not the browser.
+  if (!command || command.type !== 'reply' && (mode !== 'act' || command.type === 'browser' && chosenWindow)) { lastInstantCommand = null; return null; }
+  return command;
+}
+async function runInstantCommand(text, command) {
+  isSubmittingTask = true; submissionCancelled = false;
+  let result = '';
+  try {
+    if (command.type === 'reply') result = command.text;
+    else if (command.type === 'open') {
+      const opened = await window.fluffy.openApp(command.name);
+      result = opened?.launchRequested || opened?.opened ? 'Opened ' + opened.opened + '.' : '';
+    } else {
+      const outcome = await runBrowserAction({ ...command.payload, reuseOnly: command.payload.type !== 'navigate' });
+      result = outcome?.changed === false && command.payload.type === 'scroll' ? 'The page cannot scroll further.'
+        : outcome?.blocked || command.payload.type === 'media' && command.payload.action === 'play' && !outcome?.verified ? '' : command.label;
+    }
+  } catch { result = ''; }
+  finally { isSubmittingTask = false; }
+  lastInstantCommand = result && command.repeatable ? command : null;
+  if (!result) return submissionCancelled;
+  addMessage('user', text);
+  addMessage('assistant', result);
+  recordActivity(text); persistAgentThread();
+  speakAgentReply(result); setAgentMood('happy', 'Done');
+  if (typeof drainVoiceDirection === 'function') drainVoiceDirection();
+  return true;
+}
 async function sendTask(text, voicePlan = null, resumeCheckpoint = null) {
   text = String(text || '').trim();
+  const instant = !resumeCheckpoint && !isSubmittingTask && !activeAgentRun && !activeScreenTask &&
+    typeof matchInstantCommand === 'function' && matchInstantCommand(text);
+  if (instant && await runInstantCommand(text, instant)) return true;
   const localCommand = globalThis.ScoldLocalCommands?.parseLocalCommand(text);
   if (localCommand && !isSubmittingTask && !activeAgentRun && !activeScreenTask) {
     addMessage('user', text);
@@ -805,13 +843,28 @@ $('#update-download').onclick = async () => {
 };
 $('#update-install').onclick = () => window.fluffy.installUpdate();
 window.fluffy.onVoiceShortcut(() => { $('#agent-input').focus(); toggleLocalDictation($('#mic'), $('#agent-input')); });
-window.fluffy.onStopShortcut(() => {
+function stopEverything() {
   if (isSubmittingTask && !activeAgentRun && !activeScreenTask) submissionCancelled = true;
   stopAgentRun();
   stopScreenTaskOnNavigation();
+  if (typeof cancelStreamingAgentReply === 'function') cancelStreamingAgentReply();
   setAgentMood('idle', 'Stopped');
   toast('Stop requested.');
-});
+}
+window.fluffy.onStopShortcut(stopEverything);
+// Escape twice also works inside Scold's own window on every platform.
+let lastEscapeAt = 0;
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.repeat) return;
+  const now = Date.now(), busy = isSubmittingTask || activeAgentRun || activeScreenTask || speechPlaying();
+  if (busy && now - lastEscapeAt <= 1000) { lastEscapeAt = 0; stopEverything(); } else lastEscapeAt = now;
+}, true);
+// Windows watches for Escape twice in other apps only while something is running.
+let guardActive = false;
+setInterval(() => {
+  const active = !!(isSubmittingTask || activeAgentRun || activeScreenTask);
+  if (active !== guardActive) { guardActive = active; window.fluffy.setTaskActive?.(active); }
+}, 300);
 function initializeTaskMode() {
   const mode = $('#task-mode');
   if (!mode) return;

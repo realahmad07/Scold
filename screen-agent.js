@@ -731,6 +731,12 @@ async function previewScreenRound(task) {
             if (!isCurrentScreenRound(task, roundSequence)) return;
             task.busy = false;
             if (task.paused) return;
+            if (/You took control:/.test(error.message || ''))
+              return pauseForManualControl(task, 'You used the mouse or keyboard, so the task paused.', false);
+            if (/sensitive action was cancelled/i.test(error.message || '')) {
+              task.currentAction = '';
+              return pauseForManualControl(task, 'You declined that action, so nothing was sent. Resume to continue another way.', false);
+            }
             if (task.stopped && task.currentAction) {
               return pauseForManualControl(task, 'The interrupted input may have partially completed. Check the current screen before resuming.', false);
             }

@@ -64,6 +64,7 @@
             <h1>What can I help you with?</h1>
             <p class="welcome-copy">Ask a question, work with a file, or let Scold help on your screen.</p>
             <div id="setup-hint" hidden><button type="button" id="setup-open">Set up your AI provider</button>
+              <button type="button" id="demo-run">Try a demo without a key</button>
               <small>Choose a provider, paste its API key, save settings, then test the provider.</small></div>
             <div class="suggestion-grid">
               <button type="button" class="suggestion-card" data-prompt="Research the latest developments in AI agents and create a concise briefing.">
@@ -136,23 +137,23 @@
                   <label>Approval mode
                     <select id="task-mode"><option value="act">Act and report</option><option value="ask">Ask before actions</option><option value="plan">Plan only</option></select>
                   </label>
-                  <p>Act and report runs requested steps automatically. Choose a window or display when desktop access is needed. Ask before actions shows reviews.</p>
+                  <p>Act and report runs requested steps automatically and asks before sending, deleting or paying. Choose a window or display when desktop access is needed. Ask before actions shows reviews.</p>
                   <button type="button" id="voice-conversation" aria-pressed="false">Start voice conversation</button>
                   <button type="button" id="voice-dictation">Dictate into message</button>
                   <label>Speech recognition
-                    <select id="voice-engine"><option value="windows">Windows · on device</option><option value="groq">Groq · multilingual online</option></select>
+                    <select id="voice-engine"><option value="windows">Windows · on device</option><option value="whisper-local">Whisper · on device server</option><option value="groq">Groq · multilingual online</option><option value="openai-live">OpenAI Live · natural conversation</option></select>
                   </label>
                   <label>Speech language
                     <select id="voice-language"><option value="">Windows / browser default</option></select>
                   </label>
-                  <p id="voice-engine-note">Windows uses installed speech languages. Groq supports automatic multilingual and mixed speech recognition and sends microphone audio to Groq.</p>
+                  <p id="voice-engine-note">Windows uses installed speech languages. Whisper uses a whisper-server you run on this PC (port 8178). Groq recognises mixed languages and sends microphone audio to Groq. OpenAI Live listens while it speaks, needs a saved OpenAI key, and streams your microphone to OpenAI for as long as it is on; OpenAI bills that audio.</p>
                   <p>Continuous voice sends stable interim transcripts to your configured model for planning. Stop the session at any time.</p>
                   <button type="button" id="read-reply">Read last reply aloud</button>
                 </div>
               </details>
             </div>
           </div>
-          <footer class="composer-footer"><span>Scold can make mistakes. Review important actions.</span><span>Ctrl + Shift + Space · Open &nbsp; Ctrl + Shift + Backspace · Stop</span></footer>
+          <footer class="composer-footer"><span>Scold can make mistakes. Review important actions.</span><span>Ctrl + Shift + Space · Open &nbsp; Esc twice · Stop</span></footer>
         </form>
       </section>
     </div>
@@ -197,6 +198,11 @@
         <p id="test-provider-status" role="status" class="muted"></p>
         <p id="provider-help" class="provider-help">Your selected provider handles model requests. API keys are stored locally using Windows secure storage.</p>
         <a id="groq-keys-link" class="provider-key-link" href="https://console.groq.com/keys" hidden>Get a Groq API key</a>
+      </section>
+      <section class="settings-section"><strong>Setup check</strong>
+        <p>Tests your model, voice, browser and Windows helpers. The model test sends one short request.</p>
+        <button type="button" id="setup-check">Check my setup</button>
+        <ul id="setup-check-results" class="setup-check-results" aria-live="polite"></ul>
       </section>
       <section class="settings-section"><strong>Help and privacy</strong>
         <p>Review what Scold sends and stores before sharing content.</p>
@@ -282,6 +288,8 @@
     <div class="dialog-heading"><h2>Agent memory and tasks</h2><button id="agent-tools-close" type="button">Close</button></div>
     <p>Saved memory and writing preferences are included in model requests. Edit or remove them here.</p>
     <label><input type="checkbox" id="cursor-overlay-enabled"> Show desktop action cursor overlay</label>
+    <label><input type="checkbox" id="ask-irreversible"> Ask before sending or deleting in Act and report mode (payments always ask)</label>
+    <label><input type="checkbox" id="pause-on-input"> Pause desktop control when I use the mouse or keyboard</label>
     <label><input type="checkbox" id="proactive-enabled"> Suggest actions from connected activity while Scold is open</label>
     <button id="suggestions-scan" type="button">Check connected activity</button><div id="suggestions-list"></div>
     <form id="memory-form"><label>Memory type<select id="memory-kind"><option value="note">Note</option><option value="preference">Preference</option><option value="correction">Correction</option><option value="workflow">Workflow</option><option value="project">Project knowledge</option><option value="folder">Folder</option><option value="format">Output format</option><option value="application">Application</option><option value="fact">Approved fact</option></select></label>
@@ -360,7 +368,10 @@
     </details>
   </dialog>
   <div class="toast" id="toast" role="status"></div>
+  <script src="voice-turns.js"></script>
   <script src="multilingual-voice.js"></script>
+  <script src="barge-in.js"></script>
+  <script src="realtime-voice.js"></script>
   <script src="agent-voice.js"></script>
   <script src="voice-conversation.js"></script>
   <script src="artifact-ui.js"></script>
@@ -375,6 +386,7 @@
   <script src="recovery-policy.js"></script>
   <script src="outcome-evidence.js"></script>
   <script src="local-commands.js"></script>
+  <script src="action-risk.js"></script>
   <script src="decision-policy.js"></script>
   <script src="task-state-machine.js"></script>
   <script src="agent-tools.js"></script>

@@ -57,8 +57,8 @@ test('YouTube playback safely reports malformed page candidates and keeps valid 
 
 test('prefers the requested browser when constructing Windows executable candidates', () => {
   const env = { PROGRAMFILES: 'C:\\Program Files', 'PROGRAMFILES(X86)': 'C:\\Program Files (x86)', LOCALAPPDATA: 'C:\\Users\\Test\\AppData\\Local' };
-  const chrome = browserCandidates('chrome', env);
-  const edge = browserCandidates('edge', env);
+  const chrome = browserCandidates('chrome', env, 'win32');
+  const edge = browserCandidates('edge', env, 'win32');
   assert.match(chrome[0], /Google/);
   assert.match(edge[0], /Microsoft/);
 });

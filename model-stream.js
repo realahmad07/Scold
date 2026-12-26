@@ -2,7 +2,7 @@
 // Decode server-sent events across arbitrary network chunk boundaries.
 async function readModelStream(body, onDelta, onUsage) {
   const reader = body.getReader(), decoder = new TextDecoder();
-  let buffer = '', result = '';
+  let buffer = '', result = '', geminiUsage = null;
   function line(value) {
     if (!value.startsWith('data:')) return;
     const data = value.slice(5).trim();
@@ -19,8 +19,15 @@ async function readModelStream(body, onDelta, onUsage) {
             : 'MODEL_STREAM_ERROR';
       throw error;
     }
-    if (event.usage || event.x_groq?.usage) onUsage?.(event.x_groq?.usage ? { usage: event.x_groq.usage } : event);
-    const delta = event.choices?.[0]?.delta?.content || (event.type === 'response.output_text.delta' ? event.delta : '') || '';
+    if (event.type === 'message_start' && event.message?.usage) { onUsage?.({ usage: { input_tokens: event.message.usage.input_tokens } }); return; }
+    if (event.type === 'message_delta') { if (event.usage) onUsage?.({ usage: { output_tokens: event.usage.output_tokens } }); return; }
+    // Gemini repeats running totals, so only the last one counts.
+    if (event.usageMetadata) geminiUsage = { usageMetadata: event.usageMetadata };
+    if (event.type === 'response.completed' && event.response?.usage) onUsage?.({ usage: event.response.usage });
+    else if (event.usage || event.x_groq?.usage) onUsage?.(event.x_groq?.usage ? { usage: event.x_groq.usage } : event);
+    const delta = event.choices?.[0]?.delta?.content || (event.type === 'response.output_text.delta' ? event.delta : '') ||
+      (event.type === 'content_block_delta' && event.delta?.type === 'text_delta' ? event.delta.text : '') ||
+      (event.candidates?.[0]?.content?.parts || []).filter(part => !part.thought).map(part => part.text || '').join('') || '';
     if (typeof delta === 'string' && delta) { result += delta; onDelta?.(delta, result); }
   }
   try {
@@ -37,6 +44,7 @@ async function readModelStream(body, onDelta, onUsage) {
       error.code = 'MODEL_STREAM_ERROR';
       throw error;
     }
+    if (geminiUsage) onUsage?.(geminiUsage);
     return result;
   } finally { reader.releaseLock(); }
 }
@@ -56,4 +64,19 @@ function partialChatReply(raw) {
   }
   return '';
 }
-module.exports = { readModelStream, partialChatReply };
+// Tool steps whose JSON object is already complete in a partly written plan.
+function completedSteps(raw) {
+  const text = String(raw || ''), start = /"steps"\s*:\s*\[/.exec(text), steps = [];
+  if (!start) return steps;
+  let depth = 0, from = -1, quoted = false, escaped = false;
+  for (let i = start.index + start[0].length; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) { if (escaped) escaped = false; else if (ch === '\\') escaped = true; else if (ch === '"') quoted = false; continue; }
+    if (ch === '"') quoted = true;
+    else if (ch === '{') { if (!depth++) from = i; }
+    else if (ch === '}') { if (!--depth) { try { steps.push(JSON.parse(text.slice(from, i + 1))); } catch { return steps; } } }
+    else if (ch === ']' && !depth) break;
+  }
+  return steps;
+}
+module.exports = { readModelStream, partialChatReply, completedSteps };

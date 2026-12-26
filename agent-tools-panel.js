@@ -54,6 +54,8 @@
     el('writing-text').value = state.preferences.writing || '';
     el('memory-retention').value = state.preferences.memoryRetentionDays || 0;
     el('cursor-overlay-enabled').checked = state.preferences.cursorOverlay !== false;
+    el('ask-irreversible').checked = state.preferences.askIrreversible !== false;
+    el('pause-on-input').checked = state.preferences.pauseOnInput !== false;
     el('proactive-enabled').checked = state.preferences.proactive === true;
     renderSuggestions(state.suggestions || []);
     for (const item of state.memory) {
@@ -223,6 +225,8 @@
       status('Checked ' + checked + ' connection(s).' + (failed ? ' ' + failed + ' could not be checked.' : ''));
     } finally { scanning = false; }
   }
+  el('ask-irreversible').onchange = handle(async () => api('save', 'preferences', { askIrreversible: el('ask-irreversible').checked }));
+  el('pause-on-input').onchange = handle(async () => api('save', 'preferences', { pauseOnInput: el('pause-on-input').checked }));
   el('cursor-overlay-enabled').onchange = handle(async () => api('save', 'preferences', { cursorOverlay: el('cursor-overlay-enabled').checked }));
   el('proactive-enabled').onchange = handle(async () => {
     await api('save', 'preferences', { proactive: el('proactive-enabled').checked });

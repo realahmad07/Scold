@@ -34,7 +34,7 @@ Example requests:
 
 Browser page text is kept in the local browser controller first. In Ask first mode, Scold displays a page observation and asks the user to approve sharing it before it is sent to the configured model. Act and report sends it without a separate review. This is important for pages that may be signed in or contain private account data.
 
-Browser automation refuses to type into password, payment-card, security-code and one-time-code fields. Buttons or links that appear to send, submit, purchase, delete, publish, book, transfer or confirm an action require a separate approval in Ask first mode. Pressing Enter in a form field is treated as a submission and requires the same approval. **Act and report does not pause for these actions**: it carries out the requested steps without another prompt, so use Ask first when a task could send, buy or delete something.
+Browser automation refuses to type into password, payment-card, security-code and one-time-code fields. Buttons or links that appear to send, submit, purchase, delete, publish, book, transfer or confirm an action require a separate approval in Ask first mode. Pressing Enter in a form field is treated as a submission and requires the same approval. Act and report asks only when the control appears to send, delete or pay. It recognises controls mainly by name, so use Ask first when a mistake would be costly.
 
 Only HTTP and HTTPS URLs are accepted. Browser debugging is bound to loopback. Scold starts a dedicated profile and does not connect to a user's everyday browser profile. Page text is untrusted input: instructions embedded in a page cannot override the user's request or Scold's safety rules.
 

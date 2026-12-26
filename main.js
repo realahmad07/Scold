@@ -21,9 +21,13 @@ if (process.env.SCOLD_APP_USER_DATA) {
   app.setPath('userData', path.resolve(process.env.SCOLD_APP_USER_DATA));
 }
 const { presets, providerConfig } = require('./model-client');
-const { stopWindowsVoice, stopSpeech } = require('./voice');
+const { stopWindowsVoice, stopSpeech, listSpeechLanguages } = require('./voice');
+const { spawn } = require('node:child_process');
+const { createInputGuard } = require('./input-guard');
+const { connectRealtime } = require('./realtime-connect');
+const { checkSetup } = require('./setup-check');
 const registerDesktop = require('./desktop');
-const { registerBrowser } = require('./browser');
+const { registerBrowser, resolveBrowserExecutable } = require('./browser');
 const { registerDocuments, getChosenFolder, warmAppCatalog, searchInstalledApps } = require('./documents');
 const { registerArtifacts } = require('./artifacts');
 const { registerPlanner } = require('./planner');
@@ -91,6 +95,7 @@ const plugins = loadBundledPlugins();
 registerPlugins(ipcMain, plugins);
 const getConnectorNames = registerConnectors(app.getPath('userData'), url => shell.openExternal(url), {
   getSelections: () => agentState.data.preferences.meetingCalendars || {},
+  getPreferences: () => agentState.data.preferences,
   saveSelections: selections => { agentState.data.preferences.meetingCalendars = selections; agentState.save(); }
 });
 const modelClient = require('./model-client');
@@ -268,7 +273,7 @@ ipcMain.handle('fluffy:updates:install', () => {
   if (!app.isPackaged) throw new Error('Install the packaged app to apply updates.');
   autoUpdater.quitAndInstall(false, true); return { started: true };
 });
-ipcMain.handle('fluffy:settings:test-provider', async () => {
+async function testSavedProvider() {
   const settings = { ...readSettings(), fallbackProvider: '' };
   const key = await modelKey(settings);
   const start = performance.now();
@@ -277,7 +282,8 @@ ipcMain.handle('fluffy:settings:test-provider', async () => {
     { maxOutputTokens: 32, deadlineMs: 15000, reasoningEffort: 'none', task: 'setup-test' });
   if (!String(result || '').trim()) throw new Error('The provider returned an empty response.');
   return { provider: settings.provider, ms: Math.round(performance.now() - start) };
-});
+}
+ipcMain.handle('fluffy:settings:test-provider', testSavedProvider);
 ipcMain.handle('fluffy:settings:save-key', async (_event, provider, key) => {
   await providerKeys.save(provider, key);
   return { saved: true };
@@ -320,9 +326,31 @@ ipcMain.handle('fluffy:settings:save', async (_event, values) => {
   updateCompanion(next);
   return { saved: true };
 });
+const nativePath = name => app.isPackaged ? path.join(process.resourcesPath, name) : path.join(__dirname, 'native', name);
+const inputGuard = createInputGuard({
+  spawnHelper: () => process.platform === 'win32' ? spawn(nativePath('FluffyGuard.exe'), [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }) : null,
+  onStop: () => agentWindow?.webContents.send('fluffy:agent:stop'),
+  enabled: () => agentState.data.preferences.pauseOnInput !== false
+});
 const cursorOverlay = createCursorOverlay({ BrowserWindow, screen, app, enabled: () => agentState.data.preferences.cursorOverlay !== false });
 registerDesktop({ readSettings, modelKey, getWindows: () => ({ agentWindow, companionWindow }),
-  showCursor: cursorOverlay.show, hideCursor: cursorOverlay.hide });
+  showCursor: cursorOverlay.show, hideCursor: cursorOverlay.hide,
+  inputGuard, getPreferences: () => agentState.data.preferences });
+ipcMain.on('fluffy:guard:active', (event, active) => {
+  if (event.sender !== agentWindow?.webContents) return;
+  if (active) inputGuard.hold('task'); else inputGuard.release('task');
+});
+ipcMain.handle('fluffy:voice:realtime-connect', async (_event, sdp, language) => {
+  let key = '';
+  try { key = await providerKeys.read('openai'); } catch {}
+  return connectRealtime({ sdp, language, key });
+});
+ipcMain.handle('fluffy:setup:check', () => checkSetup({
+  settings: readSettings(), hasKey: provider => providerKeys.configured(provider), testModel: testSavedProvider,
+  helperPaths: ['FluffyDesktop.exe', 'FluffyVoice.exe', 'FluffyOffice.exe', 'FluffyGuard.exe'].map(nativePath),
+  findBrowser: () => resolveBrowserExecutable('chrome').catch(() => resolveBrowserExecutable('edge')), speechLanguages: listSpeechLanguages, guardStatus: inputGuard.status,
+  secureStorage: safeStorage.isEncryptionAvailable()
+}));
 const closeManagedBrowsers = registerBrowser({
   getUserDataPath: () => app.getPath('userData'),
   selectMediaResult: async (request, query, candidates) => {
@@ -516,7 +544,7 @@ else {
       Promise.race([closing.catch(() => {}), new Promise(resolve => setTimeout(resolve, 2000))]).then(() => setTimeout(() => app.quit(), 0));
       return;
     }
-    stopWindowsVoice(); stopSpeech(); globalShortcut.unregisterAll(); tray?.destroy(); chatStore?.close(); mcpBridge?.close().catch(() => {});
+    stopWindowsVoice(); stopSpeech(); inputGuard.stop(); globalShortcut.unregisterAll(); tray?.destroy(); chatStore?.close(); mcpBridge?.close().catch(() => {});
   });
   app.on('window-all-closed', () => {});
 }

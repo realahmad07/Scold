@@ -3,6 +3,7 @@ const { ipcMain, safeStorage, app, net, dialog, BrowserWindow } = require('elect
 const { ProviderKeys } = require('./provider-keys');
 const { MeetingMonitor } = require('./meeting-monitor');
 const { listMeetingCalendars } = require('./meeting-calendar');
+const { connectorRisk, mustAsk } = require('./action-risk');
 const names = ['gmail', 'gcalendar', 'gmeet', 'gdrive', 'outlook', 'onedrive', 'teams', 'slack', 'notion', 'dropbox'];
 const registry = Object.fromEntries(names.map(name => [name, {}]));
 const short = value => String(value || '').trim().slice(0, 2000);
@@ -137,6 +138,7 @@ function connectorRequest(name, action, args = {}) {
   throw new Error('Unsupported connector operation.');
 }
 function registerConnectors(directory, openExternal = async () => {}, meetingSettings = {}) {
+  const getPreferences = meetingSettings.getPreferences || (() => ({}));
   const keys = new ProviderKeys(directory, safeStorage, registry);
   const pendingWrites = new Map();
   const writeKey = (event, taskId) => event?.sender && typeof taskId === 'string' && taskId.length > 0 && taskId.length <= 100
@@ -178,7 +180,8 @@ function registerConnectors(directory, openExternal = async () => {}, meetingSet
     if (key && pendingWrites.has(key)) throw new Error('A connector action is already pending for this task.');
     if (key) pendingWrites.set(key, controller);
     try {
-    if (action === 'write' && !(key && mode === 'act')) {
+    const risk = action === 'write' ? connectorRisk(name) : null;
+    if (action === 'write' && !(key && mode === 'act' && !mustAsk(risk, getPreferences()))) {
       const preview = connectorWritePreview(name, args);
       const options = { type: 'warning', title: 'Confirm connector action', message: preview.action + ' using ' + name + '?',
         detail: preview.fields, buttons: ['Cancel', 'Confirm action'], defaultId: 0, cancelId: 0, noLink: true };

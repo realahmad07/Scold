@@ -14,7 +14,7 @@
   <a href="https://github.com/realahmad07/Scold/actions/workflows/windows-release.yml"><img src="https://github.com/realahmad07/Scold/actions/workflows/windows-release.yml/badge.svg" alt="Windows build status"></a>
 </p>
 
-<p align="center"><a href="#install-on-windows">Install</a> · <a href="#try-a-task">Try a task</a> · <a href="#what-it-does">Capabilities</a> · <a href="docs/workflow-learning.md">Workflow learning</a> · <a href="docs/meeting-assistant.md">Meetings</a> · <a href="docs/mcp.md">MCP tools</a> · <a href="docs/comparison-benchmarks.md">Benchmarks</a> · <a href="docs/privacy.md">Privacy</a> · <a href="SUPPORT.md">Support</a> · <a href="docs/artwork.md">Artwork</a> · <a href="docs/architecture.md">Architecture</a></p>
+<p align="center"><a href="#install-on-windows">Install</a> · <a href="#try-a-task">Try a task</a> · <a href="#what-it-does">Capabilities</a> · <a href="docs/workflow-learning.md">Workflow learning</a> · <a href="docs/meeting-assistant.md">Meetings</a> · <a href="docs/mcp.md">MCP tools</a> · <a href="BENCHMARKS.md">Benchmarks</a> · <a href="docs/privacy.md">Privacy</a> · <a href="SUPPORT.md">Support</a> · <a href="docs/artwork.md">Artwork</a> · <a href="docs/architecture.md">Architecture</a></p>
 
 Scold is an open-source, local-first Windows desktop agent with a floating cloud companion and compact chat workspace. Ask by text or voice, then let Scold use supported Windows controls, a managed browser, local files, Office, and connected services. Keep work in local Spaces, choose how each task should run, and pause or redirect it whenever you need control.
 
@@ -38,7 +38,7 @@ Scold is a Windows desktop AI agent with a floating cloud companion. Type or spe
 | **Research & planning** | Gather sources, plan multi-step tasks, verify outcomes and recover from failed steps. |
 | **Cloud & extensions** | Optionally configure scheduled Google Apps Script tasks, parallel read workers, hosted browser workers and the local MCP bridge. |
 
-**Act and report** runs requested steps without repeated in-app approval prompts. **Ask first** requests reviews and **Plan only** prepares a plan. Desktop access still needs a selected target. Windows permissions, unavailable access and blocked credential entry can require intervention.
+**Act and report** runs requested steps on its own and asks only before sending, deleting or paying. **Ask first** requests reviews and **Plan only** prepares a plan. Desktop access still needs a selected target. Windows permissions, unavailable access and blocked credential entry can require intervention.
 
 Start with [Windows installation](#install-on-windows), [Try a task](#try-a-task), or the detailed [capability guide](#what-it-does). See [privacy](docs/privacy.md) for data handling.
 
@@ -54,7 +54,7 @@ See [performance and decision quality](docs/performance.md) for measured benchma
 
 - Open a frameless chat workspace from the animated corner companion, system tray, or global shortcut. Minimize or hide the chat without dismissing the companion; expand the same conversation when you need more space.
 - Keep up to 20 local Spaces with separate conversations and user-authored project instructions/context.
-- Revisit a recent-activity rail and local conversation archives. Stop active work with the in-chat control, tray menu, or Ctrl+Shift+Backspace.
+- Revisit a recent-activity rail and local conversation archives. Stop active work with the in-chat control, tray menu, Esc twice, or Ctrl+Shift+Backspace.
 - Customize the floating companion with a local PNG, GIF, or WebP image, choose its size, and control motion and status labels in Settings.
 - Dictate locally with an installed Windows speech recognizer and hear replies through a local voice or Windows speech output.
 - Click the microphone or start **Voice conversation** from task settings for continuous listening, spoken progress, and sentence-by-sentence replies when the provider streams text. Type in the same conversation at any time. Stable interim transcripts may be sent to the configured model for planning. Actions wait for the final utterance.
@@ -79,7 +79,7 @@ See [performance and decision quality](docs/performance.md) for measured benchma
 - Create a chart in an open Excel workbook from a selected range. Preview the source range and chart details; Scold checks that the source data has not changed before it applies the chart, then verifies the chart title and series.
 - Create an Excel PivotTable from a bounded source range using one row field and up to four sum, count, average, minimum, or maximum values. Scold checks source headers, numeric values, and a blank reserved output area before applying and verifying it.
 - Copy text to the Windows clipboard or use clipboard text as the starting point for a task.
-- Choose Ask first, Act and report, or Plan only. The configured model makes a fresh decision for every request: answer in chat, use connected tools, or operate the Windows desktop. Act and report shares fresh previews of the selected target automatically for the task. Ask first offers preview review and optional task-scoped sharing. Scold can be stopped, redirected, paused for manual takeover, and resumed. Act and report skips repeated in-app action confirmations for requested work. Detected password, access-code, and secret-key fields are blocked. If a sensitive target cannot be identified or has changed, Scold pauses for you to handle it.
+- Choose Ask first, Act and report, or Plan only. The configured model makes a fresh decision for every request: answer in chat, use connected tools, or operate the Windows desktop. Act and report shares fresh previews of the selected target automatically for the task. Ask first offers preview review and optional task-scoped sharing. Scold can be stopped, redirected, paused for manual takeover, and resumed. Act and report asks only before sending, deleting or paying; you can turn off the send and delete questions under **Agent memory and tasks**, while payments always ask. Detected password, access-code, and secret-key fields are blocked. If a sensitive target cannot be identified or has changed, Scold pauses for you to handle it.
 - Save local preferences and reusable skills, export or import skills as JSON, resume task checkpoints, and inspect bounded provider request measurements from **Agent memory and tasks**.
 - Connect Codex, Claude Code, Cursor, or another MCP client to Scold's authenticated local stdio host. Submit and track tasks, cancel work, run saved workflows, search installed apps, and list open windows. Actions run in Scold's visible task runner and follow the selected task mode and target scope. See [MCP setup](docs/mcp.md).
 - Use Gmail, Google Calendar, Google Meet transcripts, Google Drive, Outlook, OneDrive, Teams, Slack, Notion and Dropbox from the connector panel. Google connectors can read data, create drafts, events and text files. Bring a service access token with the required permissions and use the connection test. Expired tokens need to be replaced.
@@ -118,15 +118,27 @@ The optional fast decision and vision verifier model names must be available thr
 
 Open **Settings** and expand **Corner companion appearance** to choose an image or restore the built-in cloud. Drag the handle beneath the cloud to move it. The app remembers its position and appearance on this PC.
 
-Use **Ctrl+Shift+Space** to open the chat, **Ctrl+Shift+D** to start or stop dictation, **Ctrl+Shift+Backspace** to stop the current task, and **Ctrl+K** to start a new chat. Click the microphone to start or stop voice conversation. If Windows speech recognition is unavailable, use **Win+H** in the text field.
+Use **Ctrl+Shift+Space** to open the chat, **Ctrl+Shift+D** to start or stop dictation, **Esc twice** or **Ctrl+Shift+Backspace** to stop the current task, and **Ctrl+K** to start a new chat. Click the microphone to start or stop voice conversation. If Windows speech recognition is unavailable, use **Win+H** in the text field.
 
-For continuous conversation, click the microphone or select **Start voice conversation** in task settings. Say “stop” to stop work or give a new direction while a task runs. Select **Stop voice conversation** to turn off listening. Windows speech recognition and a matching local speech voice are required. Interim planning can use model quota, and speaker echo may affect recognition. A preview plan never runs before the final transcript matches it.
+For continuous conversation, click the microphone or select **Start voice conversation** in task settings. Say “stop” to stop work or give a new direction while a task runs. Select **Stop voice conversation** to turn off listening. Windows speech recognition needs a matching installed language; Whisper, Groq and OpenAI Live do not. Interim planning can use model quota, and speaker echo may affect recognition. A preview plan never runs before the final transcript matches it.
 
 For English, Urdu, Hindi or mixed speech, open task settings and choose **Speech recognition → Groq · multilingual online**. Select **Automatic / mixed speech** for code-switching, or choose a language for single-language speech. This uses Groq Whisper Large V3 and your saved Groq key. Microphone recordings are sent to Groq for transcription, which can consume API quota. Select **Windows · on device** to return to local recognition. Only languages installed in Windows are available in that mode.
+
+Two more engines are available and are new, so expect rough edges. **Whisper · on device server** uses a `whisper-server` that you run on this PC at `http://127.0.0.1:8178/v1/audio/transcriptions`. **OpenAI Live · natural conversation** listens while it speaks; it needs a saved OpenAI key, streams your microphone to OpenAI while it is on, and OpenAI bills that audio.
 
 Online recognition transcribes short speech segments after a pause. It can make mistakes with accents, names and mixed speech. Low-confidence transcripts may need correction before Scold acts. Stop voice or hide Scold to stop microphone capture. A network connection is required for Groq transcription.
 
 If the Windows recognizer stops unexpectedly, continuous voice tries to reconnect to the default microphone up to three times. The voice status shows each attempt. Unfinished speech is discarded during reconnection.
+
+## Staying in control
+
+- **Asks first.** Act and report runs on its own but stops before sending, deleting or paying. Payments always ask. Scold never types passwords, card numbers or codes.
+- **Esc twice stops everything.** On Windows this works in any app while a task runs. Using the mouse or keyboard while Scold controls the foreground pauses it.
+- **Simple requests skip the model.** "Open Calculator", "go to example.com", "scroll down" and "what time is it" run at once.
+- **Voice you can interrupt.** Talk over a reply to stop it, and answer yes or no when Scold asks. Choose Windows, a Whisper server on this PC, Groq, or OpenAI Live.
+- **No key yet?** Choose **Try a demo without a key**. **Settings > Check my setup** lists what needs fixing.
+
+Model results are in [BENCHMARKS.md](BENCHMARKS.md). Mac and Linux builds are previews: chat, files, connected services and browser tasks only.
 
 ## Try a task
 
@@ -304,6 +316,7 @@ This reduces image size compared with the previous 1280 × 800, quality 88 previ
 | A model cannot see a window | Choose a vision-capable model, select the intended window and review the fresh preview. |
 | Text in a preview looks small | Select the individual app window instead of the full display. Accessibility labels can help locate controls. |
 | A background action pauses | Some apps do not expose supported native controls. Review the task and choose foreground control when appropriate. |
+| Something is not working | Use **Settings > Check my setup**. It names what is missing and how to fix it. |
 | Voice input is unavailable | Check Windows microphone permissions and installed speech recognition language. Win+H can enter text in the composer. |
 | A connector fails | Check the service token, account permissions and expiry in the connector panel. Test the connection after updating it. |
 | A task stops midway | Inspect the current app state before resuming. An interrupted action may have partially completed. |
