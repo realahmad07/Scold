@@ -155,7 +155,11 @@ test('connector writes require approval of the exact action and stop before send
     const priorPreviews = previews.length;
     await run(event, 'slack', 'write', { channelId: 'C123', text: 'Requested update' }, 'task2', 'act');
     assert.equal(calls.length, 2);
-    assert.equal(previews.length, priorPreviews);
+    // Slack delivers at once, so "Act and report" still asks. A draft does not.
+    assert.equal(previews.length, priorPreviews + 1);
+    await handlers.get('fluffy:connectors:save')({}, 'gmail', 'fixture-token');
+    await run(event, 'gmail', 'write', { to: 'a@example.com', subject: 'Hi', text: 'Draft' }, 'task2', 'act');
+    assert.equal(previews.length, priorPreviews + 1);
     assert.deepEqual(JSON.parse(calls[0].options.body), { channel: 'C123', text: 'Hello' });
     let approve;
     electron.dialog.showMessageBox = () => new Promise(resolve => { approve = resolve; });
@@ -163,7 +167,7 @@ test('connector writes require approval of the exact action and stop before send
     listeners.get('fluffy:agent:cancel')(event, 'task2');
     approve({ response: 1 });
     await assert.rejects(pending, /cancelled/);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3);
   } finally {
     global.fetch = originalFetch; electron.dialog.showMessageBox = originalDialog;
     fs.rmSync(directory, { recursive: true, force: true });

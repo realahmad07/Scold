@@ -16,7 +16,8 @@ const requiredFiles = [
   archive,
   path.join(resources, 'FluffyDesktop.exe'),
   path.join(resources, 'FluffyVoice.exe'),
-  path.join(resources, 'FluffyOffice.exe')
+  path.join(resources, 'FluffyOffice.exe'),
+  path.join(resources, 'FluffyGuard.exe')
 ];
 for (const file of [installer, ...requiredFiles]) {
   if (!fs.existsSync(file) || !fs.statSync(file).size) throw new Error('Windows package is missing a required file: ' + path.relative(root, file));
@@ -30,6 +31,7 @@ const bundledApplicationFiles = [
   'screen-agent.js', 'quality-metrics.js', 'agent-state.js', 'agent-tools.js', 'agent-tools-panel.js', 'index.html'
   , 'spreadsheet-formulas.js', 'artifacts.js', 'artifact-ui.js', 'outcome-evidence.js',
   'memory-policy.js', 'skill-inputs.js', 'skill-revisions.js', 'skill-discovery.js',
+  'action-risk.js', 'input-guard.js', 'voice-turns.js', 'barge-in.js', 'realtime-voice.js', 'setup-check.js',
   'meeting-notes.js', 'meeting-notes-ui.js'
 ];
 for (const entry of bundledApplicationFiles) {
@@ -44,5 +46,5 @@ console.log(JSON.stringify({
   installerBytes: fs.statSync(installer).size,
   sha256: digest,
   bundledApplicationFiles,
-  nativeResources: ['FluffyDesktop.exe', 'FluffyVoice.exe', 'FluffyOffice.exe']
+  nativeResources: ['FluffyDesktop.exe', 'FluffyVoice.exe', 'FluffyOffice.exe', 'FluffyGuard.exe']
 }, null, 2));

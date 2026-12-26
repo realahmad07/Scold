@@ -128,6 +128,16 @@ Online recognition transcribes short speech segments after a pause. It can make 
 
 If the Windows recognizer stops unexpectedly, continuous voice tries to reconnect to the default microphone up to three times. The voice status shows each attempt. Unfinished speech is discarded during reconnection.
 
+## Staying in control
+
+- **Asks first.** Act and report runs on its own but stops before sending, deleting or paying. Payments always ask. Scold never types passwords, card numbers or codes.
+- **Esc twice stops everything.** On Windows this works in any app while a task runs. Using the mouse or keyboard while Scold controls the foreground pauses it.
+- **Simple requests skip the model.** "Open Calculator", "go to example.com", "scroll down" and "what time is it" run at once.
+- **Voice you can interrupt.** Talk over a reply to stop it, and answer yes or no when Scold asks. Choose Windows, a Whisper server on this PC, Groq, or OpenAI Live.
+- **No key yet?** Choose **Try a demo without a key**. **Settings > Check my setup** lists what needs fixing.
+
+Model results are in [BENCHMARKS.md](BENCHMARKS.md). Mac and Linux builds are previews: chat, files, connected services and browser tasks only.
+
 ## Try a task
 
 Open Scold from the cloud icon or press **Ctrl+Shift+Space**. Type a request or start **Voice conversation** from the composer settings. Choose **Ask first**, **Act and report**, or **Plan only** in task settings.

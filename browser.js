@@ -30,7 +30,14 @@ function validateWebUrl(value) {
   return url.toString();
 }
 
-function browserCandidates(browser, env = process.env) {
+function browserCandidates(browser, env = process.env, platform = process.platform) {
+  if (platform === 'darwin' || platform === 'linux') {
+    const mac = app => '/Applications/' + app + '.app/Contents/MacOS/' + app;
+    const chrome = platform === 'darwin' ? [mac('Google Chrome'), mac('Chromium')]
+      : ['/usr/bin/google-chrome-stable', '/usr/bin/google-chrome', '/opt/google/chrome/chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium'];
+    const edge = platform === 'darwin' ? [mac('Microsoft Edge')] : ['/usr/bin/microsoft-edge-stable', '/usr/bin/microsoft-edge', '/opt/microsoft/msedge/msedge'];
+    return browser === 'edge' ? [...edge, ...chrome] : [...chrome, ...edge];
+  }
   const roots = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean);
   const chrome = roots.flatMap(root => [
     path.join(root, 'Google', 'Chrome', 'Application', 'chrome.exe'),
@@ -565,7 +572,7 @@ class BrowserController {
       '([...new Set(tools.clickables().map(tools.labelOf).filter(Boolean))].slice(0, 12).map(x => x.slice(0, 40)).join(" | ") || "none") + "."};' +
       'if (el.disabled || el.getAttribute("aria-disabled") === "true") return {ok:false, message:"That control is disabled: " + tools.labelOf(el)};' +
       // A button outside a form also reports type "submit", but submits nothing.
-      'return {ok:true, label:tools.labelOf(el), href:el.href||"", submit:!!el.form && /^(submit|image)$/.test(el.type || "")};' +
+      'return {ok:true, label:tools.labelOf(el), href:el.href||"", submit:!!el.form && /^(submit|image)$/.test(el.type || ""),button:!el.href};' +
       '})()';
     const result = await this.evaluate(script);
     if (!result?.ok) throw notRun(result?.message || 'Could not inspect that browser control.');
@@ -623,7 +630,10 @@ class BrowserController {
     await this.ensure();
     const state = await this.evaluate('(() => {' +
       'const el = document.activeElement; const form = el?.closest("form");' +
-      'return {activeTag:el?.tagName||"",inForm:!!form,hasSubmit:!!form && (el.tagName !== "TEXTAREA" || el.type === "submit")};' +
+      'const button = form?.querySelector(\'button[type="submit"],button:not([type]),input[type="submit"],input[type="image"]\');' +
+      'const clean = value => String(value || "").replace(/\\s+/g, " ").trim().slice(0, 80);' +
+      'return {activeTag:el?.tagName||"",inForm:!!form,submitLabel:clean(button && (button.innerText || button.value || button.getAttribute("aria-label"))),' +
+      'label:/^(BUTTON|A)$/.test(el?.tagName || "") ? clean(el.innerText || el.getAttribute("aria-label")) : "",multiline:!!el && (el.isContentEditable || el.tagName === "TEXTAREA"),hasSubmit:!!form && (el.tagName !== "TEXTAREA" || el.type === "submit")};' +
       '})()');
     // Browsers submit single-field forms on Enter even without a submit button.
     return { ...state, requiresApproval: key.key === 'Enter' && !key.modifiers && !!state?.inForm && !!state?.hasSubmit };
@@ -809,6 +819,8 @@ class BrowserController {
 
   async action(payload = {}) {
     const type = String(payload.type || '');
+    // An instant command acts on the page already open; it never starts a browser.
+    if (payload.reuseOnly === true && !this.connection) throw notRun('No Scold browser is open.');
     // Reads may share a very short-lived observation. Every action invalidates it.
     if (!['read', 'inspect_click', 'inspect_key'].includes(type)) this.pageCache = null;
     if (type === 'start') {
@@ -909,5 +921,5 @@ function registerBrowser(options = {}) {
 
 module.exports = {
   BrowserController, CdpConnection, pageTools, validateWebUrl,
-  browserCandidates, normalizeKey, scoreYouTubeResult, normalizeYouTubeCandidates, installDemoRecorder, registerBrowser
+  browserCandidates, normalizeKey, scoreYouTubeResult, normalizeYouTubeCandidates, installDemoRecorder, registerBrowser, resolveBrowserExecutable
 };

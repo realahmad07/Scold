@@ -23,3 +23,13 @@ The Google Meet connector retrieves transcript entries from conference records a
 Use **Settings → Local conversation data → Manage history** to clear chats and archives. Other task records, memories, settings, connector credentials and files remain. Review and remove those records separately in the relevant controls. To remove the entire local profile, quit Scold and remove its application data folder after backing up anything you need. Removing the profile also removes locally saved keys. External services retain their own copies under their own policies.
 
 For help, see [Support](../SUPPORT.md).
+
+## Input monitoring and voice options
+
+While a task runs on Windows, a small helper (`FluffyGuard.exe`) watches for Escape pressed twice and for mouse or keyboard use. It reports only that input happened, never which key or where the pointer is, saves nothing, and closes shortly after the task ends.
+
+During a voice conversation Scold measures microphone loudness so you can talk over a reply. That audio is not recorded or sent. Recognition audio stays on this PC with Windows speech or a local Whisper server, goes to Groq with Groq, and streams continuously to OpenAI while OpenAI Live is on.
+
+When a task could send, delete or pay and a button's name is unclear, the request and the button's name go to your configured model to decide whether to ask you.
+
+Password manager windows are left out of the window list. A full-screen preview can still show them.

@@ -19,9 +19,14 @@ async function initializeSpeechLanguages() {
     saved = localStorage.getItem('scold-speech-language') || '';
     savedEngine = localStorage.getItem('scold-speech-engine') || 'windows';
   } catch {}
-  if (engine && ['windows', 'groq'].includes(savedEngine)) engine.value = savedEngine;
+  if (engine && ['windows', 'groq', 'whisper-local', 'openai-live'].includes(savedEngine)) engine.value = savedEngine;
+  // Windows speech exists only on Windows.
+  if (engine && !/Windows/i.test(navigator.userAgent || 'Windows')) {
+    engine.querySelector?.('option[value="windows"]')?.remove();
+    if (engine.value === 'windows' || !engine.value) engine.value = 'groq';
+  }
   function populate() {
-    const online = engine?.value === 'groq';
+    const online = engine && engine.value !== 'windows';
     select.replaceChildren();
     if (online) {
       for (const [label, value] of [['Automatic / mixed speech', 'auto'], ['English', 'en'], ['Urdu', 'ur'], ['Hindi', 'hi']])
@@ -49,7 +54,7 @@ async function initializeSpeechLanguages() {
   });
   try {
     languages = await window.fluffy.voiceLanguages();
-    if (engine?.value !== 'groq') populate();
+    if (!engine || engine.value === 'windows') populate();
   } catch { /* Keep the default available if Windows cannot list languages. */ }
 }
 function reviewVoiceTranscript(event) {
@@ -105,6 +110,8 @@ async function loadVoicePreferences() {
 }
 
 function speakAgentReply(text, force = false) {
+  // The live voice speaks for itself.
+  if (typeof realtimeVoiceActive === 'function' && realtimeVoiceActive()) return;
   if (typeof voiceConversationActive === 'function' && voiceConversationActive()) force = true;
   if ((!speakReplies && !force) || !text) return;
   const synthesis = window.speechSynthesis;
@@ -124,6 +131,7 @@ function speakAgentReply(text, force = false) {
 
 function streamAgentReply(taskId, text) {
   const id = String(taskId || ''), value = String(text || '');
+  if (typeof realtimeVoiceActive === 'function' && realtimeVoiceActive()) return false;
   const forced = typeof voiceConversationActive === 'function' && voiceConversationActive();
   if (!id || !value || (!speakReplies && !forced)) return false;
   const synthesis = window.speechSynthesis;

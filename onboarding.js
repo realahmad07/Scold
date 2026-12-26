@@ -22,6 +22,33 @@
     } catch (error) { status.textContent = error.message || 'The provider test failed.'; }
     finally { button.disabled = false; void updateHint(); }
   };
+  // The demo's plan is scripted. The file it creates is real and made on this PC.
+  el('demo-run').onclick = async () => {
+    if (isSubmittingTask || activeAgentRun || activeScreenTask) return toast('Finish or stop the current task first.');
+    const prompt = 'Create a spreadsheet for a weekly study plan';
+    const plan = { route: 'tools', reply: 'This is a demo with a scripted plan: no AI model or key is used. Scold is creating a real, editable spreadsheet.', continue: false,
+      steps: [{ tool: 'create_artifact', args: { kind: 'spreadsheet', title: 'Weekly study plan', rows: [
+        ['Day', 'Subject', 'Hours'], ['Monday', 'Maths', 2], ['Tuesday', 'Biology', 1.5], ['Wednesday', 'History', 1], ['Thursday', 'Maths', 1.5], ['Friday', 'Review', 2], ['Total', '', '=SUM(C2:C6)']] } }] };
+    addMessage('user', prompt);
+    await runAgentTask(prompt, [], addMessage('assistant', ''), 'act', null, null, Promise.resolve({ output: JSON.stringify(plan), provider: 'Demo' }));
+  };
+  el('setup-check').onclick = async () => {
+    const button = el('setup-check'), list = el('setup-check-results');
+    const add = (label, state, detail) => {
+      const row = document.createElement('li'); row.dataset.state = state;
+      row.textContent = ({ ok: 'Ready', fix: 'Needs attention', optional: 'Optional', unsupported: 'Not on this system' })[state] + ' · ' + label + ': ' + detail; list.append(row);
+    };
+    button.disabled = true; list.replaceChildren(); button.textContent = 'Checking…';
+    try {
+      await flushProviderKey();
+      for (const item of (await window.fluffy.checkSetup()).checks) add(item.label, item.state, item.detail);
+    } catch (error) { add('Setup check', 'fix', error.message || 'The check could not finish.'); }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      add('Microphone', 'ok', stream.getAudioTracks()[0]?.label || 'Available.'); stream.getTracks().forEach(track => track.stop());
+    } catch (error) { add('Microphone', 'fix', error.name === 'NotFoundError' ? 'No microphone was found.' : 'Allow microphone access for desktop apps in your system privacy settings.'); }
+    button.disabled = false; button.textContent = 'Check my setup';
+  };
   const privacy = document.createElement('dialog'); privacy.className = 'app-dialog';
   privacy.setAttribute('aria-labelledby','privacy-guide-title');
   const title = document.createElement('h2'); title.id = 'privacy-guide-title'; title.textContent = 'Privacy guide'; privacy.append(title);

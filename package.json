@@ -28,7 +28,10 @@
     "smoke:installed-win": "node scripts/smoke-installed-package.js",
     "benchmark:decisions": "node scripts/benchmark-decisions.js",
     "benchmark:interactions": "node scripts/benchmark-interactions.js",
-    "compare:windows": "node scripts/compare-windows-benchmarks.js"
+    "compare:windows": "node scripts/compare-windows-benchmarks.js",
+    "dist:linux": "electron-builder --linux AppImage --publish never",
+    "dist:mac": "electron-builder --mac dmg --publish never",
+    "benchmark:models": "node scripts/benchmark-models.js"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.6.0",
@@ -62,18 +65,6 @@
         "to": "cloud/apps-script"
       },
       {
-        "from": "native/FluffyVoice.exe",
-        "to": "FluffyVoice.exe"
-      },
-      {
-        "from": "native/FluffyDesktop.exe",
-        "to": "FluffyDesktop.exe"
-      },
-      {
-        "from": "native/FluffyOffice.exe",
-        "to": "FluffyOffice.exe"
-      },
-      {
         "from": "assets/fluffy-tray.png",
         "to": "fluffy-tray.png"
       }
@@ -89,6 +80,24 @@
       "icon": "assets/fluffy.ico",
       "target": [
         "nsis"
+      ],
+      "extraResources": [
+        {
+          "from": "native/FluffyVoice.exe",
+          "to": "FluffyVoice.exe"
+        },
+        {
+          "from": "native/FluffyDesktop.exe",
+          "to": "FluffyDesktop.exe"
+        },
+        {
+          "from": "native/FluffyOffice.exe",
+          "to": "FluffyOffice.exe"
+        },
+        {
+          "from": "native/FluffyGuard.exe",
+          "to": "FluffyGuard.exe"
+        }
       ]
     },
     "nsis": {
@@ -96,6 +105,25 @@
       "uninstallerIcon": "assets/fluffy.ico",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "assets/fluffy-icon-512.png",
+      "category": "Utility",
+      "artifactName": "Scold-Preview-linux-${arch}.${ext}"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "assets/fluffy-icon-512.png",
+      "category": "public.app-category.productivity",
+      "artifactName": "Scold-Preview-mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Scold listens only while you use voice."
+      }
     }
   }
 }

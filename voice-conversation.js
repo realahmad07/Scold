@@ -39,6 +39,8 @@ function stopVoiceConversation() {
   if (!session) return;
   conversationVoice = null;
   if (typeof voiceReviewFinish !== 'undefined') voiceReviewFinish?.(null);
+  session.ended = true; session.stopBargeIn?.();
+  if (typeof dropHeldSpeech === 'function') dropHeldSpeech(session);
   clearTimeout(session.finalTimer); cancelVoicePreview(session);
   (typeof stopSelectedVoice === 'function' ? stopSelectedVoice(session.id) : window.fluffy.stopVoice(session.id)).catch(() => {});
   if (typeof cancelStreamingAgentReply === 'function') cancelStreamingAgentReply();
@@ -151,6 +153,19 @@ function receiveConversationVoice(event) {
     });
     return;
   }
+  // A clear yes or no answers a waiting question instead of redirecting the task.
+  const approval = typeof activeAgentRun !== 'undefined' && activeAgentRun?.voiceApproval;
+  if (approval && event.type === 'final') {
+    const reply = globalThis.ScoldVoiceTurns?.approvalAnswer(text);
+    if (reply) {
+      clearTimeout(session.finalTimer); cancelVoicePreview(session); session.parts = [];
+      if (reply === 'yes' && !approval.allowed) status.textContent = 'Use the button in Scold to approve a payment';
+      else { status.textContent = reply === 'yes' ? 'Listening · Approved' : 'Listening · Declined'; approval.answer(reply === 'yes'); }
+      return;
+    }
+  }
+  // "Um", "okay" and "thanks" are not requests, even while a task runs.
+  if (!session.parts.length && event.type === 'final' && globalThis.ScoldVoiceTurns?.isFiller(text)) { clearTimeout(session.finalTimer); return; }
   // Repeated partial stop recognition is enough to stop safely. A single
   // partial can still change as the recognizer finishes the utterance.
   if (event.type === 'partial') {
@@ -164,10 +179,10 @@ function receiveConversationVoice(event) {
   if (nativeSpeaking || window.speechSynthesis?.speaking) {
     // A stable partial can interrupt speech before the final transcript arrives.
     // Task directions still wait for the final transcript.
-    const stable = event.type === 'final' || isVoiceStopCommand(text) ||
+    const stable = event.type === 'final' || session.heldSpeech || isVoiceStopCommand(text) ||
       (key.length >= 4 && session.lastBargeIn === key);
     session.lastBargeIn = key;
-    if (stable) { window.speechSynthesis?.cancel(); stopNativeSpeech(); status.textContent = 'Listening · Speech interrupted'; }
+    if (stable) { if (typeof dropHeldSpeech === 'function') dropHeldSpeech(session); window.speechSynthesis?.cancel(); stopNativeSpeech(); status.textContent = 'Listening · Speech interrupted'; }
   } else session.lastBargeIn = '';
   // A final stop command should interrupt work without waiting for the normal
   // sentence-completion delay. Partial recognition can still change.
@@ -203,14 +218,26 @@ function receiveConversationVoice(event) {
     if (!request) return;
     if (routeVoiceDirection(request)) return;
     void sendTask(request, prepared);
-  }, 850);
+  }, globalThis.ScoldVoiceTurns?.turnDelay(session.parts.join(' ')) ?? 850);
 }
 function toggleVoiceConversation() {
+  if (typeof realtimeVoiceActive === 'function' && realtimeVoiceActive()) return stopRealtimeVoice();
   if (conversationVoice) return stopVoiceConversation();
   stopActiveDictation();
+  if (document.querySelector('#voice-engine')?.value === 'openai-live' && typeof startRealtimeVoice === 'function') return void startRealtimeVoice();
   if (!voiceListenerInstalled) { window.fluffy.onVoiceEvent(receiveConversationVoice); voiceListenerInstalled = true; }
   const id = 'conversation-' + Date.now() + '-' + Math.random().toString(36).slice(2);
   conversationVoice = { id, parts: [], previewId: '', preview: null };
+  if (typeof startBargeIn === 'function') {
+    const session = conversationVoice;
+    // Online recognition returns words later than Windows, so hold the reply longer for it.
+    const wait = ['groq', 'whisper-local'].includes(document.querySelector('#voice-engine')?.value) ? 4000 : 2500;
+    void startBargeIn(session, () => {
+      if (conversationVoice !== session) return;
+      holdSpeech(session, wait);
+      $('#voice-conversation-status').textContent = 'Listening · go ahead';
+    }).catch(() => {});
+  }
   const button = $('#voice-conversation'), status = $('#voice-conversation-status');
   $('#mic').setAttribute('aria-pressed', 'true'); $('#mic').classList.add('listening');
   button.textContent = 'Stop voice conversation'; button.setAttribute('aria-pressed', 'true');

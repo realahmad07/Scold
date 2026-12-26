@@ -38,6 +38,15 @@ jobs:
       - name: Install and launch the packaged app offline
         run: npm run smoke:installed-win -- --installer=dist/Scold-Setup.exe
 
+      - name: List checksums and dependencies
+        shell: pwsh
+        run: |
+          npm sbom --sbom-format spdx --omit dev | Out-File -Encoding utf8 dist/scold-sbom.spdx.json
+          if ($LASTEXITCODE -ne 0) { throw "Could not list dependencies." }
+          Get-ChildItem dist/Scold-Setup.exe, dist/scold-sbom.spdx.json |
+            ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } |
+            Out-File -Encoding ascii dist/SHA256SUMS
+
       - name: Upload verified Windows build
         uses: actions/upload-artifact@v4
         with:
@@ -46,6 +55,8 @@ jobs:
             dist/Scold-Setup.exe
             dist/Scold-Setup.exe.blockmap
             dist/latest.yml
+            dist/SHA256SUMS
+            dist/scold-sbom.spdx.json
           if-no-files-found: error
           retention-days: 14
 
@@ -90,6 +101,8 @@ jobs:
             dist/Scold-Setup.exe
             dist/Scold-Setup.exe.blockmap
             dist/latest.yml
+            dist/SHA256SUMS
+            dist/scold-sbom.spdx.json
           draft: false
           prerelease: false
           make_latest: true

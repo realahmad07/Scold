@@ -33,7 +33,7 @@ test('a tool completion claim is checked and an unsupported claim is retried', a
     } },
     document: { createElement: element, createTextNode: text => ({ textContent: text }) },
     ScoldTaskStateMachine: require('../task-state-machine'),
-    activeAgentRun: null, MAX_TASK_ROUNDS: 24, isLocalOfficeCommand: () => false,
+    activeAgentRun: null, reconcileEarlySteps: async () => {}, MAX_TASK_ROUNDS: 24, isLocalOfficeCommand: () => false,
     parseAgentPlan: x => x, describeAgentStep: step => step.tool,
     setAgentMood() {}, setMoodForTool() {}, saveAgentTaskCheckpoint() {},
     clearAgentTaskCheckpoint() {}, persistAgentThread() {}, stopAgentRun() {},

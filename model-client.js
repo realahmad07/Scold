@@ -238,8 +238,9 @@ async function requestModelCore(settings, key, instructions, messages, image = n
     }
   }
 
-  const streaming = typeof options.onDelta === 'function' && !['anthropic', 'gemini'].includes(provider);
-  if (streaming) {
+  const streaming = typeof options.onDelta === 'function';
+  if (streaming && provider === 'gemini') endpoint = endpoint.replace(/:generateContent$/, ':streamGenerateContent?alt=sse');
+  else if (streaming) {
     body.stream = true;
     if (provider === 'groq') body.stream_options = { include_usage: true };
   }

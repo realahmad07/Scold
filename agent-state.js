@@ -177,6 +177,8 @@ function registerAgentState(file) {
         state.pruneMemory();
       }
       if (typeof item.cursorOverlay === 'boolean') state.data.preferences.cursorOverlay = item.cursorOverlay;
+      if (typeof item.askIrreversible === 'boolean') state.data.preferences.askIrreversible = item.askIrreversible;
+      if (typeof item.pauseOnInput === 'boolean') state.data.preferences.pauseOnInput = item.pauseOnInput;
       if (typeof item.proactive === 'boolean') state.data.preferences.proactive = item.proactive;
       state.save(); return state.data.preferences;
     }

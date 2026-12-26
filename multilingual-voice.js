@@ -1,4 +1,23 @@
-// Browser microphone capture is used only after the user selects Groq.
+// Browser microphone capture is used only after the user selects Groq or local Whisper.
+// Local Whisper servers read WAV, so convert the recording to 16 kHz mono first.
+function encodeWav(samples, rate) {
+  const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const text = (offset, value) => { for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i)); };
+  text(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); text(8, 'WAVEfmt '); view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const value = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + i * 2, value < 0 ? value * 32768 : value * 32767, true);
+  }
+  return view.buffer;
+}
+async function toWav(audio) {
+  const decoded = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(audio);
+  const context = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * 16000)), 16000);
+  const source = context.createBufferSource(); source.buffer = decoded; source.connect(context.destination); source.start();
+  return encodeWav((await context.startRendering()).getChannelData(0), 16000);
+}
 const onlineVoiceSessions = new Map();
 function stopSelectedVoice(id) {
   const session = onlineVoiceSessions.get(id);
@@ -13,10 +32,13 @@ function stopSelectedVoice(id) {
   return Promise.resolve(true);
 }
 function startSelectedVoice(options) {
-  if (document.querySelector('#voice-engine')?.value !== 'groq') return window.fluffy.startVoice(options);
-  return startGroqVoice(options);
+  const engine = document.querySelector('#voice-engine')?.value;
+  if (engine === 'groq' || engine === 'whisper-local') return startGroqVoice({ ...options, engine });
+  if (engine === 'openai-live' && !/Windows/i.test(navigator.userAgent)) return Promise.reject(new Error('Dictation needs Groq or local Whisper here. Live voice is for conversation.'));
+  return window.fluffy.startVoice(options);
 }
-async function startGroqVoice({ id, language }) {
+async function startGroqVoice({ id, language, engine = 'groq' }) {
+  const local = engine === 'whisper-local';
   const emit = event => {
     if (id.startsWith('conversation-')) receiveConversationVoice({ ...event, id });
     else receiveLocalVoice({ ...event, id });
@@ -57,13 +79,14 @@ async function startGroqVoice({ id, language }) {
         session.pending++;
         session.queue = session.queue.then(async () => {
           if (session.stopped) return;
-          const audio = await blob.arrayBuffer();
+          let audio = await blob.arrayBuffer();
+          if (local) audio = await toWav(audio);
           if (session.stopped) return;
-          const result = await window.fluffy.transcribeVoice(audio, language || 'auto', id);
+          const result = await window.fluffy.transcribeVoice(audio, language || 'auto', id, engine);
           if (!session.stopped && result.text) emit({ type: 'final', ...result });
         }).catch(error => {
           if (session.stopped) return;
-          emit({ type: 'error', message: error.message || 'Groq transcription failed.' });
+          emit({ type: 'error', message: error.message || 'Voice transcription failed.' });
           void stopSelectedVoice(id);
         }).finally(() => { session.pending--; });
       };
@@ -102,7 +125,7 @@ async function startGroqVoice({ id, language }) {
     stream.getAudioTracks().forEach(track => { track.onended = () => {
       if (!session.stopped) { emit({ type: 'error', message: 'Microphone disconnected.' }); void stopSelectedVoice(id); }
     }; });
-    emit({ type: 'ready', text: 'Groq multilingual' });
+    emit({ type: 'ready', text: local ? 'Local Whisper' : 'Groq multilingual' });
   } catch (error) {
     if (!session.stopped) { await stopSelectedVoice(id); throw error; }
   }

@@ -1,6 +1,7 @@
 let activeAgentRun = null;
 const resumedAgentTaskIds = new Set();
 globalThis.window?.fluffy?.onAgentProgress?.(event => {
+  if (event.kind === 'step_ready') { if (activeAgentRun?.taskId === event.taskId) startEarlyStep(activeAgentRun, event); return; }
   if (activeAgentRun?.taskId === event.taskId && activeAgentRun.progressNode && !activeAgentRun.stopped) {
     activeAgentRun.progressNode.textContent = event.text;
     if (event.kind === 'reply_delta' && typeof streamAgentReply === 'function')
@@ -11,6 +12,71 @@ function runBrowserAction(payload) {
   const background = payload.background ?? (document.querySelector?.('#background-browser')?.checked === true);
   return window.fluffy.browserAction({ ...payload, background, sessionId: activeAgentRun?.taskId || 'default' });
 }
+const browserActionTypes = {
+  browser_search: 'search', browser_navigate: 'navigate', browser_read_page: 'read',
+  browser_click: 'click', browser_type: 'type', browser_press_key: 'key',
+  browser_media: 'media', browser_youtube_play: 'youtube_play', browser_tabs: 'tabs', browser_scroll: 'scroll'
+};
+// Reading steps start as soon as the model has written them. The full plan is
+// still validated before anything else runs.
+function startEarlyStep(run, { index, step }) {
+  if (!run.acceptEarly || run.stopped || run.mode !== 'act' || index !== run.early.length) return;
+  const prior = run.early.at(-1)?.promise || Promise.resolve();
+  const promise = prior.then(() => {
+    if (run.stopped) throw new Error('Task stopped.');
+    run.firstActionMs ??= Date.now() - run.startedAt;
+    if (run.progressNode) run.progressNode.textContent = describeAgentStep(step) + '…';
+    if (step.tool === 'find_apps') return window.fluffy.findApps(step.args.query, step.args.refresh === true);
+    if (step.tool === 'read_folder_file') return window.fluffy.readFolderFile(step.args.name);
+    if (step.tool === 'connector_read') {
+      const details = { ...step.args }; delete details.name;
+      return window.fluffy.connectors('run', step.args.name, 'read', details, run.taskId, run.mode);
+    }
+    return runBrowserAction({ type: browserActionTypes[step.tool], ...step.args });
+  });
+  promise.catch(() => {});
+  run.early.push({ key: JSON.stringify(step), step, promise });
+}
+// Reuse early results only when the finished plan opens with the same steps.
+async function reconcileEarlySteps(run, plan, observations) {
+  run.acceptEarly = false;
+  if (!run.early.length) return;
+  if (run.early.every((item, index) => plan.steps[index] && item.key === JSON.stringify(plan.steps[index]))) return;
+  await Promise.allSettled(run.early.map(item => item.promise));
+  observations.push('NOTE: These reading steps already ran while the plan was being revised, so the browser may show a different page: ' +
+    run.early.map(item => describeAgentStep(item.step)).join('; ') + '.');
+  run.early = [];
+}
+function takeEarly(run, step, start) {
+  if (run.early?.[0]?.key !== JSON.stringify(step)) return start();
+  return run.early.shift().promise;
+}
+// "Act and report" still stops before sending, deleting or paying.
+async function irreversibleKind(run, control, goal) {
+  const risk = globalThis.ScoldActionRisk;
+  if (!risk || run.mode !== 'act') return null;
+  const kind = control.key ? risk.classifyKey({ ...control, goal }) : risk.classifyControl({ ...control, goal });
+  if (kind || control.key || !risk.goalRisk(goal) || !(control.submit || control.button) || !window.fluffy.assessRisk) return kind;
+  // The name alone does not settle it, so ask the decision model.
+  if (/^(?:search|find|filter|next|previous|back|menu|close|cancel|log ?in|sign ?in|add to (?:cart|basket|bag)|compose|new|more|\+|x|×)\b/i.test(control.label || '')) return null;
+  const answer = await window.fluffy.assessRisk({ goal, label: control.label }).catch(() => 'unknown');
+  return ['send', 'delete', 'pay'].includes(answer) ? answer : answer === 'unknown' && control.submit ? risk.goalRisk(goal) : null;
+}
+async function approveIrreversible(container, run, kind, label) {
+  if (!kind) return true;
+  let preferences = {};
+  try { preferences = (await window.fluffy.agentState('list')).preferences || {}; } catch {}
+  if (!globalThis.ScoldActionRisk.mustAsk(kind, preferences)) return true;
+  const question = 'This may ' + globalThis.ScoldActionRisk.describeRisk(kind) + ': ' + label + '.';
+  const note = document.createElement('p'); note.textContent = question; container.append(note);
+  if (typeof speakAgentReply === 'function' && typeof voiceConversationActive === 'function' && voiceConversationActive())
+    speakAgentReply(question + (kind === 'pay' ? ' Use the button in Scold to approve it.' : ' Shall I?'), true);
+  const approved = await chooseRunAction(container, 'Approve: ' + label, run, { always: true, voice: kind !== 'pay' });
+  note.remove();
+  return approved;
+}
+// A declined step never ran, so it must not be recorded as uncertain.
+function declineStep(run) { run.ledger.pop(); run.currentStep = ''; run.stopped = true; }
 const MAX_TASK_ROUNDS = 24;
 function parseAgentPlan(raw) {
   const plan = JSON.parse(String(raw || '').trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
@@ -115,9 +181,9 @@ function completedPageHeading(prompt, steps, index, page) {
   return 'Page heading: ' + page.headings[0].slice(0, 300) + ' (' + String(page.url).slice(0, 500) + ').';
 }
 
-function chooseRunAction(container, label, run) {
+function chooseRunAction(container, label, run, { always = false, voice = false } = {}) {
   if (run.stopped) return Promise.resolve(false);
-  if (run.mode === 'act') return Promise.resolve(true);
+  if (run.mode === 'act' && !always) return Promise.resolve(true);
   run.transitionPhase?.('waiting_for_approval', 'Waiting for approval: ' + label);
   const actions = document.createElement('div'); actions.className = 'artifact-controls'; actions.dataset.private = 'true';
   const go = document.createElement('button'), stop = document.createElement('button');
@@ -127,10 +193,13 @@ function chooseRunAction(container, label, run) {
     const finish = value => {
       actions.remove();
       if (run.resolveChoice === finish) run.resolveChoice = null;
+      run.voiceApproval = null;
       if (value && !run.stopped) run.transitionPhase?.('executing', 'Approval received: ' + label);
       resolve(value && !run.stopped);
     };
     run.resolveChoice = finish;
+    // A clear spoken yes or no also answers. Payments need the button.
+    run.voiceApproval = always ? { allowed: voice, answer: value => value ? finish(true) : stop.onclick() } : null;
     go.onclick = () => finish(true);
     stop.onclick = () => {
       if (activeAgentRun === run) stopAgentRun();
@@ -370,6 +439,7 @@ async function runRecordedWorkflow(workflow, supplied, answer, mode, run, skill 
     if (step.type === 'click') {
       const target = await runBrowserAction({ ...action, type: 'inspect_click' });
       if (target.requiresApproval && !await chooseRunAction(row, 'Approve ' + target.label, run)) { completedAll = false; break; }
+      if (!await approveIrreversible(row, run, await irreversibleKind(run, target, run.prompt), target.label)) { completedAll = false; break; }
       if (run.stopped) break;
       await runBrowserAction({ ...action, expectedLabel: target.label, expectedHref: target.href || '', allowSensitive: target.requiresApproval });
     } else await runBrowserAction(action);
@@ -546,6 +616,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       setAgentMood('waiting', 'Waiting for model');
       const prepared = round === 0 && voicePlan ? await voicePlan.catch(() => null) : null;
       if (run.stopped) break;
+      run.early = []; run.acceptEarly = !prepared;
       const response = prepared || await window.fluffy.planTask({
         taskId: run.taskId,
         prompt: text,
@@ -561,6 +632,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       });
       if (run.stopped) break;
       const plan = parseAgentPlan(response.output);
+      await reconcileEarlySteps(run, plan, observations);
+      if (run.stopped) break;
       stage.replaceChildren();
       const summary = document.createElement('p');
       summary.textContent = String(plan.reply || (plan.route === 'desktop'
@@ -659,7 +732,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           if (opened.canceled) { run.stopped = true; break; }
           result = JSON.stringify(opened);
         } else if (step.tool === 'find_apps') {
-          result = JSON.stringify(await window.fluffy.findApps(step.args.query, step.args.refresh === true));
+          result = JSON.stringify(await takeEarly(run, step, () => window.fluffy.findApps(step.args.query, step.args.refresh === true)));
         } else if (step.tool === 'plugin_run') {
           result = JSON.stringify(await window.fluffy.runPlugin({ taskId: run.taskId, name: step.args.name, args: step.args.args }));
         } else if (step.tool === 'research_sources') {
@@ -692,7 +765,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           const details = { ...step.args }; delete details.name;
           if (run.stopped) break;
           let content;
-          try { content = await window.fluffy.connectors('run', service, operation, details, run.taskId, run.mode); }
+          try { content = await takeEarly(run, step, () => window.fluffy.connectors('run', service, operation, details, run.taskId, run.mode)); }
           catch (error) {
             if (operation === 'write' && String(error.message || error).includes('The connector action was cancelled.')) {
               run.ledger.pop(); run.currentStep = ''; run.stopped = true; break;
@@ -751,7 +824,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           if (!await reviewObservation(answer, content, response.provider, run)) { run.stopped = true; break; }
           result = content;
         } else if (step.tool === 'read_folder_file') {
-          const file = await window.fluffy.readFolderFile(step.args.name);
+          const file = await takeEarly(run, step, () => window.fluffy.readFolderFile(step.args.name));
           const content = 'File: ' + file.name + '\n' + file.text;
           if (!await reviewObservation(answer, content, response.provider, run)) { run.stopped = true; break; }
           result = content;
@@ -806,17 +879,12 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         } else if (step.tool === 'browser_search' || step.tool === 'browser_navigate' || step.tool === 'browser_read_page' ||
           step.tool === 'browser_click' || step.tool === 'browser_type' || step.tool === 'browser_press_key' ||
           step.tool === 'browser_media' || step.tool === 'browser_youtube_play' || step.tool === 'browser_tabs' || step.tool === 'browser_scroll') {
-          const actionByTool = {
-            browser_search: 'search', browser_navigate: 'navigate', browser_read_page: 'read',
-            browser_click: 'click', browser_type: 'type', browser_press_key: 'key',
-            browser_media: 'media', browser_youtube_play: 'youtube_play', browser_tabs: 'tabs', browser_scroll: 'scroll'
-          };
           const browserArgs = { ...step.args };
           if (step.tool === 'browser_youtube_play') browserArgs.request = text;
-          let inspected = null;
+          let inspected = null, sensitive = null;
           if (step.tool === 'browser_click') {
             // Inspect the target before clicking so send/submit/purchase/delete controls
-            // get a separate confirmation. Act and report mode answers it automatically.
+            // get a separate confirmation. Act and report asks only for a send, delete or payment.
             inspected = await runBrowserAction({ type: 'inspect_click', ...browserArgs });
             if (run.stopped) { run.currentStep = ''; break; }
             if (inspected.requiresApproval &&
@@ -824,6 +892,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
               run.stopped = true;
               break;
             }
+            sensitive = await irreversibleKind(run, inspected, text);
+            if (!await approveIrreversible(stage, run, sensitive, inspected.label || 'this control')) { declineStep(run); break; }
           }
           if (step.tool === 'browser_press_key') {
             const inspected = await runBrowserAction({ type: 'inspect_key', key: browserArgs.key });
@@ -833,18 +903,20 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
               run.stopped = true;
               break;
             }
+            sensitive = await irreversibleKind(run, { ...inspected, key: browserArgs.key }, text);
+            if (!await approveIrreversible(stage, run, sensitive, inspected.submitLabel || 'press ' + browserArgs.key)) { declineStep(run); break; }
             browserArgs.allowSubmit = inspected.requiresApproval === true;
           }
           if (step.tool === 'browser_click') {
             // The browser controller checks that this exact label is still present.
             browserArgs.expectedLabel = inspected.label;
             browserArgs.expectedHref = inspected.href || '';
-            browserArgs.allowSensitive = inspected.requiresApproval === true;
+            browserArgs.allowSensitive = inspected.requiresApproval === true || !!sensitive;
           }
-          const browserResult = await runBrowserAction({
-            type: actionByTool[step.tool], ...browserArgs
-          });
-          repeatable = browserResult?.changed === true && !browserArgs.allowSensitive && !browserArgs.allowSubmit;
+          const browserResult = await takeEarly(run, step, () => runBrowserAction({
+            type: browserActionTypes[step.tool], ...browserArgs
+          }));
+          repeatable = browserResult?.changed === true && !sensitive && !browserArgs.allowSensitive && !browserArgs.allowSubmit;
           if (run.stopped) {
             observations.push(describeAgentStep(step) + ': action returned after the stop request.');
             run.currentStep = '';
