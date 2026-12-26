@@ -114,6 +114,11 @@ function receiveConversationVoice(event) {
   if (!session || event.id !== session.id) return;
   const status = $('#voice-conversation-status');
   if (event.type === 'ready') { status.textContent = 'Listening · speak or type at any time'; return; }
+  if (event.type === 'recovering') {
+    clearTimeout(session.finalTimer); cancelVoicePreview(session); session.parts = [];
+    status.textContent = 'Reconnecting microphone · attempt ' + event.attempt + ' of 3';
+    return;
+  }
   if (event.type === 'error' || event.type === 'ended') {
     stopVoiceConversation();
     if (event.type === 'error') toast(event.message || 'Voice recognition stopped.');
@@ -186,7 +191,7 @@ function toggleVoiceConversation() {
   const button = $('#voice-conversation'), status = $('#voice-conversation-status');
   button.textContent = 'Stop voice conversation'; button.setAttribute('aria-pressed', 'true');
   status.hidden = false; status.textContent = 'Starting continuous voice…';
-  window.fluffy.startVoice({ id, language: navigator.language || 'en-US' }).catch(error => {
+  window.fluffy.startVoice({ id, language: navigator.language || 'en-US', continuous: true }).catch(error => {
     if (conversationVoice?.id !== id) return;
     stopVoiceConversation(); toast(error.message || 'Voice conversation could not start.');
   });

@@ -27,7 +27,7 @@ child.stdout.on('data', chunk => {
     try {
       const event = JSON.parse(line);
       if (event.type === 'ready') finish({ ready: true, language: event.text });
-      else if (event.type === 'error') finish({ ready: false, reason: 'Windows speech initialization failed' });
+      else if (event.type === 'error' || event.type === 'fatal') finish({ ready: false, reason: event.message || 'Windows speech initialization failed' });
     } catch {}
   }
 });

@@ -103,6 +103,8 @@ Use **Ctrl+Shift+Space** to open the chat, **Ctrl+Shift+D** to start or stop dic
 
 For continuous conversation, open the composer settings and select **Start voice conversation**. Say “stop” to stop work or give a new direction while a task runs. Select **Stop voice conversation** to turn off listening. Windows speech recognition and a matching local speech voice are required. Interim planning can use model quota, and speaker echo may affect recognition. A preview plan never runs before the final transcript matches it.
 
+If the Windows recognizer stops unexpectedly, continuous voice tries to reconnect to the default microphone up to three times. The voice status shows each attempt. Unfinished speech is discarded during reconnection.
+
 ## Try a task
 
 Open Scold from the cloud icon or press **Ctrl+Shift+Space**. Type a request or start **Voice conversation** from the composer settings. Choose **Ask first**, **Act and report**, or **Plan only** in task settings.

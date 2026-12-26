@@ -29,6 +29,8 @@ Stop and redirect cancel pending model requests and signal the Windows input hel
 
 Continuous conversation uses Windows speech recognition and a local speech voice concurrently when available. Stable partial speech can interrupt spoken output, while final transcripts determine task directions. Speaker echo filtering is approximate. This is not a streaming audio model, and microphone quality and installed Windows speech components affect behavior.
 
+If the recognizer stops unexpectedly, continuous conversation reconnects to the default microphone up to three times with increasing delays. The status shows each attempt. Unfinished speech is discarded during recovery, and the same conversation stays open. Stop cancels pending retries. A missing speech language stops immediately and requires installing a matching Windows recognizer.
+
 ## Verification and model settings
 
 The verifier receives the user goal and observations in a separate request without the planner's completion claim. It requires specific evidence for each reported criterion and rejects uncertainty or explicit contradictions. It can still make mistakes, and the default verifier may use the same underlying model as the planner. Configure a distinct vision model in Settings to separate the desktop verifier's model where supported. Tool verification uses the configured main model in a separate request. A distinct request alone does not guarantee statistical independence.

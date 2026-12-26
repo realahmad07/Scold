@@ -25,7 +25,7 @@ function harness() {
     saveScreenTaskCheckpoint: task => calls.checkpoints.push(task),
     cancelScreenExecution() {},
     sendTask: text => calls.sent.push(text), toast() {},
-    $$: () => [], $: () => ({ value: '' }), messageText: () => '',
+    $$: () => [], $: selector => selector === '#voice-conversation-status' ? status : ({ value: '' }), messageText: () => '',
     getActiveSpaceContext: () => ''
   });
   vm.runInContext(source, context);
@@ -55,6 +55,17 @@ test('partial and foreign transcripts do not execute; final text waits for compl
   assert.deepEqual(h.calls.sent, []);
   h.advance(1);
   assert.deepEqual(h.calls.sent, ['Open notes']);
+});
+
+test('microphone recovery clears unfinished speech without sending it', () => {
+  const h = harness();
+  h.receive({ id: 'voice', type: 'final', text: 'Open notes' });
+  h.receive({ id: 'voice', type: 'recovering', attempt: 1 });
+  assert.match(h.status.textContent, /Reconnecting microphone/);
+  h.advance(2000); assert.deepEqual(h.calls.sent, []);
+  h.receive({ id: 'voice', type: 'ready' });
+  h.receive({ id: 'voice', type: 'final', text: 'Open calendar' });
+  h.advance(850); assert.deepEqual(h.calls.sent, ['Open calendar']);
 });
 
 test('a final stop interrupts immediately and cancels pending speech work', () => {

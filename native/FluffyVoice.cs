@@ -40,9 +40,9 @@ internal static class FluffyVoice
             foreach (RecognizerInfo item in SpeechRecognitionEngine.InstalledRecognizers())
             {
                 if (String.Equals(item.Culture.Name, language, StringComparison.OrdinalIgnoreCase)) { selected = item; break; }
-                if (selected == null || String.Equals(item.Culture.TwoLetterISOLanguageName, prefix, StringComparison.OrdinalIgnoreCase)) selected = item;
+                if (selected == null && String.Equals(item.Culture.TwoLetterISOLanguageName, prefix, StringComparison.OrdinalIgnoreCase)) selected = item;
             }
-            if (selected == null) throw new InvalidOperationException("No Windows speech recognition language is installed.");
+            if (selected == null) { Emit("fatal", "No matching Windows speech recognition language is installed."); return 1; }
             using (ManualResetEvent finished = new ManualResetEvent(false))
             using (SpeechRecognitionEngine recognizer = new SpeechRecognitionEngine(selected))
             {
