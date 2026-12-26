@@ -14,6 +14,7 @@
     "dist:win": "electron-builder --win nsis --publish never",
     "postdist:win": "node scripts/verify-win-package.js",
     "verify:dist:win": "node scripts/verify-win-package.js",
+    "pretest": "install-electron",
     "test": "node --test",
     "benchmark:tasks": "node scripts/benchmark-tasks.js",
     "regression:tasks": "node scripts/benchmark-tasks.js --check",
