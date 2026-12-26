@@ -16,24 +16,34 @@ test('MCP pipe name is per Windows user and validates an explicit endpoint', () 
 
 test('MCP named-pipe bridge validates requests and returns concurrent structured replies', async () => {
   const endpoint = `\\\\.\\pipe\\scold-test-${process.pid}-${randomUUID()}`;
+  const token = 'a'.repeat(43);
+  let dispatchCount = 0;
   const server = createMcpBridgeServer({ endpoint, dispatch: async (method, params) => {
-    if (method === 'fail') throw new Error('controlled bridge failure');
-    if (method !== 'echo') throw new Error('unknown method');
+    dispatchCount++;
+    if (method === 'tasks.get' && params.fail) throw new Error('controlled bridge failure');
+    if (method !== 'tasks.get') throw new Error('unknown method');
     await new Promise(resolve => setTimeout(resolve, params.delay || 0));
     return { value: params.value };
-  } });
+  }, token, allowedScopes: ['read'] });
   await server.listen();
-  const client = new McpBridgeClient({ endpoint, timeoutMs: 3000 });
+  const client = new McpBridgeClient({ endpoint, token, scopes: ['read'], timeoutMs: 3000 });
+  const badToken = new McpBridgeClient({ endpoint, token: 'b'.repeat(43), scopes: ['read'], timeoutMs: 3000 });
+  const badScope = new McpBridgeClient({ endpoint, token, scopes: ['task'], timeoutMs: 3000 });
+  const noToken = new McpBridgeClient({ endpoint, timeoutMs: 3000 });
   try {
     const results = await Promise.all([
-      client.request('echo', { value: 'first', delay: 5 }),
-      client.request('echo', { value: 'second', delay: 1 })
+      client.request('tasks.get', { value: 'first', delay: 5 }),
+      client.request('tasks.get', { value: 'second', delay: 1 })
     ]);
     assert.deepEqual(results, [{ value: 'first' }, { value: 'second' }]);
-    await assert.rejects(client.request('fail'), /controlled bridge failure/);
-    await assert.rejects(client.request('unknown'), /unknown method/);
+    await assert.rejects(client.request('tasks.get', { fail: true }), error => error.code === 'OPERATION_FAILED' && /controlled bridge failure/.test(error.message));
+    await assert.rejects(client.request('unknown'), error => error.code === 'UNKNOWN_OPERATION' && /Unknown Scold bridge operation/.test(error.message));
+    await assert.rejects(badToken.request('tasks.get'), error => error.code === 'AUTHENTICATION_FAILED' && /authentication failed/.test(error.message));
+    await assert.rejects(noToken.request('tasks.get'), error => error.code === 'AUTHENTICATION_FAILED');
+    await assert.rejects(badScope.request('tasks.submit'), error => error.code === 'PERMISSION_DENIED' && error.details.requiredScope === 'task');
+    assert.equal(dispatchCount, 3);
   } finally {
-    client.close();
+    client.close(); badToken.close(); badScope.close(); noToken.close();
     await server.close();
   }
 });

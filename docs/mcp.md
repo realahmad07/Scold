@@ -13,6 +13,8 @@ npm run mcp
 
 The MCP host starts without an API call. It opens Scold the first time a client submits an action task. If Scold is already open, the host connects to that app. The configured provider and key stay in Scold's normal Windows profile.
 
+Scold creates `%APPDATA%\fluffy-scold\mcp-access.json` on first use. The Node host and Scold read the same random local token from this file, so it does not belong in the MCP client's config. Default scopes are `read` and `task`: read covers status, skills, app search and window names; task covers task requests, cancellation and saved workflow runs. Direct screenshot export is disabled by default. To enable it, close Scold and add `capture` to the file's `scopes` array, then restart Scold and the MCP client. Scold enforces the configured scopes on every bridge request. Keep this file in your Windows profile and do not share it. Replacing the token requires restarting Scold and the MCP client.
+
 Add this shape to your MCP client's server configuration. Replace the example checkout path and adjust the key name or file location to match that client's configuration format:
 
 ~~~json
@@ -67,9 +69,11 @@ Tasks run in Scold's visible conversation. Ask first shows the plan and waits fo
 
 ## Local bridge and privacy
 
-Scold does not open a TCP listener. The MCP host communicates with Scold through a named pipe on Windows. Tool calls run in the current user's Scold session. Prompts and replies appear in the Scold conversation; saved skill instructions are not returned to the client. Open-window discovery returns window titles only when the client calls that tool, and titles can contain private information.
+Scold does not open a TCP listener. The MCP host communicates with Scold through a named pipe on Windows and authenticates each request with the local token. Tool calls run in the current user's Scold session. Prompts and replies appear in the Scold conversation; saved skill instructions are not returned to the client. Open-window discovery returns window titles only when the client calls that tool, and titles can contain private information.
 
-Keep the host configuration limited to MCP clients you trust. The pipe name is derived from the Windows account and profile path; it is not a remote authentication mechanism. Do not expose the local pipe or MCP host to untrusted users. MCP task submission does not give an external client an unrestricted mouse, keyboard or file API.
+Bridge and tool errors return a stable code, a short message, a retryable flag and bounded details when available. Authentication and scope failures are returned to the MCP client without running the requested operation.
+
+Keep the host configuration limited to MCP clients you trust. The token and permission list are local to the current Windows profile; this is not a remote authentication service. Do not share `mcp-access.json` or expose the local pipe or MCP host to untrusted users. MCP task submission does not give an external client an unrestricted mouse, keyboard or file API.
 
 ## Test the MCP connection
 

@@ -3,10 +3,12 @@
 const { spawn } = require('node:child_process');
 const { McpBridgeClient, resolveMcpEndpoint } = require('./mcp-bridge');
 const { connectStdioMcp } = require('./mcp-server');
+const { resolveMcpAccessPath, readOrCreateMcpAccess } = require('./mcp-auth');
 
 const appRoot = process.env.SCOLD_APP_PATH || __dirname;
 const endpoint = resolveMcpEndpoint();
-const bridge = new McpBridgeClient({ endpoint, timeoutMs: 20000 });
+const access = readOrCreateMcpAccess(resolveMcpAccessPath());
+const bridge = new McpBridgeClient({ endpoint, token: access.token, scopes: access.scopes, timeoutMs: 20000 });
 let appChild = null, startError = null;
 // Closing the MCP client's stdin must release its Scold pipe connection too.
 // This lets a smoke-run app finish its already requested shutdown cleanly.

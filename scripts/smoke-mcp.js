@@ -8,6 +8,7 @@ const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { LATEST_PROTOCOL_VERSION } = require('@modelcontextprotocol/server');
 const { McpBridgeClient } = require('../mcp-bridge');
+const { resolveMcpAccessPath, readOrCreateMcpAccess } = require('../mcp-auth');
 
 const root = path.resolve(__dirname, '..');
 const work = path.join(root, 'work');
@@ -18,7 +19,7 @@ function startHost(profile, endpoint) {
   const child = spawn(process.execPath, [hostPath], {
     cwd: root, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     env: { ...process.env, SCOLD_APP_PATH: root, SCOLD_MCP_PIPE_NAME: endpoint,
-      SCOLD_MCP_SMOKE_PROFILE: profile, SCOLD_MCP_SHUTDOWN_APP_ON_EXIT: '1' }
+      SCOLD_MCP_SMOKE_PROFILE: profile, SCOLD_APP_USER_DATA: profile, SCOLD_MCP_SHUTDOWN_APP_ON_EXIT: '1' }
   });
   const pending = new Map();
   let buffer = '', stderr = '', spawnError = '';
@@ -81,6 +82,7 @@ async function main() {
   const workRoot = path.resolve(work), target = path.resolve(profile);
   let host, provider, shutdownBridge;
   try {
+    const access = readOrCreateMcpAccess(resolveMcpAccessPath({ appUserDataDir: profile }));
     let modelCalls = 0;
     provider = http.createServer((request, response) => {
       if (request.method !== 'POST' || request.url !== '/v1/chat/completions') {
@@ -134,14 +136,14 @@ async function main() {
       const current = await request(host, id++, 'tools/call', { name: 'scold_get_task_status',
         arguments: { taskId: submitted.result.structuredContent.taskId } });
       task = current.result?.structuredContent;
-      if (task?.status === 'completed') break;
+      if (['completed', 'planned'].includes(task?.status)) break;
       if (['failed', 'paused', 'interrupted'].includes(task?.status)) throw new Error('Scold smoke task ended in ' + task.status + ': ' + (task.result || 'no result'));
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     if (task?.status !== 'planned' || !String(task.result || '').includes('local smoke provider') || modelCalls !== 1)
       throw new Error('Plan-only MCP task did not complete once through the isolated local provider: ' +
         JSON.stringify({ status: task?.status || null, result: String(task?.result || '').slice(0, 300), modelCalls }));
-    shutdownBridge = new McpBridgeClient({ endpoint, timeoutMs: 10000 });
+    shutdownBridge = new McpBridgeClient({ endpoint, token: access.token, scopes: access.scopes, timeoutMs: 10000 });
     await shutdownBridge.request('app.shutdown');
     shutdownBridge.close(); shutdownBridge = null;
     await closeHost(host); host = null;
@@ -154,7 +156,8 @@ async function main() {
       try { await shutdownBridge.request('app.shutdown'); } catch {}
       shutdownBridge.close(); shutdownBridge = null;
     } else if (host && host.child.exitCode == null) {
-      const client = new McpBridgeClient({ endpoint, timeoutMs: 3000 });
+      const access = readOrCreateMcpAccess(resolveMcpAccessPath({ appUserDataDir: profile }));
+      const client = new McpBridgeClient({ endpoint, token: access.token, scopes: access.scopes, timeoutMs: 3000 });
       try { await client.request('app.shutdown'); } catch {}
       client.close();
     }

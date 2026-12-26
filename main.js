@@ -16,6 +16,10 @@ if (mcpSmokeProfileArgument) {
     throw new Error('Invalid isolated MCP smoke profile.');
   app.setPath('userData', path.resolve(mcpSmokeProfileArgument));
 }
+if (process.env.SCOLD_APP_USER_DATA) {
+  if (!path.isAbsolute(process.env.SCOLD_APP_USER_DATA)) throw new Error('SCOLD_APP_USER_DATA must be an absolute path.');
+  app.setPath('userData', path.resolve(process.env.SCOLD_APP_USER_DATA));
+}
 const { presets, providerConfig } = require('./model-client');
 const { stopWindowsVoice } = require('./voice');
 const registerDesktop = require('./desktop');
@@ -39,6 +43,7 @@ const { registerMcpTaskUpdates } = require('./mcp-task-ipc');
 const { createMcpBridgeServer, resolveMcpEndpoint } = require('./mcp-bridge');
 const { preparePreview, PREVIEW_MAX_WIDTH, PREVIEW_MAX_HEIGHT } = require('./window-preview');
 const { captureApprovedMcpWindow } = require('./mcp-screenshot');
+const { resolveMcpAccessPath, readOrCreateMcpAccess } = require('./mcp-auth');
 const { autoUpdater } = require('electron-updater');
 
 let agentWindow = null;
@@ -52,6 +57,7 @@ function getChatStore() {
 }
 const instance = app.requestSingleInstanceLock();
 const dataPath = name => path.join(app.getPath('userData'), name);
+const mcpAccess = readOrCreateMcpAccess(resolveMcpAccessPath({ appUserDataDir: app.getPath('userData') }));
 const secretPath = provider => dataPath('provider-' + provider + '.bin');
 const providerKeys = new ProviderKeys(app.getPath('userData'), safeStorage, presets);
 const agentState = registerAgentState(dataPath('agent-state.json'));
@@ -357,7 +363,8 @@ async function dispatchMcpBridge(method, params = {}) {
 
 async function startMcpBridge() {
   if (mcpBridge) return;
-  const bridge = createMcpBridgeServer({ endpoint: resolveMcpEndpoint(), dispatch: dispatchMcpBridge });
+  const bridge = createMcpBridgeServer({ endpoint: resolveMcpEndpoint(), dispatch: dispatchMcpBridge,
+    token: mcpAccess.token, allowedScopes: mcpAccess.scopes });
   await bridge.listen();
   mcpBridge = bridge;
 }

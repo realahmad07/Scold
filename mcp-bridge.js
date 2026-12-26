@@ -5,6 +5,21 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 
+class McpBridgeError extends Error {
+  constructor(code, message, { retryable = false, details = null } = {}) {
+    super(String(message || 'Scold MCP request failed.').slice(0, 1000));
+    this.name = 'McpBridgeError';
+    this.code = /^[A-Z_]{3,48}$/.test(String(code || '')) ? String(code) : 'OPERATION_FAILED';
+    this.retryable = retryable === true;
+    this.details = details && typeof details === 'object' ? details : null;
+  }
+}
+
+function serializeBridgeError(error) {
+  const value = error instanceof McpBridgeError ? error : new McpBridgeError('OPERATION_FAILED', error?.message || error);
+  return { code: value.code, message: value.message, retryable: value.retryable, ...(value.details ? { details: value.details } : {}) };
+}
+
 function defaultMcpEndpoint({ platform = process.platform, username = os.userInfo().username, home = os.homedir() } = {}) {
   const suffix = crypto.createHash('sha256').update(String(username) + '\0' + String(home)).digest('hex').slice(0, 24);
   return platform === 'win32' ? `\\\\.\\pipe\\fluffy-scold-mcp-${suffix}` : path.join(os.tmpdir(), `fluffy-scold-mcp-${suffix}.sock`);
@@ -18,14 +33,31 @@ function resolveMcpEndpoint({ env = process.env, platform = process.platform } =
   throw new Error('The Scold MCP pipe name is invalid.');
 }
 
-function createMcpBridgeServer({ endpoint = resolveMcpEndpoint(), dispatch, netModule = net, maxLineBytes = 8 * 1024 * 1024 } = {}) {
+const methodScopes = Object.freeze({
+  'tasks.submit': 'task', 'tasks.get': 'read', 'tasks.list': 'read', 'tasks.cancel': 'task',
+  'skills.list': 'read', 'skills.run': 'task', 'apps.search': 'read', 'desktop.windows': 'read',
+  'desktop.capture-window': 'capture', 'app.shutdown': 'task'
+});
+
+function tokenMatches(expected, supplied) {
+  if (typeof expected !== 'string' || typeof supplied !== 'string') return false;
+  const a = Buffer.from(expected, 'utf8'), b = Buffer.from(supplied, 'utf8');
+  return a.length === b.length && a.length >= 40 && crypto.timingSafeEqual(a, b);
+}
+
+function createMcpBridgeServer({ endpoint = resolveMcpEndpoint(), dispatch, token, allowedScopes = [], netModule = net, maxLineBytes = 8 * 1024 * 1024 } = {}) {
   if (typeof dispatch !== 'function') throw new Error('MCP bridge dispatch is required.');
+  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{40,64}$/.test(token)) throw new Error('A valid MCP authentication token is required.');
+  const knownScopes = new Set(['read', 'task', 'capture']);
+  if (!Array.isArray(allowedScopes) || allowedScopes.some(scope => !knownScopes.has(scope)))
+    throw new Error('The MCP bridge permission scopes are invalid.');
+  const allowed = new Set(allowedScopes);
   const server = netModule.createServer(socket => {
     socket.setNoDelay?.(true);
     let buffer = Buffer.alloc(0), closed = false;
     const respond = (id, result, error) => {
       if (closed || socket.destroyed) return;
-      const payload = error ? { id, error: String(error.message || error).slice(0, 1000) } : { id, result };
+      const payload = error ? { id, error: serializeBridgeError(error) } : { id, result };
       const line = Buffer.from(JSON.stringify(payload) + '\n', 'utf8');
       if (line.length > maxLineBytes) return socket.destroy();
       socket.write(line);
@@ -41,12 +73,21 @@ function createMcpBridgeServer({ endpoint = resolveMcpEndpoint(), dispatch, netM
         buffer = buffer.subarray(newline + 1);
         if (!line) continue;
         let request;
-        try { request = JSON.parse(line); } catch { respond(null, null, new Error('Invalid bridge request JSON.')); continue; }
+        try { request = JSON.parse(line); } catch { respond(null, null, new McpBridgeError('INVALID_REQUEST', 'Invalid bridge request JSON.')); continue; }
         if (!request || (typeof request.id !== 'string' && typeof request.id !== 'number') ||
             typeof request.method !== 'string' || request.method.length > 80) {
-          respond(request?.id ?? null, null, new Error('Invalid bridge request.')); continue;
+          respond(request?.id ?? null, null, new McpBridgeError('INVALID_REQUEST', 'Invalid bridge request.')); continue;
         }
-        Promise.resolve().then(() => dispatch(request.method, request.params || {}))
+        Promise.resolve().then(() => {
+          if (!tokenMatches(token, request.token)) throw new McpBridgeError('AUTHENTICATION_FAILED', 'MCP authentication failed.');
+          const required = methodScopes[request.method];
+          if (!required) throw new McpBridgeError('UNKNOWN_OPERATION', 'Unknown Scold bridge operation.');
+          const requested = Array.isArray(request.scopes) ? new Set(request.scopes) : new Set();
+          if ([...requested].some(scope => !allowed.has(scope)) || !allowed.has(required) || !requested.has(required))
+            throw new McpBridgeError('PERMISSION_DENIED', 'MCP permission denied: the required ' + required + ' scope is not enabled.',
+              { details: { requiredScope: required } });
+          return dispatch(request.method, request.params || {});
+        })
           .then(result => respond(request.id, result), error => respond(request.id, null, error));
       }
       if (buffer.length > maxLineBytes) socket.destroy();
@@ -66,8 +107,9 @@ function createMcpBridgeServer({ endpoint = resolveMcpEndpoint(), dispatch, netM
 }
 
 class McpBridgeClient {
-  constructor({ endpoint = resolveMcpEndpoint(), netModule = net, timeoutMs = 120000, maxMessageBytes = 8 * 1024 * 1024 } = {}) {
+  constructor({ endpoint = resolveMcpEndpoint(), token = '', scopes = [], netModule = net, timeoutMs = 120000, maxMessageBytes = 8 * 1024 * 1024 } = {}) {
     this.endpoint = endpoint; this.netModule = netModule; this.timeoutMs = timeoutMs; this.maxMessageBytes = maxMessageBytes;
+    this.token = String(token || ''); this.scopes = Array.isArray(scopes) ? [...scopes] : [];
     this.socket = null; this.connecting = null; this.nextId = 1; this.pending = new Map(); this.buffer = '';
   }
   async connect() {
@@ -102,7 +144,13 @@ class McpBridgeClient {
       const pending = this.pending.get(response.id);
       if (!pending) continue;
       this.pending.delete(response.id); clearTimeout(pending.timer);
-      if (response.error) pending.reject(new Error(String(response.error).slice(0, 1000)));
+      if (response.error) {
+        const error = typeof response.error === 'string'
+          ? new McpBridgeError('OPERATION_FAILED', response.error)
+          : new McpBridgeError(response.error.code, response.error.message,
+            { retryable: response.error.retryable, details: response.error.details });
+        pending.reject(error);
+      }
       else pending.resolve(response.result);
     }
   }
@@ -115,13 +163,14 @@ class McpBridgeClient {
     await this.connect();
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error('Scold bridge request timed out.')); }, this.timeoutMs);
+      const timer = setTimeout(() => { this.pending.delete(id);
+        reject(new McpBridgeError('REQUEST_TIMEOUT', 'Scold bridge request timed out.', { retryable: true })); }, this.timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
-      try { this.socket.write(JSON.stringify({ id, method, params }) + '\n'); }
+      try { this.socket.write(JSON.stringify({ id, method, params, token: this.token, scopes: this.scopes }) + '\n'); }
       catch (error) { clearTimeout(timer); this.pending.delete(id); reject(error); }
     });
   }
   close() { const socket = this.socket; this.onClose(new Error('Scold MCP bridge closed.')); socket?.destroy(); }
 }
 
-module.exports = { defaultMcpEndpoint, resolveMcpEndpoint, createMcpBridgeServer, McpBridgeClient };
+module.exports = { defaultMcpEndpoint, resolveMcpEndpoint, createMcpBridgeServer, McpBridgeClient, McpBridgeError, methodScopes };

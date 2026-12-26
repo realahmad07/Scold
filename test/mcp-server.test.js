@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { McpTaskManager } = require('../mcp-task-manager');
 const { registerScoldMcpTools } = require('../mcp-server');
+const { McpBridgeError } = require('../mcp-bridge');
 
 function fixture() {
   const started = [], cancelled = [], requests = [];
@@ -80,4 +81,23 @@ test('MCP tools expose safe task, workflow, app and open-window operations', asy
   const desktop = JSON.parse((await tools.get('scold_observe_desktop').handler({ request: 'where the Save button is' })).content[0].text);
   assert.equal(desktop.status, 'queued');
   assert.match(started.at(-1).prompt, /Use the Windows desktop to find and report where the Save button is in the selected app window or display/);
+});
+
+test('MCP tools return structured permission errors and validate screenshot results', async () => {
+  const tools = new Map();
+  const server = { registerTool: (name, config, handler) => tools.set(name, { config, handler }) };
+  const bridge = { request: async method => {
+    if (method === 'tasks.submit') throw new McpBridgeError('PERMISSION_DENIED', 'Task scope is disabled.',
+      { details: { requiredScope: 'task' } });
+    if (method === 'desktop.capture-window') return { mimeType: 'text/plain', data: 'not an image' };
+    return [];
+  } };
+  registerScoldMcpTools(server, bridge);
+  const denied = await tools.get('scold_submit_task').handler({ prompt: 'Open Notepad', mode: 'ask' });
+  assert.equal(denied.isError, true);
+  assert.equal(denied.structuredContent.error.code, 'PERMISSION_DENIED');
+  assert.deepEqual(denied.structuredContent.error.details, { requiredScope: 'task' });
+  const invalid = await tools.get('scold_capture_screenshot').handler({ windowId: 'window:1:test' });
+  assert.equal(invalid.isError, true);
+  assert.equal(invalid.structuredContent.error.code, 'INVALID_TOOL_RESULT');
 });
