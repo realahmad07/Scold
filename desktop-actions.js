@@ -66,6 +66,14 @@
         if (Number.isFinite(item.x) && Number.isFinite(item.y)) { action.x = Math.round(item.x); action.y = Math.round(item.y); }
         return action;
       }
+      if (item?.type === 'uia_scroll' && Number.isInteger(item.elementId) && item.elementId >= 0 && item.elementId < 60 &&
+          typeof item.expectedName === 'string' && item.expectedName.trim().length > 0 && item.expectedName.length <= 160 &&
+          ['up', 'down', 'left', 'right'].includes(item.direction) && Number.isInteger(item.amount) && item.amount >= 1 && item.amount <= 4 &&
+          optionalPoint(item, width, height)) {
+        const action = { type: 'uia_scroll', elementId: item.elementId, expectedName: item.expectedName, direction: item.direction, amount: item.amount };
+        if (Number.isFinite(item.x) && Number.isFinite(item.y)) { action.x = Math.round(item.x); action.y = Math.round(item.y); }
+        return action;
+      }
       if (item?.type === 'key' && keySet.has(String(item.key).toUpperCase())) return { type: 'key', key: String(item.key).toUpperCase() };
       if (item?.type === 'scroll' && ['up', 'down', 'left', 'right'].includes(item.direction) &&
         Number.isInteger(item.amount) && item.amount >= 1 && item.amount <= 4) {
@@ -104,6 +112,7 @@
     if (action.type === 'uia_click') return 'Use accessible control ' + action.expectedName;
     if (action.type === 'uia_type') return 'Set accessible control ' + action.expectedName;
     if (action.type === 'uia_select_text') return 'Select text in ' + action.expectedName;
+    if (action.type === 'uia_scroll') return 'Scroll ' + action.expectedName + ' ' + action.direction;
     if (action.type === 'key') return 'Press ' + action.key;
     if (action.type === 'scroll') return 'Scroll ' + action.direction;
     return 'Unsupported action';

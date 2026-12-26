@@ -354,6 +354,7 @@ internal static class FluffyDesktop
         if (strictBackground && action.type != "uia_click" && action.type != "uia_type")
             throw new InvalidOperationException("This action needs foreground input. Turn off strict background control to continue.");
         if (action.type == "uia_select_text") { Focus(); SelectAccessibleText(action); return; }
+        if (action.type == "uia_scroll") { Focus(); ScrollAccessible(action); return; }
         if (backgroundControl && action.type == "uia_click") { InvokeAccessible(action); return; }
         if (backgroundControl && action.type == "uia_type") { SetAccessibleValue(action); return; }
         Focus();
@@ -595,6 +596,34 @@ internal static class FluffyDesktop
         TextPatternRange[] selected = text.GetSelection();
         if (selected == null || selected.Length != 1 || selected[0].GetText(501) != action.text)
             throw new InvalidOperationException("The text selection could not be verified. Inspect the app before continuing.");
+    }
+    private static void ScrollAccessible(DesktopAction action)
+    {
+        if (action.amount < 1 || action.amount > 4) throw new InvalidOperationException("Unsupported scroll amount.");
+        bool vertical = action.direction == "up" || action.direction == "down";
+        bool horizontal = action.direction == "left" || action.direction == "right";
+        if (!vertical && !horizontal) throw new InvalidOperationException("Unsupported scroll direction.");
+        AutomationElement element = FindAccessible(action);
+        object pattern;
+        if (!element.TryGetCurrentPattern(ScrollPattern.Pattern, out pattern))
+            throw new InvalidOperationException("This control does not expose scrolling. Use a visible scroll gesture instead.");
+        ScrollPattern scroll = (ScrollPattern)pattern;
+        var before = scroll.Current;
+        if ((vertical && !before.VerticallyScrollable) || (horizontal && !before.HorizontallyScrollable))
+            throw new InvalidOperationException("This control cannot scroll in that direction.");
+        double initialPosition = vertical ? before.VerticalScrollPercent : before.HorizontalScrollPercent;
+        ScrollAmount step = action.direction == "up" || action.direction == "left" ? ScrollAmount.SmallDecrement : ScrollAmount.SmallIncrement;
+        CheckCancelled();
+        for (int i = 0; i < action.amount; i++)
+        {
+            CheckCancelled();
+            scroll.Scroll(horizontal ? step : ScrollAmount.NoAmount, vertical ? step : ScrollAmount.NoAmount);
+        }
+        Thread.Sleep(80);
+        var after = scroll.Current;
+        if (Math.Abs((vertical ? after.VerticalScrollPercent : after.HorizontalScrollPercent) -
+            initialPosition) < 0.001)
+            throw new InvalidOperationException("The scroll position did not change. The control may be at its limit.");
     }
     private static bool HasDetail(Bitmap image)
     {

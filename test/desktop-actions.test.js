@@ -50,3 +50,11 @@ test('text selection requires a named control and foreground input', () => {
   for (const invalid of [{ ...action, text: '' }, { ...action, text: 'x'.repeat(501) }, { ...action, expectedName: '' }, { ...action, x: 1600 }])
     assert.throws(() => DesktopActions.validateActions([invalid], 1600, 900));
 });
+
+test('accessible scrolling validates direction, amount and foreground scope', () => {
+  const action = { type: 'uia_scroll', elementId: 3, expectedName: 'Results', direction: 'down', amount: 2, x: 80, y: 90 };
+  assert.deepEqual(DesktopActions.validateActions([action], 1600, 900), [action]);
+  assert.match(DesktopActions.strictBackgroundIssue([action], []), /foreground/);
+  for (const invalid of [{ ...action, direction: 'next' }, { ...action, amount: 0 }, { ...action, amount: 5 }, { ...action, elementId: 60 }])
+    assert.throws(() => DesktopActions.validateActions([invalid], 1600, 900));
+});

@@ -22,6 +22,8 @@ Supported desktop actions include clicks, dragging, scrolling, text entry, commo
 
 In foreground control, Scold can select a unique exact phrase in a text control that exposes Windows TextPattern. It checks the selection after applying it. Repeated phrases and controls without selection support require a longer phrase or manual selection. Strict background control does not support text selection. To run the disposable Windows selection check after building the native helper, use `node scripts/smoke-text-selection.js --live`.
 
+Named containers that expose Windows ScrollPattern can also be scrolled in foreground control. Scold checks the scroll position afterward and reports when the container cannot move. Strict background mode does not support this action. Run `node scripts/smoke-accessible-scroll.js --live` after building the helper to check it against a disposable Windows list.
+
 When a visible operation is still loading, Scold can wait and capture a fresh view after 1, 2 and 4 seconds. Stop and redirect remain available during the wait. If loading persists, Scold pauses for inspection. Automatic sharing follows the existing selection for the current window.
 
 During analysis, Scold also checks small clusters of changed pixels in its local frame sample. This can detect a compact dialog or control change even when most of the window is unchanged. Isolated sample noise is ignored. A changed preview is checked again before input is dispatched. Small or low-contrast changes can still escape detection.
