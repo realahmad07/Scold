@@ -14,6 +14,21 @@ const oneOf = (value, choices) => choices.includes(value);
 function webUrl(value) {
   try { return ['http:', 'https:'].includes(new URL(value).protocol); } catch { return false; }
 }
+function validGmeetRead(args) {
+  const resource = String(args.query || 'conferenceRecords').trim();
+  let kind;
+  if (/^spaces\/[\w-]{1,128}$/.test(resource)) kind = 'space';
+  else if (resource === 'conferenceRecords') kind = 'records';
+  else if (/^conferenceRecords\/[\w-]{1,128}$/.test(resource)) kind = 'record';
+  else if (/^conferenceRecords\/[\w-]{1,128}\/participants$/.test(resource)) kind = 'participants';
+  else if (/^conferenceRecords\/[\w-]{1,128}\/transcripts$/.test(resource)) kind = 'transcripts';
+  else if (/^conferenceRecords\/[\w-]{1,128}\/transcripts\/[\w-]{1,128}(?:\/entries)?$/.test(resource)) kind = 'transcriptEntries';
+  else return false;
+  const list = ['records', 'participants', 'transcripts', 'transcriptEntries'].includes(kind);
+  if (args.pageToken != null && (!list || typeof args.pageToken !== 'string' || args.pageToken.length > 2000 ||
+    !/^[A-Za-z0-9_./+=-]*$/.test(args.pageToken))) return false;
+  return args.activeOnly == null || kind === 'participants' && typeof args.activeOnly === 'boolean';
+}
 function validStep(step) {
   if (!object(step) || !tools.has(step.tool) || !object(step.args)) return false;
   const a = step.args;
@@ -24,6 +39,8 @@ function validStep(step) {
       if (step.tool === 'connector_read') return (a.query == null || typeof a.query === 'string' &&
         a.query.length <= (a.name === 'gmeet' ? 256 : 2000)) &&
         (a.pageToken == null || typeof a.pageToken === 'string' && a.pageToken.length <= 2000) &&
+        (a.name !== 'gmeet' || validGmeetRead(a)) &&
+        (a.name === 'gmeet' || a.activeOnly == null) &&
         (a.name === 'teams'
           ? (a.joinUrl == null || typeof a.joinUrl === 'string' && a.joinUrl.length <= 2048) &&
             (a.meetingId == null || typeof a.meetingId === 'string' && a.meetingId.length <= 1800) &&

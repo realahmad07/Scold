@@ -66,12 +66,45 @@ test('connector read and write builders use fixed HTTPS service endpoints', () =
   const transcript = connectors.connectorRequest('gmeet', 'read', {
     query: 'conferenceRecords/record-1/transcripts/transcript-1', pageToken: 'next/token=='
   });
+  assert.equal(transcript.gmeetKind, 'transcriptEntries');
   assert.equal(new URL(transcript.url).pathname, '/v2/conferenceRecords/record-1/transcripts/transcript-1/entries');
   assert.equal(new URL(transcript.url).searchParams.get('pageSize'), '40');
   assert.equal(new URL(transcript.url).searchParams.get('pageToken'), 'next/token==');
+  const space = connectors.connectorRequest('gmeet', 'read', { query: 'spaces/abc-mnop-xyz' });
+  assert.equal(space.gmeetKind, 'space');
+  assert.equal(new URL(space.url).pathname, '/v2/spaces/abc-mnop-xyz');
+  assert.equal(new URL(space.url).search, '');
+  const records = connectors.connectorRequest('gmeet', 'read', { query: 'conferenceRecords' });
+  assert.equal(records.gmeetKind, 'records');
+  assert.equal(new URL(records.url).pathname, '/v2/conferenceRecords');
+  assert.equal(new URL(records.url).searchParams.get('pageSize'), '10');
+  const record = connectors.connectorRequest('gmeet', 'read', { query: 'conferenceRecords/record-1' });
+  assert.equal(record.gmeetKind, 'record');
+  assert.equal(new URL(record.url).pathname, '/v2/conferenceRecords/record-1');
+  const meetTranscriptList = connectors.connectorRequest('gmeet', 'read', { query: 'conferenceRecords/record-1/transcripts' });
+  assert.equal(meetTranscriptList.gmeetKind, 'transcripts');
+  assert.equal(new URL(meetTranscriptList.url).pathname, '/v2/conferenceRecords/record-1/transcripts');
+  assert.equal(new URL(meetTranscriptList.url).searchParams.get('pageSize'), '10');
+  const participants = connectors.connectorRequest('gmeet', 'read', {
+    query: 'conferenceRecords/record-1/participants', activeOnly: true, pageToken: 'next-page'
+  });
+  assert.equal(participants.gmeetKind, 'participants');
+  assert.equal(new URL(participants.url).pathname, '/v2/conferenceRecords/record-1/participants');
+  assert.equal(new URL(participants.url).searchParams.get('pageSize'), '100');
+  assert.equal(new URL(participants.url).searchParams.get('filter'), 'latest_end_time IS NULL');
+  assert.equal(new URL(participants.url).searchParams.get('pageToken'), 'next-page');
   assert.throws(() => connectors.connectorRequest('gmeet', 'write', { filename: 'notes.txt', text: 'x' }), /read-only/);
   assert.throws(() => connectors.connectorRequest('gmeet', 'read', { query: 'https://evil.test' }), /resource name/);
+  assert.throws(() => connectors.connectorRequest('gmeet', 'read', { query: 'spaces/abc-mnop-xyz', pageToken: 'next-page' }), /pageToken applies/);
+  assert.throws(() => connectors.connectorRequest('gmeet', 'read', { query: 'conferenceRecords', activeOnly: true }), /activeOnly applies/);
+  assert.throws(() => connectors.connectorRequest('gmeet', 'read', { query: 'conferenceRecords/record-1/participants', activeOnly: 'yes' }), /activeOnly must/);
   assert.equal(validStep({ tool: 'connector_read', args: { name: 'gmeet', query: 'conferenceRecords' } }), true);
+  assert.equal(validStep({ tool: 'connector_read', args: { name: 'gmeet', query: 'conferenceRecords/record-1/participants', activeOnly: true } }), true);
+  assert.equal(validStep({ tool: 'connector_read', args: { name: 'gmeet', query: 'conferenceRecords/record-1/participants', activeOnly: 'true' } }), false);
+  assert.equal(validStep({ tool: 'connector_read', args: { name: 'gmeet', query: 'spaces/abc-mnop-xyz', pageToken: 'next-page' } }), false);
+  assert.equal(validStep({ tool: 'connector_read', args: { name: 'gmeet', query: 'conferenceRecords', activeOnly: true } }), false);
+  assert.equal(validStep({ tool: 'connector_read', args: { name: 'gmeet', query: 'conferenceRecords/../private' } }), false);
+  assert.equal(validStep({ tool: 'connector_read', args: { name: 'gmail', activeOnly: true } }), false);
   assert.equal(validStep({ tool: 'connector_write', args: { name: 'gmeet', filename: 'x.txt', text: 'x' } }), false);
   const joinUrl = 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_test?context=secret';
   const lookup = connectors.connectorRequest('teams', 'read', { joinUrl });
@@ -107,8 +140,25 @@ test('connector IPC uses the encrypted token and reports HTTP errors without tok
   let status = 200;
   global.fetch = async (url, options) => {
     calls.push({ url, options });
+    const meetPath = new URL(url).pathname;
     const body = url.includes('meet.googleapis.com')
-      ? { transcriptEntries: [{ participant: 'participants/person-1', text: 'x'.repeat(20000), languageCode: 'en-US' }], nextPageToken: 'next-page' }
+      ? meetPath.startsWith('/v2/spaces/') ? { name: 'spaces/space-1', meetingCode: 'abc-mnop-xyz',
+        activeConference: { conferenceRecord: 'conferenceRecords/record-1' },
+        phoneAccess: [{ phoneNumber: '+15555550123', pin: '987654' }], gatewaySipAccess: [{ uri: 'private-sip', accessCode: '1234' }] }
+      : meetPath === '/v2/conferenceRecords' ? { conferenceRecords: [
+        { name: 'conferenceRecords/record-1', space: 'spaces/space-1', startTime: '2026-12-23T10:00:00Z', endTime: '2026-12-23T10:30:00Z' }
+      ], nextPageToken: 'record-page' }
+      : meetPath === '/v2/conferenceRecords/record-1' ? {
+        name: 'conferenceRecords/record-1', space: 'spaces/space-1', startTime: '2026-12-23T10:00:00Z', endTime: '2026-12-23T10:30:00Z'
+      }
+      : meetPath.endsWith('/participants') ? { participants: [
+        { name: 'conferenceRecords/record-1/participants/person-1', signedinUser: { displayName: 'Alex' }, earliestStartTime: '2026-12-23T10:00:00Z', latestEndTime: null },
+        { name: 'conferenceRecords/record-1/participants/person-2', anonymousUser: { displayName: 'Guest' }, earliestStartTime: '2026-12-23T10:01:00Z' }
+      ], nextPageToken: 'participant-page' }
+      : meetPath.endsWith('/transcripts') ? { transcripts: [
+        { name: 'conferenceRecords/record-1/transcripts/transcript-1', state: 'FILE_GENERATED', startTime: '2026-12-23T10:00:00Z', endTime: '2026-12-23T10:30:00Z' }
+      ], nextPageToken: 'transcript-page' }
+      : { transcriptEntries: [{ participant: 'participants/person-1', text: 'x'.repeat(20000), languageCode: 'en-US' }], nextPageToken: 'next-page' }
       : url.includes('?$filter=JoinWebUrl') ? { value: [{ id: 'meeting-1' }] }
       : url.endsWith('/transcripts?$top=10') ? { value: [{ id: 'transcript-1' }] }
       : { ok: true, messages: [] };
@@ -125,6 +175,30 @@ test('connector IPC uses the encrypted token and reports HTTP errors without tok
     assert.deepEqual(JSON.parse(result), { ok: true, messages: [] });
     assert.equal(calls[0].options.headers.Authorization, 'Bearer fixture-secret-token');
     assert.match(calls[0].url, /^https:\/\/slack\.com\//);
+    const space = JSON.parse(await handlers.get('fluffy:connectors:run')({}, 'gmeet', 'read', { query: 'spaces/abc-mnop-xyz' }));
+    assert.deepEqual(space, { name: 'spaces/space-1', meetingCode: 'abc-mnop-xyz', active: true,
+      conferenceRecord: 'conferenceRecords/record-1' });
+    assert.equal(JSON.stringify(space).includes('987654'), false);
+    assert.equal(JSON.stringify(space).includes('private-sip'), false);
+    const records = JSON.parse(await handlers.get('fluffy:connectors:run')({}, 'gmeet', 'read', { query: 'conferenceRecords' }));
+    assert.deepEqual(records, { conferenceRecords: [
+      { name: 'conferenceRecords/record-1', space: 'spaces/space-1', startTime: '2026-12-23T10:00:00Z', endTime: '2026-12-23T10:30:00Z' }
+    ], nextPageToken: 'record-page' });
+    const record = JSON.parse(await handlers.get('fluffy:connectors:run')({}, 'gmeet', 'read', { query: 'conferenceRecords/record-1' }));
+    assert.equal(record.name, 'conferenceRecords/record-1');
+    const meetTranscripts = JSON.parse(await handlers.get('fluffy:connectors:run')({}, 'gmeet', 'read', {
+      query: 'conferenceRecords/record-1/transcripts'
+    }));
+    assert.equal(meetTranscripts.transcripts[0].state, 'FILE_GENERATED');
+    const participants = JSON.parse(await handlers.get('fluffy:connectors:run')({}, 'gmeet', 'read', {
+      query: 'conferenceRecords/record-1/participants', activeOnly: true
+    }));
+    assert.deepEqual(participants, { participants: [
+      { name: 'conferenceRecords/record-1/participants/person-1', displayName: 'Alex', joinedAt: '2026-12-23T10:00:00Z', leftAt: '' },
+      { name: 'conferenceRecords/record-1/participants/person-2', displayName: 'Guest', joinedAt: '2026-12-23T10:01:00Z', leftAt: '' }
+    ], nextPageToken: 'participant-page' });
+    const participantsCall = calls.find(call => new URL(call.url).pathname.endsWith('/participants'));
+    assert.match(participantsCall.url, /filter=latest_end_time\+IS\+NULL/);
     const transcript = await handlers.get('fluffy:connectors:run')({}, 'gmeet', 'read', {
       query: 'conferenceRecords/record-1/transcripts/transcript-1'
     });
@@ -133,14 +207,18 @@ test('connector IPC uses the encrypted token and reports HTTP errors without tok
     assert.equal(normalized.entries[0].text.length, 4000);
     assert.equal(normalized.truncated, true);
     assert.equal(normalized.nextPageToken, 'next-page');
-    assert.equal(calls[1].options.headers.Authorization, 'Bearer fixture-meet-token');
-    assert.match(calls[1].url, /^https:\/\/meet\.googleapis\.com\/v2\/conferenceRecords\/record-1\/transcripts\/transcript-1\/entries/);
+    const meetCalls = calls.filter(call => new URL(call.url).hostname === 'meet.googleapis.com');
+    assert.equal(meetCalls.length, 6);
+    assert.ok(meetCalls.every(call => call.options.headers.Authorization === 'Bearer fixture-meet-token'));
+    assert.ok(meetCalls.some(call => new URL(call.url).pathname === '/v2/spaces/abc-mnop-xyz'));
+    assert.ok(meetCalls.some(call => new URL(call.url).pathname === '/v2/conferenceRecords/record-1/transcripts/transcript-1/entries'));
     const meeting = await handlers.get('fluffy:connectors:run')({}, 'teams', 'read', {
       joinUrl: 'https://teams.microsoft.com/l/meetup-join/meeting-1?context=secret'
     });
     assert.equal(JSON.parse(meeting).value[0].id, 'meeting-1');
-    assert.equal(calls[2].options.headers.Authorization, 'Bearer fixture-teams-token');
-    assert.match(calls[2].url, /^https:\/\/graph\.microsoft\.com\/v1\.0\/me\/onlineMeetings\?/);
+    const teamsCalls = calls.filter(call => new URL(call.url).hostname === 'graph.microsoft.com');
+    assert.equal(teamsCalls[0].options.headers.Authorization, 'Bearer fixture-teams-token');
+    assert.match(teamsCalls[0].url, /^https:\/\/graph\.microsoft\.com\/v1\.0\/me\/onlineMeetings\?/);
     const transcriptList = await handlers.get('fluffy:connectors:run')({}, 'teams', 'read', { meetingId: 'meeting-1' });
     assert.equal(JSON.parse(transcriptList).value[0].id, 'transcript-1');
     const transcriptContent = await handlers.get('fluffy:connectors:run')({}, 'teams', 'read', {
@@ -150,8 +228,9 @@ test('connector IPC uses the encrypted token and reports HTTP errors without tok
     assert.equal(vtt.contentType, 'text/vtt');
     assert.equal(vtt.transcript.length, 16000);
     assert.equal(vtt.truncated, true);
-    assert.equal(calls[4].options.headers.Accept, 'text/vtt');
-    assert.equal(calls[4].options.headers.Authorization, 'Bearer fixture-teams-token');
+    const teamsContentCall = calls.find(call => new URL(call.url).pathname.endsWith('/content'));
+    assert.equal(teamsContentCall.options.headers.Accept, 'text/vtt');
+    assert.equal(teamsContentCall.options.headers.Authorization, 'Bearer fixture-teams-token');
     status = 401;
     await assert.rejects(handlers.get('fluffy:connectors:run')({}, 'slack', 'read', { query: 'release' }), error => {
       assert.match(error.message, /HTTP 401/);

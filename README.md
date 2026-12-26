@@ -65,7 +65,7 @@ See [performance and decision quality](docs/performance.md) for measured benchma
 - Connect Codex, Claude Code, Cursor, or another MCP client to Scold's authenticated local stdio host. Submit and track tasks, cancel work, run saved workflows, search installed apps, and list open windows. Actions run in Scold's visible task runner and retain its approval and screen-sharing checks. See [MCP setup](docs/mcp.md).
 - Use Gmail, Google Calendar, Google Meet transcripts, Google Drive, Outlook, OneDrive, Teams, Slack, Notion and Dropbox from the connector panel. Google connectors can read data, create drafts, events and text files. Bring a service access token with the required permissions and use the connection test. Expired tokens need to be replaced.
 - Monitor upcoming Teams, Zoom and Meet links from connected calendars. Choose which Google Calendar or Outlook calendars Scold checks, then select **Open meeting** during its join window to launch the link. Scold does not yet join or speak as an AI participant. See [Meeting assistant](docs/meeting-assistant.md).
-- Retrieve Google Meet conference records and transcript entries when your token has the required Meet scope and the meeting generated a transcript. Transcript text is shown for review before it is shared with the configured model.
+- Look up a Google Meet space by meeting code, check whether a conference is active, and list participant metadata for an active conference. Scold also retrieves available conference records and transcript entries when your token has the required Meet scope. Transcript text is shown for review before it is shared with the configured model. Meet REST metadata does not provide live audio.
 - Look up an accessible Teams meeting from its link and retrieve an available post-meeting transcript with Microsoft Graph `OnlineMeetings.Read` and `OnlineMeetingTranscript.Read.All` delegated permissions. Scold previews transcript text before sharing it with the model. This does not join the meeting or handle live audio.
 - Start a new conversation from the sidebar and restore archived chats and unsent drafts from History. Settings → Local conversation data → Manage history clears conversations and chat archives. Spaces, drafts, activity, task checkpoints, model settings, API keys, and files are preserved.
 - Run scheduled cloud tasks, use Gmail and Calendar connectors, and delegate coordinated read-only workers. Control cloud tasks from Google Sheets on a phone. Optional hosted browser workspaces retain their profiles and results.
@@ -209,6 +209,8 @@ Replace bracketed details with your own topic, app, text, or file. For desktop w
 - “Read the transcript for this Teams meeting and summarize the decisions and action items: [meeting link].”
 - “Find the latest accessible Teams meeting transcript and list its follow-up tasks.”
 - “Find the Meet link for [event title] and open it.”
+- “Check whether Google Meet code [meeting code] is active and list the participants currently in the conference.”
+- “Find the available transcript for Google Meet code [meeting code] and summarize its decisions and action items.”
 - “Run my saved [skill name] workflow with [values].”
 - “Choose **Plan only** and show me the steps for [task] without running them.”
 - “When I say stop, stop the current task. Then wait for my next instruction.”

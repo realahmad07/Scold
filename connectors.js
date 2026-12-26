@@ -6,6 +6,7 @@ const { listMeetingCalendars } = require('./meeting-calendar');
 const names = ['gmail', 'gcalendar', 'gmeet', 'gdrive', 'outlook', 'onedrive', 'teams', 'slack', 'notion', 'dropbox'];
 const registry = Object.fromEntries(names.map(name => [name, {}]));
 const short = value => String(value || '').trim().slice(0, 2000);
+const bounded = (value, limit) => typeof value === 'string' ? value.slice(0, limit) : '';
 function connectorRequest(name, action, args = {}) {
   if (!names.includes(name) || !['read', 'write'].includes(action)) throw new Error('Unknown connector operation.');
   const query = short(args.query), enc = encodeURIComponent;
@@ -15,28 +16,33 @@ function connectorRequest(name, action, args = {}) {
   if (name === 'gmeet') {
     if (action !== 'read') throw new Error('Google Meet transcript access is read-only.');
     const resource = String(args.query || 'conferenceRecords').trim();
-    const segments = resource.split('/');
-    if (resource.length > 256 || segments[0] !== 'conferenceRecords' || segments.length > 5 ||
-      segments.slice(1).some((part, index) => index === 1 ? part !== 'transcripts' : index === 3 ? part !== 'entries' : !/^[\w-]{1,128}$/.test(part)))
-      throw new Error('Use a Google Meet conference record or transcript resource name.');
-    let path;
-    let pageSize = 10;
-    if (segments.length === 1) path = '/conferenceRecords';
-    else if (segments.length === 2) path = '/conferenceRecords/' + encodeURIComponent(segments[1]) + '/transcripts';
-    else if (segments.length === 3 && segments[2] === 'transcripts')
-      path = '/conferenceRecords/' + encodeURIComponent(segments[1]) + '/transcripts';
-    else if (segments.length === 4 && segments[2] === 'transcripts') {
-      path = '/conferenceRecords/' + encodeURIComponent(segments[1]) + '/transcripts/' + encodeURIComponent(segments[3]) + '/entries';
-      pageSize = 40;
-    } else if (segments.length === 5 && segments[2] === 'transcripts' && segments[4] === 'entries') {
-      path = '/conferenceRecords/' + encodeURIComponent(segments[1]) + '/transcripts/' + encodeURIComponent(segments[3]) + '/entries';
-      pageSize = 40;
-    } else throw new Error('Use a Google Meet conference record or transcript resource name.');
+    if (resource.length > 256) throw new Error('Use a Google Meet space or conference resource name.');
+    let path, gmeetKind, pageSize = 10;
+    let match = resource.match(/^spaces\/([\w-]{1,128})$/);
+    if (match) { path = '/spaces/' + encodeURIComponent(match[1]); gmeetKind = 'space'; }
+    else if (resource === 'conferenceRecords') { path = '/conferenceRecords'; gmeetKind = 'records'; }
+    else if ((match = resource.match(/^conferenceRecords\/([\w-]{1,128})$/))) {
+      path = '/conferenceRecords/' + encodeURIComponent(match[1]); gmeetKind = 'record';
+    } else if ((match = resource.match(/^conferenceRecords\/([\w-]{1,128})\/participants$/))) {
+      path = '/conferenceRecords/' + encodeURIComponent(match[1]) + '/participants'; gmeetKind = 'participants'; pageSize = 100;
+    } else if ((match = resource.match(/^conferenceRecords\/([\w-]{1,128})\/transcripts$/))) {
+      path = '/conferenceRecords/' + encodeURIComponent(match[1]) + '/transcripts'; gmeetKind = 'transcripts';
+    } else if ((match = resource.match(/^conferenceRecords\/([\w-]{1,128})\/transcripts\/([\w-]{1,128})(?:\/entries)?$/))) {
+      path = '/conferenceRecords/' + encodeURIComponent(match[1]) + '/transcripts/' + encodeURIComponent(match[2]) + '/entries';
+      gmeetKind = 'transcriptEntries'; pageSize = 40;
+    } else throw new Error('Use spaces/{meetingCode}, conferenceRecords, or a conference record participants or transcript resource name.');
     const pageToken = String(args.pageToken || '').trim();
     if (pageToken && (pageToken.length > 2000 || !/^[A-Za-z0-9_./+=-]+$/.test(pageToken)))
       throw new Error('Invalid Google Meet page token.');
-    return { url: 'https://meet.googleapis.com/v2' + path + '?pageSize=' + pageSize +
-      (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '') };
+    if (args.activeOnly != null && typeof args.activeOnly !== 'boolean') throw new Error('activeOnly must be true or false.');
+    if (args.activeOnly != null && gmeetKind !== 'participants') throw new Error('activeOnly applies to participant lists.');
+    if (pageToken && !['records', 'participants', 'transcripts', 'transcriptEntries'].includes(gmeetKind))
+      throw new Error('pageToken applies only to Google Meet list resources.');
+    const params = new URLSearchParams();
+    if (['records', 'participants', 'transcripts', 'transcriptEntries'].includes(gmeetKind)) params.set('pageSize', String(pageSize));
+    if (pageToken) params.set('pageToken', pageToken);
+    if (args.activeOnly === true) params.set('filter', 'latest_end_time IS NULL');
+    return { url: 'https://meet.googleapis.com/v2' + path + (params.size ? '?' + params.toString() : ''), gmeetKind };
   }
   if (name === 'teams' && action === 'read') {
     if (args.joinUrl) {
@@ -155,23 +161,47 @@ function registerConnectors(directory, openExternal = async () => {}, meetingSet
     const text = await response.text();
     let result; try { result = JSON.parse(text); } catch { result = text; }
     if (result?.ok === false) throw new Error(name + ' could not complete the request.');
-    if (name === 'gmeet' && action === 'read' && Array.isArray(result?.transcriptEntries)) {
-      let remaining = 10000, truncated = false;
-      const entries = result.transcriptEntries.slice(0, 40).map(item => {
-        const source = String(item?.text || '');
-        const content = source.slice(0, Math.min(4000, remaining));
-        remaining -= content.length;
-        if (content.length < source.length) truncated = true;
-        return {
-          participant: String(item?.participant || '').slice(0, 160),
-          text: content,
-          languageCode: String(item?.languageCode || '').slice(0, 40),
-          startTime: String(item?.startTime || '').slice(0, 40),
-          endTime: String(item?.endTime || '').slice(0, 40)
-        };
-      });
-      if (result.transcriptEntries.length > entries.length) truncated = true;
-      return JSON.stringify({ entries, nextPageToken: result.nextPageToken || null, truncated });
+    if (name === 'gmeet' && action === 'read') {
+      if (request.gmeetKind === 'space') {
+        const active = result?.activeConference;
+        return JSON.stringify({ name: bounded(result?.name, 180), meetingCode: bounded(result?.meetingCode, 128),
+          active: !!active, conferenceRecord: bounded(active?.conferenceRecord, 180) });
+      }
+      if (request.gmeetKind === 'participants' && Array.isArray(result?.participants)) {
+        const participants = result.participants.slice(0, 100).map(item => ({
+          name: bounded(item?.name, 180),
+          displayName: bounded(item?.signedinUser?.displayName || item?.anonymousUser?.displayName || item?.phoneUser?.displayName, 160),
+          joinedAt: bounded(item?.earliestStartTime, 40), leftAt: bounded(item?.latestEndTime, 40)
+        }));
+        return JSON.stringify({ participants, nextPageToken: bounded(result.nextPageToken, 2000) || null });
+      }
+      if (request.gmeetKind === 'records' && Array.isArray(result?.conferenceRecords)) {
+        const conferenceRecords = result.conferenceRecords.slice(0, 40).map(item => ({ name: bounded(item?.name, 180),
+          space: bounded(item?.space, 180), startTime: bounded(item?.startTime, 40), endTime: bounded(item?.endTime, 40) }));
+        return JSON.stringify({ conferenceRecords, nextPageToken: bounded(result.nextPageToken, 2000) || null });
+      }
+      if (request.gmeetKind === 'record' && result && typeof result === 'object')
+        return JSON.stringify({ name: bounded(result.name, 180), space: bounded(result.space, 180),
+          startTime: bounded(result.startTime, 40), endTime: bounded(result.endTime, 40) });
+      if (request.gmeetKind === 'transcripts' && Array.isArray(result?.transcripts)) {
+        const transcripts = result.transcripts.slice(0, 40).map(item => ({ name: bounded(item?.name, 240),
+          state: bounded(item?.state, 40), startTime: bounded(item?.startTime, 40), endTime: bounded(item?.endTime, 40) }));
+        return JSON.stringify({ transcripts, nextPageToken: bounded(result.nextPageToken, 2000) || null });
+      }
+      if (request.gmeetKind === 'transcriptEntries' && (Array.isArray(result?.entries) || Array.isArray(result?.transcriptEntries))) {
+        const sourceEntries = Array.isArray(result.entries) ? result.entries : result.transcriptEntries;
+        let remaining = 10000, truncated = sourceEntries.length > 40;
+        const entries = sourceEntries.slice(0, 40).map(item => {
+          const rawText = typeof item?.text === 'string' ? item.text : '';
+          const source = bounded(rawText, 4000);
+          const content = source.slice(0, remaining);
+          remaining -= content.length;
+          if (source.length < rawText.length || content.length < source.length) truncated = true;
+          return { participant: bounded(item?.participant, 180), text: content,
+            languageCode: bounded(item?.languageCode, 40), startTime: bounded(item?.startTime, 40), endTime: bounded(item?.endTime, 40) };
+        });
+        return JSON.stringify({ entries, nextPageToken: bounded(result.nextPageToken, 2000) || null, truncated });
+      }
     }
     if (name === 'teams' && action === 'read' && args?.meetingId && args?.transcriptId && typeof result === 'string') {
       const transcript = result.slice(0, 16000);
