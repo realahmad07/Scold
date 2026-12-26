@@ -292,7 +292,8 @@
     </select></label><label>Access token<input id="connector-token" type="password" autocomplete="off" required></label>
     <button id="connector-save" type="submit">Save connector token</button><button id="connector-test" type="button">Test saved connection</button></form><p id="connector-status" role="status"></p>
     <h3>Meeting calendar monitor</h3>
-    <p>Check accessible Google Calendar and Outlook calendars every minute while Scold is open. During a meeting's join window, open its validated Teams, Zoom or Meet link from this list. Scold does not yet join as an AI participant or handle meeting audio.</p>
+    <p>Check selected Google Calendar and Outlook calendars every minute while Scold is open. By default, all calendars available to the connected accounts are included. Choose specific calendars to limit monitoring. During a meeting's join window, open its validated Teams, Zoom or Meet link from this list. Scold does not yet join as an AI participant or handle meeting audio.</p>
+    <button id="meeting-select-calendars" type="button">Choose calendars</button><div id="meeting-calendar-choices"></div>
     <button id="meeting-start" type="button">Start monitoring</button>
     <button id="meeting-stop" type="button">Stop monitoring</button>
     <button id="meeting-refresh" type="button">Refresh meetings</button>

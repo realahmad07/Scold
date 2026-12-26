@@ -8,7 +8,7 @@ For Teams, Scold can resolve an HTTPS `teams.microsoft.com` meeting link, list i
 
 ## Calendar monitor
 
-Open **Agent memory and tasks → Meeting calendar monitor** and select **Start monitoring**. While Scold is open, it checks accessible Google Calendar and Outlook calendars once per minute for meetings in the next 23 hours, including meetings already in progress. It expands recurring events, follows bounded pages and reports connection failures. Calendar discovery refreshes every ten minutes and falls back to the default calendar if discovery fails. Select **Stop monitoring** to cancel a refresh and clear the displayed results. Monitoring starts again only when selected.
+Open **Agent memory and tasks → Meeting calendar monitor** and select **Choose calendars** to limit monitoring to specific Google Calendar or Outlook calendars. Until you save a selection, all calendars available to each connected account are included. The selected IDs are stored in the local agent settings; Scold does not save calendar event descriptions or join URLs there. Start monitoring to check the selected calendars once per minute for meetings in the next 23 hours, including meetings already in progress. It expands recurring events, follows bounded pages and reports connection failures. Calendar discovery refreshes every ten minutes. If a saved selection cannot be verified, Scold skips that provider rather than falling back to a different calendar. Select **Stop monitoring** to cancel a refresh and clear the displayed results. Monitoring starts again only when selected.
 
 `meeting-candidates.js` identifies supported meeting links and filters cancelled, expired and all-day events. `meeting-calendar.js` reads the calendar windows and `meeting-monitor.js` manages refresh and status. The interface receives titles, providers and times. Join URLs stay in the temporary processing path and are omitted from monitor results. Zoom links can contain access codes.
 
@@ -26,9 +26,8 @@ During the 60-second pre-start window and while the meeting is in progress, sele
 
 ## Remaining architecture
 
-1. Add a calendar selection interface for users who want to limit monitoring to particular calendars.
-2. Implement platform adapters that own joining, leaving, connection state and media ingress and egress. Guard duplicate joins and expose unsupported states.
-3. Route streaming speech recognition and speech output through the adapter. Announce Scold as an AI assistant and follow editable meeting rules. Honor mute, leave and stop immediately.
-4. Verify joins and delivered responses through platform events. Hand off commitments outside the configured rules. Retain transcripts only under an explicit retention setting.
+1. Implement platform adapters that own joining, leaving, connection state and media ingress and egress. Guard duplicate joins and expose unsupported states.
+2. Route streaming speech recognition and speech output through the adapter. Announce Scold as an AI assistant and follow editable meeting rules. Honor mute, leave and stop immediately.
+3. Verify joins and delivered responses through platform events. Hand off commitments outside the configured rules. Retain transcripts only under an explicit retention setting.
 
 Use platform test tenants and synthetic events first. Measure join success, time to first audible response, transcription accuracy, interruption time and recovery from disconnects. Test waiting rooms, host admission, duplicate refreshes, recurring events and network loss. Live attendance requires platform setup beyond the Groq key.

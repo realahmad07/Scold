@@ -93,6 +93,37 @@
       list.append(row);
     }
   }
+  el('meeting-select-calendars').onclick = handle(async () => {
+    const providers = await window.fluffy.meetings('calendars');
+    const area = el('meeting-calendar-choices'); area.replaceChildren();
+    const names = { gcalendar: 'Google Calendar', outlook: 'Outlook calendar' };
+    if (!providers.length) {
+      area.textContent = 'Connect Google Calendar or Outlook first.';
+      return;
+    }
+    for (const provider of providers) {
+      const group = document.createElement('fieldset'), legend = document.createElement('legend');
+      legend.textContent = names[provider.provider] || provider.provider; group.append(legend);
+      if (provider.error) { const note = document.createElement('p'); note.textContent = provider.error; group.append(note); }
+      for (const calendar of provider.calendars) {
+        const label = document.createElement('label'), input = document.createElement('input');
+        input.type = 'checkbox'; input.checked = calendar.selected; input.value = calendar.id;
+        input.dataset.meetingCalendarProvider = provider.provider;
+        label.append(input, document.createTextNode(' ' + calendar.name + (calendar.primary ? ' · Primary' : '')));
+        group.append(label);
+      }
+      area.append(group);
+    }
+    area.append(button('Save calendar selection', handle(async () => {
+      const selection = {};
+      for (const provider of providers) if (!provider.error)
+        selection[provider.provider] = [...area.querySelectorAll('input[data-meeting-calendar-provider="' + provider.provider + '"]:checked')].map(input => input.value);
+      await window.fluffy.meetings('select-calendars', selection);
+      area.replaceChildren();
+      status('Calendar selection saved.');
+      renderMeetings(await window.fluffy.meetings('status'));
+    })));
+  });
   for (const action of ['start', 'stop', 'refresh']) {
     el('meeting-' + action).onclick = handle(async () => renderMeetings(await window.fluffy.meetings(action)));
   }

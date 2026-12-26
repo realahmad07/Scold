@@ -87,7 +87,10 @@ registerMcpTaskUpdates(ipcMain, { getWindow: () => agentWindow, getTaskManager: 
 let mcpBridge = null;
 const plugins = loadBundledPlugins();
 registerPlugins(ipcMain, plugins);
-const getConnectorNames = registerConnectors(app.getPath('userData'), url => shell.openExternal(url));
+const getConnectorNames = registerConnectors(app.getPath('userData'), url => shell.openExternal(url), {
+  getSelections: () => agentState.data.preferences.meetingCalendars || {},
+  saveSelections: selections => { agentState.data.preferences.meetingCalendars = selections; agentState.save(); }
+});
 const modelClient = require('./model-client');
 modelClient.setModelObserver(metric => agentState.recordMetric(metric));
 modelClient.setFallbackKeyProvider(provider => providerKeys.read(provider));

@@ -2,7 +2,7 @@
 const { ipcMain, safeStorage, app, net } = require('electron');
 const { ProviderKeys } = require('./provider-keys');
 const { MeetingMonitor } = require('./meeting-monitor');
-const { discoverMeetingCalendars } = require('./meeting-calendar');
+const { listMeetingCalendars } = require('./meeting-calendar');
 const names = ['gmail', 'gcalendar', 'gmeet', 'gdrive', 'outlook', 'onedrive', 'teams', 'slack', 'notion', 'dropbox'];
 const registry = Object.fromEntries(names.map(name => [name, {}]));
 const short = value => String(value || '').trim().slice(0, 2000);
@@ -117,9 +117,10 @@ function connectorRequest(name, action, args = {}) {
       'Dropbox-API-Arg': JSON.stringify({ path: '/' + filename, mode: 'add', autorename: false }) } };
   throw new Error('Unsupported connector operation.');
 }
-function registerConnectors(directory, openExternal = async () => {}) {
+function registerConnectors(directory, openExternal = async () => {}, meetingSettings = {}) {
   const keys = new ProviderKeys(directory, safeStorage, registry);
-  const monitor = new MeetingMonitor({ configured: name => keys.configured(name), discover: discoverMeetingCalendars,
+  const monitor = new MeetingMonitor({ configured: name => keys.configured(name), discover: listMeetingCalendars,
+    getSelections: meetingSettings.getSelections, saveSelections: meetingSettings.saveSelections,
     fetchPage: async (name, request, signal) => {
       const token = await keys.read(name);
       const fetcher = app.isReady() ? net.fetch.bind(net) : fetch;
@@ -132,6 +133,8 @@ function registerConnectors(directory, openExternal = async () => {}) {
   ipcMain.handle('fluffy:meetings:start', () => monitor.start());
   ipcMain.handle('fluffy:meetings:stop', () => monitor.stop());
   ipcMain.handle('fluffy:meetings:refresh', () => monitor.refresh());
+  ipcMain.handle('fluffy:meetings:calendars', () => monitor.calendarOptions());
+  ipcMain.handle('fluffy:meetings:select-calendars', (_event, selection) => monitor.selectCalendars(selection));
   ipcMain.handle('fluffy:meetings:open', async (_event, id) => {
     const meeting = monitor.getJoinTarget(id);
     if (!meeting) throw new Error('This meeting is not in its join window. Refresh the calendar and try again.');

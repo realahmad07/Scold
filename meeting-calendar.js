@@ -41,11 +41,11 @@ async function readMeetingCalendar(provider, from, until, fetchPage, signal, cal
   throw new Error('Calendar result exceeded the page limit.');
 }
 
-async function discoverMeetingCalendars(provider, fetchPage, signal) {
+async function listMeetingCalendars(provider, fetchPage, signal) {
   if (!['gcalendar', 'outlook'].includes(provider)) throw new Error('Unsupported calendar.');
   const base = provider === 'gcalendar' ? 'https://www.googleapis.com/calendar/v3/users/me/calendarList' :
     'https://graph.microsoft.com/v1.0/me/calendars';
-  const ids = new Set(), pages = new Set();
+  const calendars = new Map(), pages = new Set();
   let page = null;
   for (let i = 0; i < 8; i++) {
     if (signal?.aborted) throw new Error('Calendar refresh cancelled.');
@@ -63,15 +63,23 @@ async function discoverMeetingCalendars(provider, fetchPage, signal) {
     if (!Array.isArray(items)) throw new Error('Invalid calendar list.');
     for (const item of items) {
       if (!item?.id || item.deleted || item.hidden || (provider === 'gcalendar' && item.accessRole === 'freeBusyReader')) continue;
-      ids.add(String(item.id));
-      if (ids.size > 30) throw new Error('Calendar list exceeds the monitoring limit.');
+      const id = String(item.id).slice(0, 512);
+      if (!id || calendars.has(id)) continue;
+      calendars.set(id, { id, name: String(item.summary || item.name || (item.primary || item.isDefaultCalendar ? 'Primary calendar' : 'Calendar'))
+        .replace(/[\r\n\t]+/g, ' ').trim().slice(0, 160) || 'Calendar',
+        primary: item.primary === true || item.isDefaultCalendar === true });
+      if (calendars.size > 30) throw new Error('Calendar list exceeds the monitoring limit.');
     }
     page = provider === 'gcalendar' ? data.nextPageToken : data['@odata.nextLink'];
-    if (!page) return [...ids];
+    if (!page) return [...calendars.values()];
     if (typeof page !== 'string' || pages.has(page)) throw new Error('Calendar list did not advance.');
     pages.add(page);
   }
   throw new Error('Calendar list exceeded the page limit.');
 }
 
-module.exports = { calendarRequest, readMeetingCalendar, discoverMeetingCalendars };
+async function discoverMeetingCalendars(provider, fetchPage, signal) {
+  return (await listMeetingCalendars(provider, fetchPage, signal)).map(calendar => calendar.id);
+}
+
+module.exports = { calendarRequest, readMeetingCalendar, discoverMeetingCalendars, listMeetingCalendars };
