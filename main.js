@@ -130,6 +130,11 @@ function compactBounds() {
     y: Math.max(area.y + 16, area.y + area.height - height - 18)
   };
 }
+// These windows hold the preload bridge, so they must never load outside content.
+app.on('web-contents-created', (_event, contents) => {
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-navigate', (event, url) => { if (url !== contents.getURL()) event.preventDefault(); });
+});
 function createAgentWindow() {
   const titleBarOptions = process.platform === 'win32' || process.platform === 'linux'
     ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#ffffff', symbolColor: '#5f5f67', height: 56 } }
@@ -153,6 +158,15 @@ function createAgentWindow() {
     try { stopWindowsVoice(); } catch {}
     agentWindow?.webContents.send('fluffy:voice:shutdown');
     if (!quitting) { event.preventDefault(); agentWindow.hide(); }
+  });
+  // Reload a crashed chat window. Saved checkpoints then offer the task for review.
+  let lastCrash = 0;
+  agentWindow.webContents.on('render-process-gone', (_event, details) => {
+    if (quitting || details.reason === 'clean-exit' || !agentWindow || agentWindow.isDestroyed()) return;
+    const repeated = Date.now() - lastCrash < 60000;
+    lastCrash = Date.now();
+    if (repeated) dialog.showErrorBox('Scold’s chat window stopped', 'It closed twice within a minute (' + details.reason + '). Quit Scold from the tray and open it again.');
+    else agentWindow.reload();
   });
   agentWindow.on('closed', () => { agentWindow = null; });
 }
@@ -373,6 +387,16 @@ async function dispatchMcpBridge(method, params = {}) {
   throw new Error('Unknown Scold bridge operation.');
 }
 
+// Problems that limit a feature without preventing Scold from being used.
+const startupNotices = [];
+function showStartupNotices() {
+  if (!startupNotices.length) return;
+  const text = startupNotices.join('\n');
+  console.error('Scold startup: ' + text);
+  tray?.setToolTip(('Scold: ' + startupNotices[0]).slice(0, 120));
+  if (process.platform === 'win32') tray?.displayBalloon({ iconType: 'warning', title: 'Scold started with a problem', content: text.slice(0, 250) });
+}
+
 async function startMcpBridge() {
   if (mcpBridge) return;
   const bridge = createMcpBridgeServer({ endpoint: resolveMcpEndpoint(), dispatch: dispatchMcpBridge,
@@ -458,13 +482,19 @@ else {
       showAgent(); // Removes the legacy renderer chat keys after the database is committed.
     }
     createTray(); createCompanion();
-    await startMcpBridge();
+    // MCP is an optional integration. A busy pipe must not stop the app from opening.
+    try { await startMcpBridge(); }
+    catch (error) { startupNotices.push('MCP tools are unavailable: ' + String(error.message || error).slice(0, 160)); }
+    if (agentState.damagedCopy) startupNotices.push('Saved memory and skills could not be read, so Scold started with empty ones. The damaged file was kept as ' + path.basename(agentState.damagedCopy) + '.');
     if (process.platform === 'win32') void warmAppCatalog().catch(() => {});
     if (app.isPackaged) setTimeout(() => autoUpdater.checkForUpdates().catch(error =>
       agentWindow?.webContents.send('fluffy:updates:status', { text: 'Update check failed: ' + String(error.message || 'network error').slice(0, 180) })), 8000);
-    globalShortcut.register('Control+Shift+Space', () => showAgent());
-    globalShortcut.register('Control+Shift+D', () => showAgent(true));
-    globalShortcut.register('Control+Shift+Backspace', () => agentWindow?.webContents.send('fluffy:agent:stop'));
+    const shortcuts = { 'Control+Shift+Space': ['open Scold', () => showAgent()], 'Control+Shift+D': ['start voice typing', () => showAgent(true)],
+      'Control+Shift+Backspace': ['stop a task', () => agentWindow?.webContents.send('fluffy:agent:stop')] };
+    for (const [keys, [purpose, run]] of Object.entries(shortcuts)) {
+      if (!globalShortcut.register(keys, run)) startupNotices.push('Another app uses ' + keys.replaceAll('Control', 'Ctrl') + ', so it will not ' + purpose + '. Use the tray menu instead.');
+    }
+    showStartupNotices();
   }).catch(error => {
     if (packagedSmokePhase || mcpSmokeProfileArgument) {
       console.error((packagedSmokePhase ? 'SCOLD_INSTALLED_SMOKE_FAILED ' : 'SCOLD_MCP_SMOKE_FAILED ') + String(error.message || error).slice(0, 240));
@@ -475,7 +505,19 @@ else {
     app.quit();
   });
   app.on('before-quit', () => { quitting = true; try { agentState.flushMetrics(); } catch {} });
-  app.on('will-quit', () => { stopWindowsVoice(); stopSpeech(); globalShortcut.unregisterAll(); tray?.destroy(); chatStore?.close(); closeManagedBrowsers?.(); mcpBridge?.close().catch(() => {}); });
+  let browsersClosed = false;
+  app.on('will-quit', event => {
+    // Give the background browser a moment to close, or it would outlive Scold unseen.
+    const closing = browsersClosed ? null : closeManagedBrowsers();
+    browsersClosed = true;
+    if (closing) {
+      event.preventDefault();
+      // Quit again from a later task: Electron ignores a request made while quitting.
+      Promise.race([closing.catch(() => {}), new Promise(resolve => setTimeout(resolve, 2000))]).then(() => setTimeout(() => app.quit(), 0));
+      return;
+    }
+    stopWindowsVoice(); stopSpeech(); globalShortcut.unregisterAll(); tray?.destroy(); chatStore?.close(); mcpBridge?.close().catch(() => {});
+  });
   app.on('window-all-closed', () => {});
 }
 

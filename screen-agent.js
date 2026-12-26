@@ -1,6 +1,8 @@
 // Each round requires a fresh preview and the user's permission to share it.
 let activeScreenTask = null;
 let lastLocalScreenAction = null;
+// Up to three changed samples in a 256 by 160 preview is rendering noise.
+const UNCHANGED_PREVIEW = 3.5 / (256 * 160);
 
 function screenTaskCheckpointKey(spaceId = 'personal') {
   return 'fluffy-screen-task:' + String(spaceId || 'personal');
@@ -474,7 +476,7 @@ async function previewScreenRound(task) {
       return;
     }
     const difference = globalThis.ScoldFrames?.frameDifference(task.lastSignature, signature);
-    task.unchanged = difference != null ? difference < 0.012 : !!task.lastImage && task.lastImage === capture.image;
+    task.unchanged = difference != null ? difference < UNCHANGED_PREVIEW : !!task.lastImage && task.lastImage === capture.image;
     if (task.unchanged) task.progress.push('The previous action produced no visible screen change. Choose a different approach and inspect the current image.');
     else { task.lastImage = null; task.recoveryAttempts = 0; task.frameRetries = 0; }
     if (task.stopped) return finishScreenTask(task, 'Task stopped.');
@@ -607,8 +609,8 @@ async function previewScreenRound(task) {
           return previewScreenRound(task);
         }
         const plan = readScreenPlan(result.output, capture, task.backgroundControl);
-        const signature = JSON.stringify(plan.actions);
-        if (task.unchanged && plan.actions.length && signature === task.lastActionSignature) {
+        const actionSignature = JSON.stringify(plan.actions);
+        if (task.unchanged && plan.actions.length && actionSignature === task.lastActionSignature) {
           if ((task.recoveryAttempts || 0) >= 2) return pauseForManualControl(task, 'The screen did not change after repeated attempts. Review the current app before continuing.', false);
           task.recoveryAttempts = (task.recoveryAttempts || 0) + 1;
           task.progress.push('Skipped a repeated action on an unchanged screen. Replan with a different visible target.');
@@ -704,7 +706,7 @@ async function previewScreenRound(task) {
           answer.textContent = 'Running the proposed steps…';
           task.lastImage = capture.image;
           task.lastSignature = signature;
-          task.lastActionSignature = signature;
+          task.lastActionSignature = actionSignature;
           const stopRunning = document.createElement('button');
           stopRunning.type = 'button'; stopRunning.textContent = 'Stop after this step';
           stopRunning.onclick = () => { task.stopped = true; cancelScreenExecution(task); stopRunning.disabled = true; stopRunning.textContent = 'Stopping…'; };

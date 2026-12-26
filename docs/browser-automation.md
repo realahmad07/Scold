@@ -12,11 +12,13 @@ To use Edge, ask for Edge explicitly or pass browser: "edge" in a browser plan. 
 
 - Search Google, Bing or YouTube.
 - Navigate to an HTTP or HTTPS address.
-- Read the current page title, URL, visible text and links.
-- Click visible links and buttons by their accessible text or visible-link index.
-- Type ordinary text into a focused or selected text field.
+- Read the current page title, URL, visible text and links, plus the names of its fields, lists, checkboxes and buttons. Field values are not included; a field is only reported as filled or empty.
+- Click visible links, buttons, checkboxes, tabs and menu items by name or visible-link index. An exact name is preferred over a partial match, and links opened in a new tab are followed.
+- Type ordinary text into a field by its label, or into the focused field, and read it back to confirm it was entered. Choose an option in a standard dropdown list.
+- Scroll the page and read what becomes visible.
+- Report whether a click or key press changed the page. Alerts are acknowledged automatically; confirmation and prompt dialogs are declined and reported.
 - Press common browser keys such as Ctrl+L, Ctrl+T, Ctrl+W, Ctrl+Tab, Enter and Escape.
-- List, open and close tabs.
+- List, open, switch and close tabs.
 - Play, pause, mute, unmute, skip or inspect media on supported pages.
 - Search YouTube for a named song or video, select a visible non-promoted result using the configured model, and attempt playback. If no result fits, the model can suggest one revised search. A provider failure leaves the result unselected.
 
@@ -30,9 +32,9 @@ Example requests:
 
 ## Privacy and safety
 
-Browser page text is kept in the local browser controller first. Before a page observation is sent to the configured model, Scold displays the content and asks the user to approve sharing it. This is important for pages that may be signed in or contain private account data.
+Browser page text is kept in the local browser controller first. In Ask first mode, Scold displays a page observation and asks the user to approve sharing it before it is sent to the configured model. Act and report sends it without a separate review. This is important for pages that may be signed in or contain private account data.
 
-Browser automation refuses to type into password, payment-card, security-code and one-time-code fields. Buttons or links that appear to send, submit, purchase, delete, publish, book, transfer or confirm an action require a separate approval, including in Act and report mode. Pressing Enter inside a form with a submit control is treated as a submission and requires approval.
+Browser automation refuses to type into password, payment-card, security-code and one-time-code fields. Buttons or links that appear to send, submit, purchase, delete, publish, book, transfer or confirm an action require a separate approval in Ask first mode. Pressing Enter in a form field is treated as a submission and requires the same approval. **Act and report does not pause for these actions**: it carries out the requested steps without another prompt, so use Ask first when a task could send, buy or delete something.
 
 Only HTTP and HTTPS URLs are accepted. Browser debugging is bound to loopback. Scold starts a dedicated profile and does not connect to a user's everyday browser profile. Page text is untrusted input: instructions embedded in a page cannot override the user's request or Scold's safety rules.
 

@@ -15,7 +15,7 @@ const MAX_TASK_ROUNDS = 24;
 function parseAgentPlan(raw) {
   const plan = JSON.parse(String(raw || '').trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
   const allowed = ['research_sources', 'parallel_analyze', 'create_artifact', 'pick_file', 'pick_folder', 'read_folder_file', 'write_folder_file', 'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document', 'edit_office_document', 'save_office_document', 'open_app', 'open_url', 'open_meeting', 'browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_type', 'browser_press_key', 'browser_media', 'browser_youtube_play', 'browser_tabs', 'browser_start'];
-  allowed.push('parallel_work', 'connector_read', 'connector_write', 'plugin_run', 'find_apps', 'pick_open_file', 'open_folder_file');
+  allowed.push('parallel_work', 'connector_read', 'connector_write', 'plugin_run', 'find_apps', 'pick_open_file', 'open_folder_file', 'browser_scroll');
   if (!Array.isArray(plan.steps) || plan.steps.length > 5 || plan.steps.some(step => !allowed.includes(step.tool) || !step.args || typeof step.args !== 'object')) {
     throw new Error('The model returned an unusable plan. Try again.');
   }
@@ -47,7 +47,8 @@ function describeAgentStep(step) {
     browser_navigate: 'Navigate browser to ' + (a.url || 'web page'),
     browser_read_page: 'Read the current browser page',
     browser_click: 'Click browser control ' + (a.text || ('link ' + (a.index ?? ''))),
-    browser_type: 'Type into the current browser field',
+    browser_type: 'Type into ' + (a.label ? 'browser field ' + a.label : 'the current browser field'),
+    browser_scroll: 'Scroll the browser page ' + (a.direction || 'down'),
     browser_press_key: 'Press browser key ' + (a.key || ''),
     browser_media: 'Media: ' + (a.action || 'control'),
     browser_youtube_play: 'Find and play ' + (a.query || 'YouTube media'),
@@ -84,16 +85,20 @@ function summarizeBrowserResult(tool, value) {
   }
   if (tool === 'browser_click') {
     return 'Clicked "' + (result.clicked || 'the selected control') + '"' +
-      (result.url ? ' and opened ' + result.url : '') + '.';
+      (result.changed === false ? ', but the page did not visibly change' : result.url ? ' and opened ' + result.url : '') + '.' +
+      (Array.isArray(result.dialogs) ? result.dialogs.map(item => ' The page showed "' + String(item.message).slice(0, 160) + '" (' + item.response + ').').join('') : '');
   }
+  if (tool === 'browser_scroll') return result.changed === false ? 'The page cannot scroll further.' : 'Scrolled the page.';
   if (tool === 'browser_media') {
     const state = result.state || {};
     if (result.action === 'play') return result.verified ? 'Media playback started and was verified.' : 'The browser media player did not confirm playback.';
     if (result.action === 'pause') return state.paused === false ? 'The media is still playing.' : 'Media paused.';
     return 'Media action: ' + (result.action || 'completed') + '.';
   }
+  if (tool === 'browser_type' && result.selected != null) return 'Selected ' + result.selected + (result.field ? ' in ' + result.field : '') + '.';
+  if (tool === 'browser_type' && result.verified === false) return 'Typed into ' + (result.field || 'the field') + ', but the field did not show the full text.';
   if (tool === 'browser_type') return 'Entered ' + (result.typedCharacters || 0) + ' characters into the focused browser field.';
-  if (tool === 'browser_press_key') return 'Pressed ' + (result.pressed || 'the requested key') + '.';
+  if (tool === 'browser_press_key') return 'Pressed ' + (result.pressed || 'the requested key') + (result.changed === false ? ', but the page did not visibly change.' : '.');
   if (tool === 'browser_tabs') {
     const tabs = Array.isArray(result) ? result : [];
     return tabs.length ? 'Browser has ' + tabs.length + ' tab(s): ' + tabs.slice(0, 4).map(tab => tab.title || tab.url || 'Untitled').join(' | ') : 'No browser tabs were returned.';
@@ -433,7 +438,13 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
   let hasExecuted = observations.length > 0 || (resumeCheckpoint?.ledger || []).some(entry =>
     entry.status === 'completed' || entry.status === 'uncertain');
   let lastBatch = new Set();
-  let recoveryRounds = 0;
+  let recoveryRounds = 0, failedBatches = 0, unverifiedRounds = 0;
+  // Record what actually happened so status, metrics and MCP never report success
+  // (or repeat an earlier plan) when a task stops without a verified outcome.
+  const needsReview = message => {
+    run.outcome = 'paused'; run.resultText = message;
+    if (!['paused', 'completed', 'failed'].includes(run.stateMachine.state)) run.transitionPhase('paused', message);
+  };
   let recovering = resumeCheckpoint?.state === 'executing' || !!resumeCheckpoint?.currentStep;
   if (resumeCheckpoint?.state === 'executing' || resumeCheckpoint?.currentStep) {
     observations.push('RECOVERY NOTE: The app closed or the task was interrupted while the previous step may have been in progress (' + String(resumeCheckpoint.currentStep || 'unknown step') + '). Inspect the current state before repeating anything. Do not repeat an irreversible action; ask the user to verify or approve it when needed.');
@@ -584,7 +595,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
             observations.push('INDEPENDENT CHECK: ' + check.evidence + '. Unverified requirements: ' + JSON.stringify(check.missing));
             recovering = true; verifying = false; run.retries++;
             setPhase('recovering', 'Some outcomes still need evidence');
-            if (++recoveryRounds > 2) {
+            if (++unverifiedRounds > 2) {
+              needsReview('The recorded results do not establish completion. ' + check.evidence);
               const saved = saveAgentTaskCheckpoint(run, 'ready');
               addResumeTaskControl(answer, saved, 'Review and continue');
               setAgentMood('paused', 'Outcome needs review');
@@ -609,6 +621,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         !globalThis.ScoldDecisionPolicy?.canRetryStep(step, run.ledger))) {
         summary.textContent = 'The requested outcome could not be verified. I stopped before repeating the previous action.';
         clearAgentTaskCheckpoint(run.spaceId);
+        needsReview(summary.textContent);
         setAgentMood('paused', 'Outcome needs review');
         return;
       }
@@ -639,7 +652,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         record('Started ' + run.currentStep);
         saveAgentTaskCheckpoint(run, 'executing', run.currentStep);
         setMoodForTool(step.tool);
-        let result;
+        let result, repeatable = false;
         try {
         if (step.tool === 'pick_open_file' || step.tool === 'open_folder_file') {
           const opened = step.tool === 'pick_open_file' ? await window.fluffy.pickOpenFile() : await window.fluffy.openFolderFile(step.args.name);
@@ -792,18 +805,18 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           stage.append(outcome);
         } else if (step.tool === 'browser_search' || step.tool === 'browser_navigate' || step.tool === 'browser_read_page' ||
           step.tool === 'browser_click' || step.tool === 'browser_type' || step.tool === 'browser_press_key' ||
-          step.tool === 'browser_media' || step.tool === 'browser_youtube_play' || step.tool === 'browser_tabs') {
+          step.tool === 'browser_media' || step.tool === 'browser_youtube_play' || step.tool === 'browser_tabs' || step.tool === 'browser_scroll') {
           const actionByTool = {
             browser_search: 'search', browser_navigate: 'navigate', browser_read_page: 'read',
             browser_click: 'click', browser_type: 'type', browser_press_key: 'key',
-            browser_media: 'media', browser_youtube_play: 'youtube_play', browser_tabs: 'tabs'
+            browser_media: 'media', browser_youtube_play: 'youtube_play', browser_tabs: 'tabs', browser_scroll: 'scroll'
           };
           const browserArgs = { ...step.args };
           if (step.tool === 'browser_youtube_play') browserArgs.request = text;
           let inspected = null;
           if (step.tool === 'browser_click') {
             // Inspect the target before clicking so send/submit/purchase/delete controls
-            // always get a separate confirmation, even in Act and report mode.
+            // get a separate confirmation. Act and report mode answers it automatically.
             inspected = await runBrowserAction({ type: 'inspect_click', ...browserArgs });
             if (run.stopped) { run.currentStep = ''; break; }
             if (inspected.requiresApproval &&
@@ -831,6 +844,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           const browserResult = await runBrowserAction({
             type: actionByTool[step.tool], ...browserArgs
           });
+          repeatable = browserResult?.changed === true && !browserArgs.allowSensitive && !browserArgs.allowSubmit;
           if (run.stopped) {
             observations.push(describeAgentStep(step) + ': action returned after the stop request.');
             run.currentStep = '';
@@ -844,7 +858,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
               (step.tool === 'browser_media' && browserArgs.action === 'play' && !browserResult.verified)) batchFailed = true;
           // Page text can contain private information. Review it locally before
           // forwarding the observation to the configured model for another round.
-          if (['browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_tabs'].includes(step.tool)) {
+          if (['browser_search', 'browser_navigate', 'browser_read_page', 'browser_click', 'browser_tabs', 'browser_scroll'].includes(step.tool)) {
             const content = JSON.stringify(browserResult);
             if (!await reviewObservation(answer, content, response.provider, run)) {
               run.stopped = true;
@@ -867,7 +881,9 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           list.children[index].classList.remove('running');
           list.children[index].classList.add('failed');
           const advice = globalThis.ScoldRecovery?.recoveryAdvice(step, error);
-          if (policy && policy.isReadOnly(step)) run.ledger.push(policy.ledgerEntry(step, 'failed', advice?.retry === true));
+          // A request rejected before any input was sent leaves nothing uncertain.
+          if (policy && advice?.notRun) run.ledger.pop();
+          else if (policy && policy.isReadOnly(step)) run.ledger.push(policy.ledgerEntry(step, 'failed', advice?.retry === true));
           run.retries++;
           observations.push(describeAgentStep(step) + ' failed: ' + String(error.message || error).slice(0, 1000) +
             '. ' + (advice?.instruction || 'Inspect the outcome before repeating.'));
@@ -882,7 +898,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         setPhase(batchFailed ? 'recovering' : 'observing', describeAgentStep(step));
         const evidence = globalThis.ScoldEvidence?.outcomeEvidence(step.tool, result);
         if (evidence) result += '\nObserved evidence: ' + evidence;
-        if (policy) run.ledger.push(policy.ledgerEntry(step, batchFailed ? 'failed' : 'completed'));
+        if (policy) run.ledger.push(policy.ledgerEntry(step, batchFailed ? 'failed' : 'completed', false, repeatable));
         record((batchFailed ? 'Needs review ' : 'Completed ') + describeAgentStep(step));
         observations.push(describeAgentStep(step) + ': ' + result);
         hasExecuted = true;
@@ -907,9 +923,13 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         setAgentMood('happy', 'Task complete');
         return;
       }
-      if (batchFailed && ++recoveryRounds > 2) {
+      // Occasional failures in a long task are normal. Give up on three in a row,
+      // or on six overall so alternating success and failure still ends.
+      if (!batchFailed) recoveryRounds = 0;
+      if (batchFailed && (++failedBatches >= 6 || ++recoveryRounds > 2)) {
+        needsReview('I could not verify the outcome after repeated recovery attempts. ' + String(observations.at(-1) || '').slice(0, 600));
         const saved = saveAgentTaskCheckpoint(run, 'ready');
-        answer.append(document.createTextNode(' I could not verify the outcome after two recovery attempts.'));
+        answer.append(document.createTextNode(' I could not verify the outcome after repeated recovery attempts.'));
         addResumeTaskControl(answer, saved, 'Review and continue');
         setAgentMood('paused', 'Outcome needs review');
         return;
@@ -935,7 +955,10 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         return;
       }
     }
-    if (!run.stopped) run.round = roundLimit;
+    if (!run.stopped) {
+      run.round = roundLimit; run.outcome = 'paused';
+      run.resultText = 'The 24-round task limit was reached before the task finished. Continue it in Scold.';
+    }
     if (!['paused', 'completed', 'failed'].includes(run.stateMachine.state))
       setPhase('paused', run.stopped ? 'User stopped the task' : 'Task limit reached; waiting to continue');
     const saved = saveAgentTaskCheckpoint(run, run.stopped ? 'paused' : 'ready', run.currentStep || '');

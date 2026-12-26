@@ -1,5 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
-const invoke = (channel, ...args) => ipcRenderer.invoke('fluffy:' + channel, ...args);
+// Electron prefixes rejected calls with the internal channel name. Show only the reason.
+const invoke = (channel, ...args) => ipcRenderer.invoke('fluffy:' + channel, ...args).catch(error => {
+  throw new Error(String(error?.message || error).replace(/^Error invoking remote method '[^']*':\s*(?:[A-Za-z]*Error:\s*)?/, ''));
+});
 const send = (channel, ...args) => { ipcRenderer.send('fluffy:' + channel, ...args); };
 const listen = (channel, callback) => { ipcRenderer.on('fluffy:' + channel, (_event, value) => callback(value)); };
 contextBridge.exposeInMainWorld('fluffy', {
