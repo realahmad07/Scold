@@ -1,5 +1,5 @@
 'use strict';
-const { requestModel, providerConfig } = require('./model-client');
+const { requestModel, providerConfig, presets } = require('./model-client');
 
 function roleSettings(settings, role) {
   const model = settings.roleModels?.[settings.provider]?.[role];
@@ -9,10 +9,21 @@ function hasSeparateModel(settings, role) {
   const model = settings.roleModels?.[settings.provider]?.[role];
   return typeof model === 'string' && !!model.trim() && model.trim() !== providerConfig(settings).model;
 }
+// Used for simple requests when no fast model is set. Same provider and key only.
+const automaticFast = { anthropic: 'claude-haiku-5-5', openai: 'gpt-6-luna', gemini: 'gemini-3.8-flash' };
+const unavailableFast = new Set();
+function fastSettings(settings) {
+  if (hasSeparateModel(settings, 'fast')) return roleSettings(settings, 'fast');
+  if (String(settings.roleModels?.[settings.provider]?.fast || '').trim()) return null;
+  const model = automaticFast[settings.provider], config = providerConfig(settings);
+  if (!model || unavailableFast.has(settings.provider) || config.model === model || config.base !== presets[settings.provider]?.base) return null;
+  return { ...settings, model, automaticFast: true };
+}
 function parseDecision(text) {
   return JSON.parse(String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
 }
 async function fastDecision(settings, key, history, input, signal, taskId = '') {
+  const chosen = fastSettings(settings) || roleSettings(settings, 'fast');
   const instructions = [
     'Interpret the user goal in context. Return JSON only.',
     'For a simple request return {"route":"chat|tools|desktop","reply":"...","steps":[],"continue":false}.',
@@ -29,8 +40,8 @@ async function fastDecision(settings, key, history, input, signal, taskId = '') 
   // A decision model that has not answered by now is slower than planning directly.
   const timer = setTimeout(abort, 2500);
   try {
-    const raw = await requestModel(roleSettings(settings, 'fast'), key, instructions,
-      [...history, { role: 'user', content: input }], null, controller.signal, { responseFormat: 'json', maxOutputTokens: 384, task: 'fast-decision', taskId });
+    const raw = await requestModel(chosen, key, instructions,
+      [...history, { role: 'user', content: input }], null, controller.signal, { responseFormat: 'json', maxOutputTokens: 384, reasoningEffort: 'none', task: 'fast-decision', taskId });
     const plan = parseDecision(raw);
     const allowed = ['open_app', 'open_url', 'browser_search', 'browser_youtube_play', 'browser_media'];
     if (!['chat', 'tools', 'desktop'].includes(plan.route) || !Array.isArray(plan.steps) || typeof plan.reply !== 'string') return null;
@@ -38,7 +49,11 @@ async function fastDecision(settings, key, history, input, signal, taskId = '') 
       !plan.steps[0].args || typeof plan.steps[0].args !== 'object' || Array.isArray(plan.steps[0].args))) return null;
     if (plan.route !== 'tools' && plan.steps.length) return null;
     return JSON.stringify({ ...plan, continue: false });
-  } catch { return null; }
+  } catch (error) {
+    // An account without access to the automatic model should not pay for the attempt again.
+    if (chosen.automaticFast && /\(HTTP 40[0134]\)|rejected the API key/.test(String(error?.message))) unavailableFast.add(settings.provider);
+    return null;
+  }
   finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
 }
 // Asked only when the goal can send, delete or pay and a control's name does not
@@ -83,4 +98,4 @@ async function verifyVisualOutcome(settings, key, image, goal, progress, signal 
   const unfinished = hasContradictoryEvidence(goal, evidence);
   return { complete: result.complete && !!evidence.trim() && !unfinished, evidence };
 }
-module.exports = { assessRisk, roleSettings, hasSeparateModel, fastDecision, verifyVisualOutcome, hasContradictoryEvidence, parseDecision };
+module.exports = { fastSettings, assessRisk, roleSettings, hasSeparateModel, fastDecision, verifyVisualOutcome, hasContradictoryEvidence, parseDecision };

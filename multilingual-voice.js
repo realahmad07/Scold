@@ -62,6 +62,7 @@ async function startGroqVoice({ id, language, engine = 'groq' }) {
     const mimeType = ['audio/webm;codecs=opus', 'audio/webm'].find(type => MediaRecorder.isTypeSupported(type));
     if (!mimeType) throw new Error('WebM microphone recording is unavailable.');
     let lastSpeech = 0, started = 0, voiced = 0, heard = false;
+    session.talking = () => heard && Date.now() - lastSpeech < 400;
     function record() {
       if (session.stopped) return;
       const recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 64000 });
@@ -75,6 +76,7 @@ async function startGroqVoice({ id, language, engine = 'groq' }) {
           void stopSelectedVoice(id);
           return;
         }
+        const spokeUntil = lastSpeech;
         const blob = new Blob(chunks, { type: 'audio/webm' });
         session.pending++;
         session.queue = session.queue.then(async () => {
@@ -83,7 +85,7 @@ async function startGroqVoice({ id, language, engine = 'groq' }) {
           if (local) audio = await toWav(audio);
           if (session.stopped) return;
           const result = await window.fluffy.transcribeVoice(audio, language || 'auto', id, engine);
-          if (!session.stopped && result.text) emit({ type: 'final', ...result });
+          if (!session.stopped && result.text) emit({ type: 'final', ...result, quietMs: Date.now() - spokeUntil });
         }).catch(error => {
           if (session.stopped) return;
           emit({ type: 'error', message: error.message || 'Voice transcription failed.' });
@@ -118,9 +120,10 @@ async function startGroqVoice({ id, language, engine = 'groq' }) {
       for (const sample of samples) energy += sample * sample;
       const now = Date.now();
       if (Math.sqrt(energy / samples.length) > 0.014) {
+        if (!heard) window.fluffy.warmModel?.();
         heard = true; lastSpeech = now; voiced += 100;
       }
-      if ((heard && now - lastSpeech > 850) || now - started > 12000) session.recorder.stop();
+      if ((heard && now - lastSpeech > 650) || now - started > 12000) session.recorder.stop();
     }, 100);
     stream.getAudioTracks().forEach(track => { track.onended = () => {
       if (!session.stopped) { emit({ type: 'error', message: 'Microphone disconnected.' }); void stopSelectedVoice(id); }

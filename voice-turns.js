@@ -18,6 +18,23 @@ function turnDelay(text) {
   if (count <= 2) return 950;
   return count >= 6 ? 600 : 750;
 }
+// Time already spent silent while online speech was transcribed counts toward the wait.
+function remainingDelay(text, quietMs = 0) {
+  return Math.max(120, turnDelay(text) - (Number.isFinite(quietMs) ? Math.max(0, quietMs) : 0));
+}
+// Returns what follows "Hey Scold", an empty string for the name alone, or null
+// when the speech was not addressed to Scold. Recognizers often mishear the name.
+function wakeCommand(text) {
+  const match = String(text || '').trim().match(/^(?:(?:hey|hi|hello|ok|okay)[\s,]+(?:fluffy scold|scold|scolds|scald|skold|scolled|fluffy))(?=$|[\s,.!?:])[\s,.!?:]*/i);
+  return match ? String(text).trim().slice(match[0].length).trim() : null;
+}
+// The best installed voice for the language a reply is written in.
+function pickVoice(voices, text, fallback = 'en') {
+  const value = String(text || '');
+  const language = /[\u0600-\u06ff]/.test(value) ? 'ur' : /[\u0900-\u097f]/.test(value) ? 'hi' : String(fallback).slice(0, 2).toLowerCase();
+  const matching = (Array.isArray(voices) ? voices : []).filter(item => item.localService && item.lang.toLowerCase().startsWith(language));
+  return matching.find(item => /natural|neural|premium|enhanced/i.test(item.name || '')) || matching.find(item => item.default) || matching[0] || null;
+}
 function approvalAnswer(text) {
   const value = key(text);
   if (/^(?:yes|yeah|yep|sure|confirm|confirmed|approve|approved|go ahead|do it|send it|delete it|yes (?:please|confirm|go ahead|do it|send it|delete it)|جی ہاں|ہاں|haan|हाँ|हां)$/.test(value)) return 'yes';
@@ -46,5 +63,5 @@ function createBargeInDetector({ minimum = 0.02, calibrationMs = 450, sustainMs 
     }
   };
 }
-return { isFiller, turnDelay, approvalAnswer, createBargeInDetector };
+return { isFiller, turnDelay, remainingDelay, wakeCommand, pickVoice, approvalAnswer, createBargeInDetector };
 });

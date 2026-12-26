@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('fluffy', {
   updateMcpTask: payload => invoke('mcp:task-update', payload),
   parallelAnalysis: payload => invoke('agent:parallel', payload),
   analyzeWorker: payload => invoke('agent:worker', payload),
+  warmModel: () => send('agent:warm'),
   cancelAgentTask: taskId => send('agent:cancel', String(taskId || '')),
   pickFile: () => invoke('files:pick'),
   pickOpenFile: () => invoke('files:pick-open'),

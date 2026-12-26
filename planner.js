@@ -1,7 +1,7 @@
 const { ipcMain } = require('electron');
 const { compactPageObservation } = require('./page-observation');
-const { requestModel, providerDestination } = require('./model-client');
-const { assessRisk, fastDecision, hasSeparateModel, roleSettings } = require('./decision-models');
+const { requestModel, providerDestination, warmConnection } = require('./model-client');
+const { assessRisk, fastDecision, fastSettings, roleSettings } = require('./decision-models');
 const { validatePlan } = require('./plan-validation');
 const { runParallelAnalysis } = require('./parallel-analysis');
 const { DecisionCache } = require('./decision-cache');
@@ -9,6 +9,7 @@ const { partialChatReply, completedSteps } = require('./model-stream');
 // Reading steps that may begin while the rest of the plan is still being written.
 const EARLY_TOOLS = new Set(['browser_search', 'browser_navigate', 'browser_read_page', 'find_apps', 'connector_read', 'read_folder_file']);
 const { verifyToolOutcome } = require('./outcome-verification');
+const { parseDirect } = require('./desktop-direct');
 const { planningSettings, isComplexTask } = require('./model-routing');
 const { assessPlan, cleanLedger } = require('./decision-policy');
 const { validateInput } = require('./plugin-sdk');
@@ -19,6 +20,7 @@ const activeRequests = new Map();
 function explicitlyTargetsDesktop(prompt, target) {
   const action = '(?:click|double[- ]click|right[- ]click|type|press|scroll|select|find|locate|drag|open|close|switch|save|read|copy|paste)\\b';
   const selectedApp = new RegExp('^(?:in|on)\\s+the\\s+selected\\s+(?:windows\\s+)?(?:app|window|display)\\s*[,–-]\\s*' + action, 'i');
+  if (String(target || '').trim() && parseDirect(prompt)) return true;
   const windowsDesktop = new RegExp('^(?:use|control)\\s+the\\s+windows\\s+desktop\\s+to\\s+' + action, 'i');
   return (Boolean(String(target || '').trim()) && selectedApp.test(prompt)) || windowsDesktop.test(prompt);
 }
@@ -81,6 +83,7 @@ function invalidGroqPlanError(validationMessage = '') {
 }
 function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', getSkills = () => [], getConnectorNames = () => [], getPluginTools = () => [] }) {
   const cache = new DecisionCache();
+  ipcMain.on('fluffy:agent:warm', event => { try { warmConnection(readSettings(), event.sender.session); } catch {} });
   ipcMain.on('fluffy:agent:cancel', (event, taskId) => {
     const id = String(taskId || '').trim();
     if (!id) return;
@@ -301,7 +304,7 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
     if (requestKey) activeRequests.set(requestKey, controller);
     try {
       const key = await modelKey(settings);
-      const fast = hasSeparateModel(settings, 'fast') && !isComplexTask(prompt, payload) && !payload?.verifyCompletion && !payload?.recovery && !observations.length && !ledger.length && prompt.length < 500
+      const fast = fastSettings(settings) && !isComplexTask(prompt, payload) && !payload?.verifyCompletion && !payload?.recovery && !observations.length && !ledger.length && prompt.length < 500
         ? await fastDecision(settings, key, history, input, controller.signal, taskId) : null;
       if (controller.signal.aborted) throw new Error('Request cancelled.');
       const messages = [...history, { role: 'user', content: input }];
@@ -343,7 +346,7 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
         }
       }
       if (!output) output = await requestModel(planSettings, key, instructions, messages, null, controller.signal,
-        { responseFormat: 'json', deadlineMs: 30000, task: 'planning', taskId, onDelta: onReplyDelta });
+        { responseFormat: 'json', reasoningEffort: isComplexTask(prompt, payload) ? 'medium' : 'low', deadlineMs: 30000, task: 'planning', taskId, onDelta: onReplyDelta });
       if (!groq) {
         let issue = '';
         try { validatePlan(output, prompt, hasArtifactContext); } catch (error) { issue = error.message; }

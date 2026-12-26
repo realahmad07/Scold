@@ -23,7 +23,9 @@ function summarizeTasks(rows) {
 function usageFromResponse(data) {
   const u = data?.usage || data?.usageMetadata || {};
   const cost = u.cost ?? data?.cost;
-  return { inputTokens: Number(u.prompt_tokens ?? u.input_tokens ?? u.promptTokenCount) || 0,
+  return { // Anthropic reports reused and newly stored instructions separately.
+    inputTokens: (Number(u.prompt_tokens ?? u.input_tokens ?? u.promptTokenCount) || 0) +
+      (Number(u.cache_read_input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0),
     outputTokens: Number(u.completion_tokens ?? u.output_tokens ?? u.candidatesTokenCount) || 0,
     cost: typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : null };
 }

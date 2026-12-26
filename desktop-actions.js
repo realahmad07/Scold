@@ -85,6 +85,14 @@
       throw new Error('The model proposed an unsupported or out-of-window action. Nothing was run.');
     });
   }
+  // Up to three actions, or six when they only fill named fields and end with at
+  // most one named click. The helper checks each control's name before using it.
+  function batchAllowed(actions) {
+    if (!Array.isArray(actions)) return false;
+    if (actions.length <= 3) return true;
+    return actions.length <= 6 && actions.every((action, index) => action?.type === 'uia_type' ||
+      index === actions.length - 1 && (action?.type === 'uia_click' || action?.type === 'click' && Number.isInteger(action.elementId)));
+  }
   function parseCommand(text, previous) {
     const command = String(text || '').trim(), lower = command.toLowerCase();
     if (['again', 'repeat'].includes(lower) && previous) return previous;
@@ -127,5 +135,5 @@
     }
     return null;
   }
-  return { keys, validateActions, strictBackgroundIssue, parseCommand, describe };
+  return { keys, validateActions, batchAllowed, strictBackgroundIssue, parseCommand, describe };
 });

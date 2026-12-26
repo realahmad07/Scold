@@ -19,7 +19,10 @@ async function readModelStream(body, onDelta, onUsage) {
             : 'MODEL_STREAM_ERROR';
       throw error;
     }
-    if (event.type === 'message_start' && event.message?.usage) { onUsage?.({ usage: { input_tokens: event.message.usage.input_tokens } }); return; }
+    if (event.type === 'message_start' && event.message?.usage) {
+      const { output_tokens: _early, ...usage } = event.message.usage;
+      onUsage?.({ usage }); return;
+    }
     if (event.type === 'message_delta') { if (event.usage) onUsage?.({ usage: { output_tokens: event.usage.output_tokens } }); return; }
     // Gemini repeats running totals, so only the last one counts.
     if (event.usageMetadata) geminiUsage = { usageMetadata: event.usageMetadata };

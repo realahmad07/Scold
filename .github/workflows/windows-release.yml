@@ -99,6 +99,10 @@ jobs:
             - Simple commands run without a model, and reading steps start sooner.
             - Talk over replies, answer approvals by voice, and choose local Whisper or OpenAI Live (both new and lightly tested).
             - Try a demo without a key, and use Settings > Check my setup.
+            - Fixed: saved chats and unfinished tasks were not restored at startup, and Spaces could not be created.
+            - Fixed: the check against repeating finished or uncertain actions did not run, and short replies from newer models could be cut off.
+            - "Click Save" or "type Ali into Name" runs without a model in the selected window when one control matches.
+            - Optional "Hey Scold" wake phrase, quicker voice replies, and more careful decisions after a failed or uncertain step.
 
             - Run `Scold-Setup.exe` on Windows 10/11 (64-bit).
             - The installer includes the native Windows helpers.
