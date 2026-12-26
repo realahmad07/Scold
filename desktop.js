@@ -132,6 +132,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
   const actionCaptures = new Map();
   const analyses = new Map();
   const executions = new Map();
+  const waits = new Map();
   const workflowRecordings = new Map();
   const workflowRecordingOwners = new Set();
   ipcMain.on('fluffy:desktop:cancel-analysis', (event, id) => {
@@ -139,6 +140,9 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
   });
   ipcMain.on('fluffy:desktop:cancel-execution', (event, id) => {
     executions.get(event.sender.id + ':' + String(id || ''))?.abort();
+  });
+  ipcMain.on('fluffy:desktop:cancel-wait', (event, id) => {
+    waits.get(event.sender.id + ':' + String(id || ''))?.abort();
   });
   async function windows(thumbnailSize) {
     return desktopCapturer.getSources({ types: ['window'], thumbnailSize });
@@ -201,6 +205,45 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     if (difference > 0.035)
       throw new Error('The selected app or display changed after its preview. Capture a fresh preview before acting.');
   }
+  ipcMain.handle('fluffy:desktop:wait-for-change', async (event, payload) => {
+    const captureId = String(payload?.captureId || ''), waitId = String(payload?.waitId || '');
+    if (!captureId || !waitId || waitId.length > 100) throw new Error('A fresh desktop preview and valid wait ID are required.');
+    const capture = actionCaptures.get(captureId);
+    if (!capture || Date.now() - capture.createdAt > 5 * 60000)
+      throw new Error('The desktop preview expired before the app finished loading. Capture it again.');
+    const key = event.sender.id + ':' + waitId, controller = new AbortController();
+    const timeoutMs = Math.max(250, Math.min(10000, Number(payload?.timeoutMs) || 1000));
+    const agentBounds = capture.scope === 'screen' ? Object.values(getWindows() || {})
+      .filter(w => w && !w.isDestroyed?.() && w.isVisible?.()).map(w => w.getBounds?.()).filter(Boolean) : [];
+    const initial = capture.scope === 'screen'
+      ? maskFrameSignature(capture.frame, agentBounds, capture.displayBounds) : capture.frame;
+    waits.get(key)?.abort();
+    waits.set(key, controller);
+    try {
+      const status = await new Promise(resolve => {
+        let settled = false, timer = null, stop = () => {};
+        const finish = result => {
+          if (settled) return;
+          settled = true;
+          if (timer) clearTimeout(timer);
+          stop();
+          controller.signal.removeEventListener('abort', cancel);
+          resolve(result);
+        };
+        const cancel = () => finish('cancelled');
+        const read = async () => {
+          const frame = await currentFrame(capture);
+          return capture.scope === 'screen' ? maskFrameSignature(frame, agentBounds, capture.displayBounds) : frame;
+        };
+        stop = watchSelectedFrame(initial, read, finish, 250, 0.012);
+        timer = setTimeout(() => finish('timeout'), timeoutMs);
+        controller.signal.addEventListener('abort', cancel, { once: true });
+      });
+      return { status };
+    } finally {
+      if (waits.get(key) === controller) waits.delete(key);
+    }
+  });
   function displayForSource(source) {
     return resolveDisplayForSource(source, screen.getAllDisplays());
   }

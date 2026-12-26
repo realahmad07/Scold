@@ -78,6 +78,8 @@ contextBridge.exposeInMainWorld('fluffy', {
   captureDesktopWindow: id => invoke('desktop:capture-preview', id),
   analyzeDesktopWindow: payload => invoke('desktop:analyze-window', payload),
   cancelDesktopAnalysis: id => send('desktop:cancel-analysis', id),
+  waitForDesktopChange: payload => invoke('desktop:wait-for-change', payload),
+  cancelDesktopWait: id => send('desktop:cancel-wait', id),
   cancelDesktopExecution: id => send('desktop:cancel-execution', id),
   executeDesktopActions: payload => invoke('desktop:execute-actions', payload),
   onDesktopActionProgress: callback => {

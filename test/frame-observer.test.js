@@ -25,6 +25,14 @@ test('watcher requires two changed samples and stops after notification', async 
   assert.equal(samples, 3);
 });
 
+test('watcher can detect a small loading change with a tighter task threshold', async () => {
+  const initial = Array(640).fill(0), changed = initial.slice();
+  for (let i = 0; i < 12; i++) changed[i] = 100;
+  assert.equal(frameDifference(initial, changed), 12 / 640);
+  const reason = await new Promise(resolve => watchSelectedFrame(initial, async () => changed, resolve, 5, .012));
+  assert.equal(reason, 'changed');
+});
+
 test('watcher reports a missing selected window', async () => {
   const reason = await new Promise(resolve => watchSelectedFrame(Array(640).fill(0), async () => null, resolve, 5));
   assert.equal(reason, 'unavailable');

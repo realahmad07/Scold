@@ -43,7 +43,7 @@ Set SCOLD_BENCH_KEY privately in the environment before running. SCOLD_BENCH_MOD
 
 Select a fallback provider in Settings and save its key before use. Temporary quota, capacity and network failures can switch to that provider immediately. After two consecutive transient failures, the primary is skipped for 20 seconds before another attempt. Authentication failures and cancellation do not trigger fallback. The fallback receives the same request context and any attached image.
 
-Screenshot observation uses small samples and backs off when the selected window stays stable. It confirms a potential change with a second sample and cancels stale analysis. Screenshot capture and model inference still require resources. The exact savings depend on the device and workload.
+Screenshot observation uses small samples and backs off when the selected window stays stable. It confirms a potential change with a second sample and cancels stale analysis. When the model reports that an app is still processing, Scold watches the selected target locally and captures a fresh preview after a confirmed change instead of waiting out the entire delay. Stop and redirect cancel that wait. The screen samples stay on the PC; sharing the refreshed image follows the usual task permission. Screenshot capture and model inference still require resources. The exact savings depend on the device and workload.
 
 ## Restoring work
 

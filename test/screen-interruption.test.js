@@ -52,6 +52,27 @@ test('batched screen actions checkpoint progress and cancel remaining inputs on 
   }
 });
 
+test('a desktop redirect cancels the loading-change wait immediately', () => {
+  let cancelledWait = '';
+  const makeNode = kind => ({ kind, children: [], value: '', append(...items) { this.children.push(...items); },
+    before() {}, focus() {}, setAttribute() {} });
+  const answer = makeNode('answer');
+  const task = { pendingDirections: [], waitId: 'loading-wait', progress: [], shareSession: false };
+  const context = vm.createContext({
+    task, answer,
+    window: { fluffy: { cancelDesktopWait: id => { cancelledWait = id; } } },
+    document: { createElement: makeNode },
+    cancelScreenExecution() {}, saveScreenTaskCheckpoint() {}
+  });
+  vm.runInContext(steeringControls, context);
+  vm.runInContext('addScreenSteeringControls(answer, task)', context);
+  const form = answer.children.find(node => node.kind === 'form');
+  form.children[0].value = 'Use the other window';
+  form.onsubmit({ preventDefault() {} });
+  assert.equal(cancelledWait, 'loading-wait');
+  assert.deepEqual(task.pendingDirections, ['Use the other window']);
+});
+
 test('failed input preserves the uncertain action for recovery', async () => {
   const h = setup(async () => { throw Error('Input failed'); });
   h.context.task = { stopped: false, pendingDirections: [], progress: [], sessionSteps: 0 };

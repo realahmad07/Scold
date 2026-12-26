@@ -25,8 +25,9 @@ function maskFrameSignature(signature, windows, display) {
     return windows.some(w => x >= w.x && y >= w.y && x < w.x + w.width && y < w.y + w.height) ? null : value;
   });
 }
-function watchSelectedFrame(initial, read, onChange, intervalMs = 650) {
+function watchSelectedFrame(initial, read, onChange, intervalMs = 650, changeThreshold = 0.035) {
   if (!initial) return () => {};
+  const threshold = Number.isFinite(Number(changeThreshold)) ? Math.max(0, Number(changeThreshold)) : 0.035;
   let stopped = false, changes = 0, missing = 0, idle = 0, timer;
   const schedule = () => {
     // Back off stable screens. Confirm a potential change promptly.
@@ -41,7 +42,7 @@ function watchSelectedFrame(initial, read, onChange, intervalMs = 650) {
       if (stopped) return;
       const diff = frameDifference(initial, frame);
       missing = frame == null ? missing + 1 : 0;
-      changes = diff != null && diff > 0.035 ? changes + 1 : 0;
+      changes = diff != null && diff > threshold ? changes + 1 : 0;
       idle = changes || missing ? 0 : Math.min(30, idle + 1);
       if (changes >= 2 || missing >= 2) {
         stopped = true; onChange(missing >= 2 ? 'unavailable' : 'changed'); return;

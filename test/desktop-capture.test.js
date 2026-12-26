@@ -5,16 +5,16 @@ const Module = require('node:module');
 const { EventEmitter } = require('node:events');
 
 test('window capture retries incomplete labels and compares frames from the same source', async () => {
-  const handlers = new Map();
+  const handlers = new Map(), listeners = new Map();
   const image = tag => ({
     tag, isEmpty: () => false, getSize: () => ({ width: 32, height: 24 }),
     toBitmap: () => { const bytes = Buffer.alloc(32 * 24 * 4); bytes[4] = 255; return bytes; },
     toJPEG: () => Buffer.from('image')
   });
   const thumbnail = image('thumbnail'), native = image('native');
-  let scans = 0, initialFrame, readFrame;
+  let scans = 0, initialFrame, readFrame, notifyFrameChange;
   const electron = {
-    ipcMain: { handle: (name, fn) => handlers.set(name, fn), on: () => {} },
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn), on: (name, fn) => listeners.set(name, fn) },
     desktopCapturer: { getSources: async () => [{ id: 'window:123:0', name: 'Fixture', thumbnail }] },
     nativeImage: { createFromBuffer: () => native },
     screen: { getAllDisplays: () => [] }, app: {}
@@ -42,7 +42,9 @@ test('window capture retries incomplete labels and compares frames from the same
       if (name === 'node:child_process') return { spawn };
       if (name === './frame-observer') return {
         frameSignature: value => value.tag,
-        watchSelectedFrame: (initial, read) => { initialFrame = initial; readFrame = read; return () => {}; }
+        watchSelectedFrame: (initial, read, onChange) => {
+          initialFrame = initial; readFrame = read; notifyFrameChange = onChange; return () => {};
+        }
       };
       if (name === './desktop-decision') return {
         requestDesktopDecision: async () => '{"status":"continue","actions":[],"summary":"Inspect"}'
@@ -59,4 +61,16 @@ test('window capture retries incomplete labels and compares frames from the same
   await handlers.get('fluffy:desktop:analyze-window')({ sender: { id: 1 } }, { captureId: capture.captureId, prompt: 'Click Run sample' });
   assert.equal(initialFrame, 'thumbnail');
   assert.equal(await readFrame(), 'thumbnail');
+  const waitForChange = handlers.get('fluffy:desktop:wait-for-change');
+  const changedWait = waitForChange({ sender: { id: 1 } }, { captureId: capture.captureId, waitId: 'changed', timeoutMs: 1000 });
+  await new Promise(resolve => setImmediate(resolve));
+  notifyFrameChange('changed');
+  assert.deepEqual(await changedWait, { status: 'changed' });
+  const cancelledWait = waitForChange({ sender: { id: 1 } }, { captureId: capture.captureId, waitId: 'cancelled', timeoutMs: 1000 });
+  await new Promise(resolve => setImmediate(resolve));
+  listeners.get('fluffy:desktop:cancel-wait')({ sender: { id: 1 } }, 'cancelled');
+  assert.deepEqual(await cancelledWait, { status: 'cancelled' });
+  const timedWait = await waitForChange({ sender: { id: 1 } }, { captureId: capture.captureId, waitId: 'timed', timeoutMs: 1 });
+  assert.deepEqual(timedWait, { status: 'timeout' });
+  await assert.rejects(waitForChange({ sender: { id: 1 } }, { captureId: capture.captureId, waitId: 'x'.repeat(101) }), /valid wait ID/);
 });

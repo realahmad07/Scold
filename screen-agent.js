@@ -148,6 +148,7 @@ function stopScreenTaskOnNavigation(message = 'Task stopped when you left the ag
   const task = activeScreenTask;
   task.stopped = true;
   cancelScreenExecution(task);
+  if (task.waitId) window.fluffy.cancelDesktopWait?.(task.waitId);
   if (task.captureId) window.fluffy.cancelDesktopAnalysis?.(task.captureId);
   if (!task.busy) finishScreenTask(task, message);
 }
@@ -259,6 +260,7 @@ function addScreenSteeringControls(answer, task) {
     task.pendingDirections.push(direction);
     task.pendingDirections = task.pendingDirections.slice(-8);
     cancelScreenExecution(task);
+    if (task.waitId) window.fluffy.cancelDesktopWait?.(task.waitId);
     if (task.busy && task.captureId) window.fluffy.cancelDesktopAnalysis?.(task.captureId);
     saveScreenTaskCheckpoint(task, 'ready');
     const note = document.createElement('p');
@@ -288,6 +290,7 @@ function pauseForManualControl(task, reason = '', hideAgent = false) {
   task.paused = true;
   task.shareSession = false;
   cancelScreenExecution(task);
+  if (task.waitId) window.fluffy.cancelDesktopWait?.(task.waitId);
   task.busy = false;
   saveScreenTaskCheckpoint(task, 'paused');
   if (task.mcpTaskId) void window.fluffy.updateMcpTask({ taskId: task.mcpTaskId, status: 'waiting_for_approval',
@@ -356,6 +359,7 @@ function showScreenGuide(answer, capture, actions) {
 
 function finishScreenTask(task, message, mood = 'idle') {
   invalidateScreenRound(task);
+  if (task.waitId) window.fluffy.cancelDesktopWait?.(task.waitId);
   if (task.captureId) window.fluffy.discardDesktopPreview(task.captureId);
   task.captureId = null;
   if (activeScreenTask === task) activeScreenTask = null;
@@ -623,11 +627,28 @@ async function previewScreenRound(task) {
           addScreenSteeringControls(answer, task);
           const stopWait = document.createElement('button');
           stopWait.type = 'button'; stopWait.textContent = 'Stop task';
-          stopWait.onclick = () => { task.stopped = true; stopWait.disabled = true; };
+          stopWait.onclick = () => {
+            task.stopped = true;
+            if (task.waitId) window.fluffy.cancelDesktopWait?.(task.waitId);
+            stopWait.disabled = true;
+            stopWait.textContent = 'Stopping…';
+          };
           answer.append(stopWait);
-          const waited = await globalThis.ScoldDesktopWait.waitForDesktopRefresh(task, delay);
+          const waitId = globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random();
+          task.waitId = waitId;
+          let waitStatus;
+          if (typeof window.fluffy.waitForDesktopChange === 'function') {
+            const result = await window.fluffy.waitForDesktopChange({ captureId: capture.captureId, waitId, timeoutMs: delay });
+            waitStatus = result?.status;
+          } else {
+            waitStatus = await globalThis.ScoldDesktopWait.waitForDesktopRefresh(task, delay) ? 'timeout' : 'cancelled';
+          }
           if (!isCurrentScreenRound(task, roundSequence)) return;
-          if (!waited && task.pendingDirections.length) task.waitAttempts = 0;
+          if (task.waitId === waitId) task.waitId = '';
+          if (task.stopped) return finishScreenTask(task, 'Task stopped. Previous progress was kept.');
+          if (waitStatus === 'unavailable') return pauseForManualControl(task,
+            'The selected app or display is no longer available. Choose it again before continuing.', false);
+          if (waitStatus === 'cancelled' && task.pendingDirections.length) task.waitAttempts = 0;
           task.busy = false;
           return previewScreenRound(task);
         }
