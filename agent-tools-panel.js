@@ -60,7 +60,9 @@
       (summary.successRate == null ? '—' : Math.round(summary.successRate * 100) + '% success') +
       ' · median ' + ms(summary.medianMs) + ' · p95 ' + ms(summary.p95Ms) + ' · ' + summary.retries + ' retries' +
       ' · first action median ' + ms(summary.firstActionMedianMs) + ' / p95 ' + ms(summary.firstActionP95Ms) + ' (' + summary.firstActionCount + ' measured)' +
-      ' · reported cost ' + (summary.cost == null ? 'unavailable' : summary.cost.toFixed(4));
+      ' · ' + summary.calls + ' model calls' +
+      ' · reported cost ' + (summary.cost == null ? 'unavailable' : summary.cost.toFixed(4) + ' (' + summary.costKnown + ' tasks with cost data)') +
+      ' · cost per success ' + (summary.costPerSuccess == null ? 'unavailable' : summary.costPerSuccess.toFixed(4));
     el('task-metric-list').append(taskRow);
     const groups = new Map();
     for (const m of state.metrics) {

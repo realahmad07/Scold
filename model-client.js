@@ -335,6 +335,7 @@ async function requestModel(settings, key, instructions, messages, image = null,
     try { modelObserver?.({ provider: trace.provider, task: options.task || 'model',
       taskId: String(options.taskId || '').slice(0,100), ms: Date.now() - started, success,
       calls: trace.calls, retries: Math.max(0, trace.calls - 1), cost: trace.cost,
+      costComplete: success && trace.calls === 1 && trace.cost != null,
       httpStatuses: trace.httpStatuses, responseDetails: trace.responseDetails,
       retryWaitMs: trace.retryWaitMs, transportErrors: trace.transportErrors,
       inputTokens: trace.inputTokens, outputTokens: trace.outputTokens }); } catch {}

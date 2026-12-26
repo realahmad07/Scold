@@ -8,7 +8,7 @@ const { renameSyncWithRetry } = require('./rename-retry');
 const { validateWorkflow } = require('./workflow');
 const desktopWorkflow = require('./desktop-workflow');
 const { cleanLedger } = require('./decision-policy');
-const { cleanTaskMetric } = require('./quality-metrics');
+const { cleanTaskMetric, taskModelUsage } = require('./quality-metrics');
 
 const cleanText = (value, max) => String(value || '').trim().slice(0, max);
 class AgentState {
@@ -95,11 +95,8 @@ function registerAgentState(file) {
     }
     if (collection === 'taskMetrics') {
       const metric = cleanTaskMetric(item);
-      const calls = state.data.metrics.filter(row => row.taskId === metric.id);
-      const known = calls.map(row => row.cost).filter(value => typeof value === 'number' && value >= 0);
-      return state.put('taskMetrics', { ...metric, calls: calls.reduce((n,row) => n + (row.calls || 1), 0),
-        retries: metric.retries + calls.reduce((n,row) => n + (row.retries || 0), 0),
-        cost: known.length ? known.reduce((a,b) => a+b,0) : null }, 500);
+      const usage = taskModelUsage(metric.id, state.data.metrics);
+      return state.put('taskMetrics', { ...metric, ...usage, retries: metric.retries + usage.retries }, 500);
     }
     if (collection === 'metrics') return state.put('metrics', {
       provider: cleanText(item.provider, 60), task: cleanText(item.task, 50),

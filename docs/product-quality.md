@@ -17,6 +17,8 @@ Open the agent tools panel to see task completion rate, median and p95 elapsed t
 
 Measurements are bounded to 500 task records and 500 model requests. Model metrics are buffered for up to one second to reduce disk writes and are flushed on normal exit. Cost is shown only when a provider returns a numeric cost. Streaming responses and providers that omit cost may leave it unavailable. A partial reported total is not a billing statement. Elapsed time for resumed tasks includes time since the original checkpoint.
 
+Cost per success includes the reported spend on failed tasks and is shown only when all completed and failed tasks have complete cost data. Requests with retries or missing cost data are treated as incomplete. Model call counts include parallel workers. Older records and requests outside the retained measurement window may lack cost coverage.
+
 ## Regression checks
 
 Run the offline checks with

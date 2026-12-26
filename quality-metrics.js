@@ -9,12 +9,16 @@ function summarizeTasks(rows) {
   const times = decided.map(x => Number(x.elapsedMs)).filter(Number.isFinite);
   const firstActions = decided.map(x => x.firstActionMs).filter(x => typeof x === 'number' && Number.isFinite(x) && x >= 0);
   const costs = tasks.map(x => x.cost).filter(x => typeof x === 'number' && Number.isFinite(x) && x >= 0);
+  const completed = decided.filter(x => x.status === 'completed').length;
+  const fullyCosted = decided.length > 0 && decided.every(x => x.costComplete === true && typeof x.cost === 'number' && Number.isFinite(x.cost) && x.cost >= 0);
   return { count: tasks.length, completed: decided.filter(x => x.status === 'completed').length,
     failed: decided.filter(x => x.status === 'failed').length, successRate: decided.length ? decided.filter(x => x.status === 'completed').length / decided.length : null,
     medianMs: percentile(times,.5), p95Ms: percentile(times,.95),
     firstActionMedianMs: percentile(firstActions,.5), firstActionP95Ms: percentile(firstActions,.95), firstActionCount: firstActions.length,
     retries: tasks.reduce((n,x) => n + (Number(x.retries) || 0),0),
-    cost: costs.length ? costs.reduce((a,b) => a+b,0) : null, costKnown: costs.length };
+    cost: costs.length ? costs.reduce((a,b) => a+b,0) : null, costKnown: costs.length,
+    costPerSuccess: fullyCosted && completed ? decided.reduce((sum, task) => sum + task.cost, 0) / completed : null,
+    calls: tasks.reduce((sum, task) => sum + (Number.isFinite(task.calls) && task.calls >= 0 ? task.calls : 0), 0) };
 }
 function usageFromResponse(data) {
   const u = data?.usage || data?.usageMetadata || {};
@@ -22,6 +26,15 @@ function usageFromResponse(data) {
   return { inputTokens: Number(u.prompt_tokens ?? u.input_tokens ?? u.promptTokenCount) || 0,
     outputTokens: Number(u.completion_tokens ?? u.output_tokens ?? u.candidatesTokenCount) || 0,
     cost: typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : null };
+}
+function taskModelUsage(taskId, rows) {
+  const calls = (Array.isArray(rows) ? rows : []).filter(row => row && (row.taskId === taskId ||
+    (typeof row.taskId === 'string' && row.taskId.startsWith(taskId + '-worker-'))));
+  const costs = calls.map(row => row.cost).filter(value => typeof value === 'number' && Number.isFinite(value) && value >= 0);
+  return { calls: calls.reduce((sum, row) => sum + (Number.isFinite(row.calls) && row.calls >= 0 ? row.calls : 1), 0),
+    retries: calls.reduce((sum, row) => sum + (Number(row.retries) || 0), 0),
+    cost: costs.length ? costs.reduce((a, b) => a + b, 0) : null,
+    costComplete: calls.length > 0 && calls.every(row => row.costComplete === true) && costs.length === calls.length };
 }
 function cleanTaskMetric(item) {
   if (!item || typeof item.id !== 'string' || !['completed','failed','paused','planned','delegated'].includes(item.status))
@@ -32,6 +45,6 @@ function cleanTaskMetric(item) {
     cost: typeof item.cost === 'number' && item.cost >= 0 && Number.isFinite(item.cost) ? item.cost : null,
     kind: ['tools','desktop','workflow','chat','task'].includes(item.kind) ? item.kind : 'task' };
 }
-const quality = { percentile, summarizeTasks, usageFromResponse, cleanTaskMetric };
+const quality = { percentile, summarizeTasks, usageFromResponse, taskModelUsage, cleanTaskMetric };
 if (typeof module === 'object' && module.exports) module.exports = quality;
 else globalThis.ScoldQuality = quality;
