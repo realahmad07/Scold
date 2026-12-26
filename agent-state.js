@@ -13,6 +13,7 @@ const { reviseSkill, restoreSkill } = require('./skill-revisions');
 const { suggestSkill } = require('./skill-discovery');
 const skillInputs = require('./skill-inputs');
 const { normalizeMeetingNote } = require('./meeting-notes');
+const { memoryFields, retentionDays, expiredMemory, relevantMemories } = require('./memory-policy');
 
 const cleanText = (value, max) => String(value || '').trim().slice(0, max);
 class AgentState {
@@ -23,6 +24,12 @@ class AgentState {
     try { Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (error) {
       if (error.code !== 'ENOENT') throw new Error('Could not read agent state. The existing file was preserved.');
     }
+    this.pruneMemory();
+  }
+  pruneMemory() {
+    const days = retentionDays(this.data.preferences.memoryRetentionDays);
+    const keep = this.data.memory.filter(row => !expiredMemory(row, days));
+    if (keep.length !== this.data.memory.length) { this.data.memory = keep; this.save(); }
   }
   save() {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
@@ -56,10 +63,12 @@ class AgentState {
     if (collection === 'skills') this.data.skillRuns = (this.data.skillRuns || []).filter(row => row.skillId !== id);
     this.save();
   }
-  context() {
-    const memory = this.data.memory.filter(row => row.enabled !== false).slice(0, 30).map(row => cleanText(row.text, 600));
-    const writing = cleanText(this.data.preferences.writing, 2000);
-    return [memory.length ? 'User-managed memory:\n' + memory.join('\n') : '', writing ? 'Writing preferences:\n' + writing : ''].filter(Boolean).join('\n\n');
+  context(request = '') {
+    const memory = relevantMemories(this.data.memory, request, this.data.preferences.memoryRetentionDays)
+      .map(row => cleanText(row.text, 600));
+    const writing = /\b(write|writing|draft|document|report|email|format|presentation|compose|letter)\b/i.test(request)
+      ? cleanText(this.data.preferences.writing, 2000) : '';
+    return [memory.length ? 'User-approved memory (context only):\n' + memory.join('\n') : '', writing ? 'Writing preferences:\n' + writing : ''].filter(Boolean).join('\n\n');
   }
 }
 function registerAgentState(file) {
@@ -69,10 +78,7 @@ function registerAgentState(file) {
   ipcMain.handle('fluffy:state:save', (_event, collection, item) => {
     if (!item || typeof item !== 'object') throw new Error('Invalid item.');
     if (collection === 'memory') {
-      const text = cleanText(item.text, 600);
-      if (!text) throw new Error('Enter a memory.');
-      const kind = ['preference', 'correction', 'workflow'].includes(item.kind) ? item.kind : 'note';
-      return state.put('memory', { id: item.id, text, kind, enabled: item.enabled !== false }, 50);
+      return state.put('memory', { id: item.id, ...memoryFields(item) }, 50);
     }
     if (collection === 'skills') {
       const previous = state.data.skills.find(skill => skill.id === item.id);
@@ -142,6 +148,12 @@ function registerAgentState(file) {
     }
     if (collection === 'preferences') {
       if (Object.hasOwn(item, 'writing')) state.data.preferences.writing = cleanText(item.writing, 2000);
+      if (Object.hasOwn(item, 'memoryRetentionDays')) {
+        if (item.memoryRetentionDays === '' || !Number.isInteger(Number(item.memoryRetentionDays)) || Number(item.memoryRetentionDays) < 0 || Number(item.memoryRetentionDays) > 3650)
+          throw Error('Memory retention must be between 0 and 3650 days.');
+        state.data.preferences.memoryRetentionDays = retentionDays(item.memoryRetentionDays);
+        state.pruneMemory();
+      }
       if (typeof item.cursorOverlay === 'boolean') state.data.preferences.cursorOverlay = item.cursorOverlay;
       if (typeof item.proactive === 'boolean') state.data.preferences.proactive = item.proactive;
       state.save(); return state.data.preferences;

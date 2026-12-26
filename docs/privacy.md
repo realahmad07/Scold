@@ -2,6 +2,8 @@
 
 Scold stores conversations in local SQLite and keeps agent memory, task checkpoints, metrics, skills and settings on the PC. Provider keys and connector tokens are stored separately using Windows-backed Electron storage. Local data can contain sensitive material from your work.
 
+Memory scopes and retention are described in [Memory and privacy](memory.md). Memory is selected locally for each request. Relevant entries may be included in model requests.
+
 Model requests send your prompt and relevant context to the selected provider. Depending on the task, context can include selected files, browser content, clipboard text or window previews. Review the preview before sharing. Permission to share fresh previews of the same target can last for the task. Continuous voice mode can send stable interim transcripts to the provider. Windows speech recognition runs locally.
 
 Retrieved observations are serialized as data and labeled untrusted in planner and verifier instructions. Page, email, file, screenshot, clipboard and connector text cannot grant new permissions or expand the user's request. Prompt-injection defenses reduce risk but cannot guarantee that a model will ignore every malicious instruction; local approvals and deterministic action checks remain in force.

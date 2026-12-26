@@ -367,10 +367,6 @@ async function runRecordedWorkflow(workflow, supplied, answer, mode, run, skill 
     row.textContent = label + ' · completed';
   }
   answer.append(document.createTextNode(run.stopped || !completedAll ? ' Workflow stopped. Check the browser before restarting.' : ' Workflow actions finished.'));
-  if (!run.stopped && completedAll && skill) {
-    try { await window.fluffy.agentState('save', 'memory', { id: 'workflow-' + skill.id, kind: 'workflow',
-      text: 'Successfully ran workflow ' + skill.name + '.', enabled: true }); } catch {}
-  }
   return !run.stopped && completedAll;
 }
 async function runParallelWorkers(tasks, text, answer, provider, run) {
@@ -459,7 +455,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
   record('Task started');
   setPhase('thinking', 'Understanding the request');
   try {
-    const memory = typeof ScoldMemory !== 'undefined' ? ScoldMemory.explicitMemory(text) : null;
+    const memory = !mcpTask && !resumeCheckpoint && typeof ScoldMemory !== 'undefined' ? ScoldMemory.explicitMemory(text) : null;
     if (memory) {
       try {
         const state = await window.fluffy.agentState('list');

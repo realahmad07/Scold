@@ -242,7 +242,7 @@ function registerPlanner({ readSettings, modelKey, getMemoryContext = () => '', 
     const skillMatch = prompt.match(/^\/skill\s+([^\n]+?)(?:\s+--\s+([\s\S]*))?$/i);
     const skill = skillMatch && getSkills().find(item => item.name.toLowerCase() === skillMatch[1].trim().toLowerCase());
     if (skillMatch && !skill) throw new Error('That saved skill was not found.');
-    const workspaceContext = [String(payload?.workspaceContext || '').trim().slice(0, 6000), getMemoryContext(),
+    const workspaceContext = [String(payload?.workspaceContext || '').trim().slice(0, 6000), getMemoryContext(prompt),
       skill ? 'Saved workflow instructions:\n' + skill.prompt + '\nParameters: ' + (skillMatch[2] || '') : ''].filter(Boolean).join('\n\n').slice(0, 14000);
     const maxOutputTokens = plannerOutputBudget(prompt, payload, workspaceContext);
     const workMethod = String(payload?.workMethod || 'tools').slice(0, 32);

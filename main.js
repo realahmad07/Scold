@@ -320,7 +320,7 @@ registerArtifacts(() => agentWindow);
 registerWorkspace({ getChosenFolder });
 registerOffice({ getWindow: () => agentWindow, getSettings: readSettings });
 registerCompanionConfig({ getWindow: () => agentWindow, readSettings });
-registerPlanner({ readSettings, modelKey, getMemoryContext: () => agentState.context(), getSkills: () => agentState.data.skills, getConnectorNames, getPluginTools: () => plugins.list() });
+registerPlanner({ readSettings, modelKey, getMemoryContext: request => agentState.context(request), getSkills: () => agentState.data.skills, getConnectorNames, getPluginTools: () => plugins.list() });
 
 async function dispatchMcpBridge(method, params = {}) {
   if (!params || typeof params !== 'object' || Array.isArray(params)) throw new Error('Invalid MCP bridge parameters.');

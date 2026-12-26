@@ -2,7 +2,7 @@
 (() => {
   const el = id => document.getElementById(id);
   const api = (action, ...args) => window.fluffy.agentState(action, ...args);
-  let editingMemory = '', editingSkill = '', configuredConnectors = [];
+  let editingMemory = '', editingMemoryEnabled = true, editingSkill = '', configuredConnectors = [];
   function showConnectorStatus() {
     const name = el('connector-name').value;
     el('connector-status').textContent = configuredConnectors.includes(name)
@@ -11,6 +11,16 @@
     el('connector-test').disabled = !configuredConnectors.includes(name);
   }
   const status = message => { el('agent-tools-status').textContent = message; };
+  function updateMemoryScope() {
+    const scoped = ['project', 'application', 'folder'].includes(el('memory-scope').value);
+    el('memory-label').disabled = !scoped; el('memory-label').required = scoped;
+  }
+  function resetMemory() {
+    editingMemory = ''; editingMemoryEnabled = true; el('memory-text').value = ''; el('memory-label').value = '';
+    el('memory-kind').value = 'note'; el('memory-scope').value = 'topic'; updateMemoryScope();
+  }
+  el('memory-scope').onchange = updateMemoryScope;
+  el('memory-reset').onclick = resetMemory;
   const button = (label, handler) => {
     const node = document.createElement('button'); node.type = 'button'; node.textContent = label; node.onclick = handler; return node;
   };
@@ -42,12 +52,15 @@
     showConnectorStatus();
     for (const id of ['memory-list', 'skill-list', 'job-list', 'metric-list', 'task-metric-list']) el(id).replaceChildren();
     el('writing-text').value = state.preferences.writing || '';
+    el('memory-retention').value = state.preferences.memoryRetentionDays || 0;
     el('cursor-overlay-enabled').checked = state.preferences.cursorOverlay !== false;
     el('proactive-enabled').checked = state.preferences.proactive === true;
     renderSuggestions(state.suggestions || []);
     for (const item of state.memory) {
-      const row = document.createElement('p'); row.textContent = (item.kind || 'note') + ' · ' + item.text + ' ';
-      row.append(button('Edit', () => { editingMemory = item.id; el('memory-text').value = item.text; el('memory-kind').value = item.kind || 'note'; el('memory-text').focus(); }),
+      const scope = item.scope || (item.kind === 'preference' ? 'global' : 'topic');
+      const row = document.createElement('p'); row.textContent = (item.kind || 'note') + ' · ' + scope + (item.label ? ': ' + item.label : '') + ' · ' + item.text + ' ';
+      row.append(button('Edit', () => { editingMemory = item.id; editingMemoryEnabled = item.enabled !== false; el('memory-text').value = item.text; el('memory-kind').value = item.kind || 'note';
+        el('memory-scope').value = scope; el('memory-label').value = item.label || ''; updateMemoryScope(); el('memory-text').focus(); }),
         button(item.enabled ? 'Disable' : 'Enable', async () => { await api('save', 'memory', { ...item, enabled: !item.enabled }); await refresh(); }),
         button('Remove', async () => { await api('remove', 'memory', item.id); await refresh(); }));
       el('memory-list').append(row);
@@ -224,8 +237,13 @@
   });
   el('agent-tools-close').onclick = () => el('agent-tools-dialog').close();
   el('memory-form').onsubmit = handle(async () => {
-    await api('save', 'memory', { id: editingMemory, text: el('memory-text').value, kind: el('memory-kind').value });
-    editingMemory = ''; el('memory-text').value = ''; await refresh(); status('Memory saved.');
+    await api('save', 'memory', { id: editingMemory, text: el('memory-text').value, kind: el('memory-kind').value,
+      scope: el('memory-scope').value, label: el('memory-label').value, enabled: editingMemoryEnabled });
+    resetMemory(); await refresh(); status('Memory saved.');
+  });
+  el('memory-retention-form').onsubmit = handle(async () => {
+    await api('save', 'preferences', { memoryRetentionDays: Number(el('memory-retention').value) });
+    await refresh(); status('Retention saved. Expired memories were removed.');
   });
   el('writing-form').onsubmit = handle(async () => {
     await api('save', 'preferences', { writing: el('writing-text').value }); status('Preferences saved.');

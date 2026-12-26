@@ -225,7 +225,7 @@ Replace bracketed details with your own topic, app, text, or file. For desktop w
 - Use **Ask first** to review proposed steps or **Act and report** for eligible actions. Sensitive actions and external sharing can still require review.
 - In Windows workflow recording, append demonstrations from up to four selected windows and choose a final completion indicator. Replay needs the corresponding windows open.
 - Mark an editable Windows workflow step `"optional": true` to skip that control when it does not appear, or add a `repeat` group with a count from 1 to 10 for a bounded loop such as paging through results.
-- Use **Agent memory and tasks** to inspect task checkpoints, edit memory, manage skills, configure connectors and enable proactive suggestions.
+- Use **Agent memory and tasks** to inspect task checkpoints, edit memory, manage skills, configure connectors and enable proactive suggestions. [Memory and privacy](docs/memory.md) explains scopes and retention.
 - Choose a Space to keep project instructions and conversations together. Export or import reusable skills as JSON.
 - Turn on the cursor overlay for visible action hints. Use **Take control** to pause desktop work, then return control to Scold for a fresh preview.
 - Configure fast, complex-task and vision models in Settings when your provider supports them. The main model remains the default.

@@ -17,7 +17,7 @@ test('memory and task state survive reopening without changing other collections
     const file = path.join(dir, 'state.json'), state = new AgentState(file);
     const memory = state.put('memory', { text: 'Use concise replies', enabled: true });
     const reopened = new AgentState(file);
-    assert.match(reopened.context(), /concise/);
+    assert.match(reopened.context('Use concise replies'), /concise/);
     reopened.remove('memory', memory.id);
     assert.equal(new AgentState(file).context(), '');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -35,7 +35,7 @@ test('agent state retries short Windows rename locks when replacing persisted da
   try {
     state.put('memory', { text: 'Second item' });
     assert.equal(blocked, 3);
-    assert.match(new AgentState(file).context(), /Second item/);
+    assert.match(new AgentState(file).context('Second item'), /Second item/);
   } finally {
     fs.renameSync = realRename;
     fs.rmSync(dir, { recursive: true, force: true });
