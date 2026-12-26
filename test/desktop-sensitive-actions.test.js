@@ -10,7 +10,7 @@ test('Electron main confirms an exact sensitive control and rejects a stale targ
   const handlers = new Map(), listeners = new Map();
   const image = { isEmpty: () => false, getSize: () => ({ width: 1000, height: 800 }), toBitmap: () => Buffer.alloc(1000 * 800 * 4) };
   const source = { id: 'window:321:0', name: 'Mail App', thumbnail: image };
-  let allow = false, label = 'Send message', dialogs = [], nativeActions = 0;
+  let allow = false, label = 'Send message', frame = 'frame', dialogs = [], nativeActions = 0;
   const electron = {
     app: { isPackaged: false }, ipcMain: { handle: (name, fn) => handlers.set(name, fn), on: (name, fn) => listeners.set(name, fn) },
     desktopCapturer: { getSources: async () => [source] }, nativeImage: {}, screen: { getAllDisplays: () => [] },
@@ -39,7 +39,8 @@ test('Electron main confirms an exact sensitive control and rejects a stale targ
       if (request === './outcome-verification') return { verifyDesktopOutcome: async () => ({ complete: true }) };
       if (request === './desktop-context') return { rankVisibleControls: () => [], useDeliberateDecision: () => false };
       if (request === './desktop-workflow') return { sensitive: /delete|password/i };
-      if (request === './frame-observer') return { frameSignature: () => 'frame', maskFrameSignature: value => value,
+      if (request === './frame-observer') return { frameSignature: () => frame,
+        frameDifference: (before, after) => before === after ? 0 : 0.5, maskFrameSignature: value => value,
         watchSelectedFrame: () => () => {} };
       if (request === './window-preview') return {
         captureWindowPreview: async () => ({ source, thumbnail: image, frameSource: 'thumbnail' }),
@@ -74,6 +75,13 @@ test('Electron main confirms an exact sensitive control and rejects a stale targ
     const result = await (await planSensitiveClick())();
     assert.equal(result.count, 1);
     assert.equal(nativeActions, 1);
+
+    label = 'Send message';
+    const changedScreen = await planSensitiveClick();
+    frame = 'new-screen';
+    await assert.rejects(changedScreen(), /changed after its preview/);
+    assert.equal(nativeActions, 1);
+    frame = 'frame';
 
     label = 'Send message';
     const staleExecution = await planSensitiveClick();

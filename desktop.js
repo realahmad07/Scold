@@ -10,7 +10,7 @@ const { parseDecision } = require('./decision-models');
 const { verifyDesktopOutcome } = require('./outcome-verification');
 const { rankVisibleControls, useDeliberateDecision } = require('./desktop-context');
 const { sensitive: sensitiveWorkflowLabel } = require('./desktop-workflow');
-const { frameSignature, maskFrameSignature, watchSelectedFrame } = require('./frame-observer');
+const { frameSignature, frameDifference, maskFrameSignature, watchSelectedFrame } = require('./frame-observer');
 const { captureWindowPreview, preparePreview, PREVIEW_MAX_WIDTH, PREVIEW_MAX_HEIGHT } = require('./window-preview');
 const { requestDesktopDecision } = require('./desktop-decision');
 
@@ -176,6 +176,30 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
         item.showInactive?.();
       }
     }
+  }
+  async function currentFrame(capture) {
+    if (capture.scope === 'screen') {
+      const source = (await screens({ width: 320, height: 200 }))
+        .find(item => String(displayForSource(item)?.id || '') === capture.displayId);
+      return source ? frameSignature(source.thumbnail) : null;
+    }
+    const source = (await windows({ width: 320, height: 200 }))
+      .find(item => item.id === capture.sourceId && item.name === capture.name);
+    if (!source) return null;
+    const handle = String(capture.sourceId || '').match(/^window:(\d+):/);
+    if (capture.frameSource === 'native' && handle) {
+      try { return frameSignature(await captureWithHelper(handle[1])); } catch { return null; }
+    }
+    return frameSignature(source.thumbnail);
+  }
+  async function ensureCaptureCurrent(capture) {
+    const read = () => currentFrame(capture);
+    const current = capture.scope === 'screen' ? await withoutScoldWindows(read) : await read();
+    const difference = frameDifference(capture.frame, current);
+    if (difference == null)
+      throw new Error('The selected app or display could not be checked against its preview. Capture a fresh preview before acting.');
+    if (difference > 0.035)
+      throw new Error('The selected app or display changed after its preview. Capture a fresh preview before acting.');
   }
   function displayForSource(source) {
     return resolveDisplayForSource(source, screen.getAllDisplays());
@@ -491,6 +515,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
     const width = Number(payload?.width), height = Number(payload?.height);
     if (width !== capture.width || height !== capture.height || (payload?.fullDesktop === true) !== (capture.scope === 'screen'))
       throw new Error('The desktop action no longer matches its approved preview. Capture the target again.');
+    await ensureCaptureCurrent(capture);
     const actions = DesktopActions.validateActions(payload?.actions, width, height);
     const reviews = inspectDesktopActions(actions, capture.elements);
     try { await showCursor(payload, actions); } catch {}
