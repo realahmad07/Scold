@@ -7,6 +7,7 @@ const DesktopActions = require('./desktop-actions');
 const ActionRisk = require('./action-risk');
 const { inspectDesktopActions, executeWithSensitiveReview, sameTarget, findTargetForAction } = require('./desktop-safety');
 const { resolveDisplayForSource } = require('./desktop-targets');
+const { parseDirect, resolveDirect } = require('./desktop-direct');
 const { parseDecision } = require('./decision-models');
 const { verifyDesktopOutcome } = require('./outcome-verification');
 const { rankVisibleControls, useDeliberateDecision } = require('./desktop-context');
@@ -489,11 +490,11 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
         capture.scope === 'screen'
           ? 'Control the selected display. The user approved this preview; you may switch visible apps if required.'
           : 'Control only the selected app window using the screenshot and prior progress.',
-        'Return JSON only {"summary":"brief next step","status":"continue|done|needs_user|handoff|wait","actions":[],"evidence":"visible evidence when done","nextApp":"only for handoff"}.',
+        'Return JSON only {"summary":"brief next step","status":"continue|done|needs_user|handoff|wait","actions":[],"expect":"short label or text that should newly appear after the actions, if any","confidence":"high|medium|low","evidence":"visible evidence when done","nextApp":"only for handoff"}. Use confidence low when you are unsure which control is right.',
         'If the app is visibly loading or a requested operation is still processing, return wait with no actions and describe the visible indicator. Wait only for a transient state; do not use it to dismiss unexpected dialogs. The client will refresh with a limited delay.',
         'When a selected app window cannot finish the next part of the goal, return handoff with the exact app or dialog name in nextApp, no actions, a summary of observed progress, and optional handoffContext containing relevant visible text needed in the next window. The user will select and approve that window. On a full display, switch visible apps when appropriate. Never include credentials in handoff context.',
         'Infer the intended outcome from the whole request and context, including spelling variants. Identify the relevant app, control and expected result before choosing an action. Do not match song names or other targets by exact text alone.',
-        'Choose the shortest useful next action, or up to three actions whose targets remain stable. Prefer accessible controls with matching meaning and exact elementId and expectedName in uia_click or uia_type. Use screenshot coordinates when labels do not identify the target. Interpret ordinal targets by visible order.',
+        'Choose the shortest useful next action, or up to three actions whose targets remain stable. To fill a form, use up to six uia_type actions on named fields, optionally ending with one uia_click. Prefer accessible controls with matching meaning and exact elementId and expectedName in uia_click or uia_type. Use screenshot coordinates when labels do not identify the target. Interpret ordinal targets by visible order.',
         'Candidate hints are approximate and may be wrong. Compare their meaning and location with the full goal and screenshot. For each step identify the expected visible change, then check the next observation.',
         'To select an exact unique phrase in an accessible document or text field, use {type:"uia_select_text",elementId,expectedName,text,x?,y?}. This requires foreground control and a text selection provider. If the phrase is repeated, use a longer unique phrase. Strict background mode cannot select text.',
         'For a named scrollable accessibility container, you may use {type:"uia_scroll",elementId,expectedName,direction:"up|down|left|right",amount:1,x?,y?}. This requires foreground control and a scroll provider. If unavailable, use a coordinate scroll when permitted.',
@@ -522,7 +523,12 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
         '\nTask: ' + prompt.slice(0, 8000) + '\nPrevious progress: ' + JSON.stringify(progress) +
         (directions.length ? '\nNew user directions (highest-priority task updates): ' + JSON.stringify(directions) : '') +
         '\nSuggest the next step.';
-      let output = await requestDesktopDecision(requestModel, settings, key, instructions, [{ role: 'user', content: message }],
+      // A single plain command with one exact match needs no model.
+      let direct = !progress.length && !directions.length && !handoffContext && payload?.recovery !== true
+        ? resolveDirect(prompt, capture.elements) : null;
+      if (direct && (parseDirect(prompt).type === 'fill' && payload?.backgroundControl !== true ||
+        payload?.strictBackground === true && capture.scope !== 'screen' && DesktopActions.strictBackgroundIssue(direct.actions, capture.elements))) direct = null;
+      let output = direct ? JSON.stringify(direct) : await requestDesktopDecision(requestModel, settings, key, instructions, [{ role: 'user', content: message }],
         capture.image, controller.signal, useDeliberateDecision(prompt, progress, payload?.recovery === true), payload?.taskId || '');
       let proposed;
       try { proposed = parseDecision(output); } catch {}
@@ -568,7 +574,7 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
         }
       }
       return {
-        output, captureId: id, windowName: capture.name, sourceId: capture.sourceId,
+        output, direct: direct?.done || '', captureId: id, windowName: capture.name, sourceId: capture.sourceId,
         scope: capture.scope || 'window', displayId: capture.displayId || null,
         displayBounds: capture.displayBounds || null, width: capture.width, height: capture.height,
         timings: { analysisMs: Math.round(performance.now() - started) }

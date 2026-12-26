@@ -29,6 +29,16 @@ function voiceProgress(text) {
   lastVoiceProgress = Date.now();
   speakAgentReply(String(text).slice(0, 160), true);
 }
+// A short spoken sign of life when a request takes longer than a natural pause.
+function acknowledgeSoon(session) {
+  clearTimeout(session.ackTimer);
+  session.ackTimer = setTimeout(() => {
+    if (conversationVoice !== session || !(isSubmittingTask || activeAgentRun || activeScreenTask)) return;
+    if (nativeSpeaking || window.speechSynthesis?.speaking || activeAgentRun?.voiceApproval) return;
+    lastVoiceProgress = Date.now();
+    speakAgentReply('On it.', true);
+  }, 1200);
+}
 function cancelVoicePreview(session) {
   clearTimeout(session.previewTimer);
   if (session.previewId) window.fluffy.cancelAgentTask(session.previewId);
@@ -52,11 +62,13 @@ function stopVoiceConversation() {
   if (button) { button.textContent = 'Start voice conversation'; button.setAttribute('aria-pressed', 'false'); }
   if (status) { status.hidden = true; status.textContent = ''; }
 }
-function prepareVoicePreview(session, text) {
+function prepareVoicePreview(session, text, delay = 700) {
   const key = voiceTextKey(text);
   // Preserve an in-flight preview when the final transcript has the same text.
   if (session.preview?.key === key) return;
   cancelVoicePreview(session);
+  // Commands Scold runs by itself need no plan.
+  if (globalThis.ScoldLocalCommands?.parseInstantCommand?.(text, { previous: typeof lastInstantCommand === 'undefined' ? null : lastInstantCommand })) return;
   if (key.length < 12 || isSubmittingTask || activeAgentRun || activeScreenTask || typeof pendingOfficeContext !== 'undefined' && pendingOfficeContext) return;
   session.previewTimer = setTimeout(() => {
     if (conversationVoice !== session) return;
@@ -69,7 +81,7 @@ function prepareVoicePreview(session, text) {
     promise.cancel = () => window.fluffy.cancelAgentTask(id);
     promise.catch(() => {});
     session.preview = { key, promise };
-  }, 1000);
+  }, delay);
 }
 function routeVoiceDirection(text) {
   const direction = String(text || '').trim();
@@ -134,13 +146,29 @@ function receiveConversationVoice(event) {
     return;
   }
   if (!['partial', 'final'].includes(event.type)) return;
-  const text = String(event.text || '').trim(), key = voiceTextKey(text);
+  let text = String(event.text || '').trim(), key = voiceTextKey(text);
   // A stop must remain available even when the spoken reply contains that word.
   // Matching echoes are otherwise ignored to avoid feeding speech back to the agent.
   const stoppingActiveTask = isVoiceStopCommand(text) && (activeAgentRun || activeScreenTask || isSubmittingTask);
   if (stoppingActiveTask && session.pendingReview && typeof voiceReviewFinish === 'function') voiceReviewFinish(null);
   if (!key || (!stoppingActiveTask && spokenVoiceText && (spokenVoiceText.includes(key) || key.includes(spokenVoiceText)))) return;
   if (session.pendingReview && !stoppingActiveTask) return;
+  if (!stoppingActiveTask && document.querySelector('#voice-wake')?.checked) {
+    // Background talk must not start, redirect or question anything.
+    const busy = activeAgentRun || activeScreenTask || isSubmittingTask;
+    const command = globalThis.ScoldVoiceTurns?.wakeCommand(text);
+    if (command != null) {
+      if (event.type === 'partial') { status.textContent = 'Listening · ' + text; return; }
+      session.awakeUntil = Date.now() + 20000;
+      if (!command) { status.textContent = 'Listening · go ahead'; return; }
+      text = command; key = voiceTextKey(text);
+    } else {
+      const answering = activeAgentRun?.voiceApproval && globalThis.ScoldVoiceTurns?.approvalAnswer(text);
+      if (!answering && !session.parts.length && Date.now() > (session.awakeUntil || 0)) {
+        status.textContent = busy ? 'Working · say “Hey Scold” to redirect, or “stop”' : 'Say “Hey Scold” to start'; return;
+      }
+    }
+  }
   if (event.type === 'final' && !stoppingActiveTask && typeof uncertainVoice === 'function' && uncertainVoice(event)) {
     clearTimeout(session.finalTimer); cancelVoicePreview(session); session.parts = [];
     session.pendingReview = true;
@@ -201,12 +229,18 @@ function receiveConversationVoice(event) {
   }
   const combined = [...session.parts, text].join(' ').trim();
   status.textContent = 'Listening · ' + combined;
-  if (event.type === 'partial') { prepareVoicePreview(session, combined); return; }
+  if (event.type === 'partial') { window.fluffy.warmModel?.(); prepareVoicePreview(session, combined); return; }
   session.parts.push(text);
-  prepareVoicePreview(session, session.parts.join(' '));
+  // The words are final, so plan during the pause that follows them.
+  prepareVoicePreview(session, session.parts.join(' '), 60);
   clearTimeout(session.finalTimer);
-  session.finalTimer = setTimeout(() => {
+  const finishTurn = () => {
     if (conversationVoice !== session) return;
+    // Online recognition returns late. Wait if the person has already started talking again.
+    if (typeof onlineVoiceSessions !== 'undefined' && onlineVoiceSessions.get(session.id)?.talking?.()) {
+      session.finalTimer = setTimeout(finishTurn, 300); return;
+    }
+    if (session.awakeUntil) session.awakeUntil = Date.now() + 20000;
     const request = session.parts.join(' ').trim();
     const prepared = session.preview?.key === voiceTextKey(request) ? session.preview.promise : null;
     session.parts = [];
@@ -218,7 +252,9 @@ function receiveConversationVoice(event) {
     if (!request) return;
     if (routeVoiceDirection(request)) return;
     void sendTask(request, prepared);
-  }, globalThis.ScoldVoiceTurns?.turnDelay(session.parts.join(' ')) ?? 850);
+    acknowledgeSoon(session);
+  };
+  session.finalTimer = setTimeout(finishTurn, globalThis.ScoldVoiceTurns?.remainingDelay(session.parts.join(' '), event.quietMs) ?? 850);
 }
 function toggleVoiceConversation() {
   if (typeof realtimeVoiceActive === 'function' && realtimeVoiceActive()) return stopRealtimeVoice();

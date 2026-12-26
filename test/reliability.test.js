@@ -141,7 +141,7 @@ test('non-Groq providers get one plan repair before the task fails', async () =>
   for (const provider of ['openai', 'anthropic', 'gemini']) {
     const handlers = new Map(), original = global.fetch, bodies = [];
     loadWithElectron('planner.js', { ipcMain: { on: (k, v) => handlers.set(k, v), handle: (k, v) => handlers.set(k, v) } })
-      .registerPlanner({ readSettings: () => ({ provider }), modelKey: async () => 'test-key' });
+      .registerPlanner({ readSettings: () => ({ provider, roleModels: { [provider]: { fast: require('../model-client').presets[provider].model } } }), modelKey: async () => 'test-key' });
     const outputs = ['Sure! I will do that.', '{"route":"chat","reply":"Repaired","steps":[],"continue":false}'];
     global.fetch = async (_url, options) => {
       bodies.push(options.body);

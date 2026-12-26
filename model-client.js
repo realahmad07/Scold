@@ -1,12 +1,13 @@
 const presets = {
-  openai: { base: 'https://api.openai.com/v1', mode: 'responses', model: 'gpt-4.1-mini' },
-  anthropic: { base: 'https://api.anthropic.com/v1', mode: 'messages', model: 'claude-sonnet-4-5' },
+  openai: { base: 'https://api.openai.com/v1', mode: 'responses', model: 'gpt-6-luna' },
+  anthropic: { base: 'https://api.anthropic.com/v1', mode: 'messages', model: 'claude-sonnet-5-6' },
   gemini: { base: 'https://generativelanguage.googleapis.com/v1beta', mode: 'generate-content', model: 'gemini-3.8-flash' },
   groq: { base: 'https://api.groq.com/openai/v1', mode: 'chat-completions', model: 'qwen/qwen3.8-27b' },
   compatible: { base: 'https://openrouter.ai/api/v1', mode: 'chat-completions', model: '' },
   local: { base: 'http://127.0.0.1:11434/v1', mode: 'chat-completions', model: '' }
 };
 const { readModelStream } = require('./model-stream');
+const { tuningFor, outputLimit, mentionsTuning, refuseTuning } = require('./model-tuning');
 const { usageFromResponse } = require('./quality-metrics');
 const { ProviderHealth, isTemporaryFailure } = require('./provider-health');
 const providerHealth = new ProviderHealth();
@@ -182,6 +183,8 @@ async function requestModelCore(settings, key, instructions, messages, image = n
   // its output-token rate limit. Bound calls that do not need a larger reply.
   const maxOutput = Number.isInteger(options.maxOutputTokens) && options.maxOutputTokens > 0
     ? options.maxOutputTokens : provider === 'groq' ? 512 : null;
+  const tuning = tuningFor(provider, model, options.reasoningEffort, base === presets.openai.base && mode === 'responses');
+  const limit = outputLimit(tuning, maxOutput);
   let endpoint, body;
   const turns = [];
   for (const item of messages) {
@@ -203,16 +206,19 @@ async function requestModelCore(settings, key, instructions, messages, image = n
       const last = converted.at(-1);
       last.content = [{ type: 'text', text: last.content }, { type: 'image', source: { type: 'base64', media_type: match[1], data: match[2] } }];
     }
-    body = { model, max_tokens: maxOutput || 4096, system: instructions, messages: converted };
+    // The instructions repeat on every step, so let the provider reuse them.
+    body = { model, max_tokens: limit || (tuning.thinks ? 16000 : 4096),
+      system: [{ type: 'text', text: instructions, cache_control: { type: 'ephemeral' } }], messages: converted, ...tuning.body };
   } else if (provider === 'gemini') {
     endpoint = `${base}/models/${encodeURIComponent(model.replace(/^models\//, ''))}:generateContent`;
     headers['x-goog-api-key'] = key;
     const contents = turns.map(item => ({ role: item.role === 'assistant' ? 'model' : 'user', parts: [{ text: item.content }] }));
     if (match) contents.at(-1).parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
     body = { systemInstruction: { parts: [{ text: instructions }] }, contents };
-    if (options.responseFormat === 'json' || maxOutput) body.generationConfig = {
+    if (options.responseFormat === 'json' || maxOutput || tuning.body.thinkingConfig) body.generationConfig = {
+      ...tuning.body,
       ...(options.responseFormat === 'json' ? { responseMimeType: 'application/json' } : {}),
-      ...(maxOutput ? { maxOutputTokens: maxOutput } : {})
+      ...(limit ? { maxOutputTokens: limit } : {})
     };
   } else {
     endpoint = mode === 'responses' ? `${root}/responses` : `${root}/chat/completions`;
@@ -227,7 +233,8 @@ async function requestModelCore(settings, key, instructions, messages, image = n
     body = mode === 'responses'
       ? { model, instructions, input: converted }
       : { model, messages: [{ role: 'system', content: instructions }, ...converted] };
-    if (maxOutput) body[mode === 'responses' ? 'max_output_tokens' : 'max_tokens'] = maxOutput;
+    if (maxOutput) body[mode === 'responses' ? 'max_output_tokens' : 'max_tokens'] = limit;
+    Object.assign(body, tuning.body);
     if (provider === 'groq' && mode === 'chat-completions') {
       if (options.responseFormat === 'json') body.response_format = { type: 'json_object' };
       // These options belong to Qwen 3.8. Other Groq models have different controls.
@@ -283,6 +290,11 @@ async function requestModelCore(settings, key, instructions, messages, image = n
     options._trace.outputTokens += usage.outputTokens;
     if (usage.cost != null) options._trace.cost = (options._trace.cost || 0) + usage.cost;
   }
+  // A model that does not accept the thinking control still gets the request, once, without it.
+  if (response.status === 400 && Object.keys(tuning.body).length && mentionsTuning(data?.error?.message) && !signal?.aborted) {
+    refuseTuning(tuning.key);
+    return requestModelCore(settings, key, instructions, messages, image, signal, options);
+  }
   if (!response.ok) {
     const error = new Error(formatProviderError(provider, response.status, data));
     if (provider === 'groq' && response.status === 400 &&
@@ -295,6 +307,7 @@ async function requestModelCore(settings, key, instructions, messages, image = n
     (data.content || []).filter(item => item.type === 'text').map(item => item.text).join('\n') ||
     (data.candidates?.[0]?.content?.parts || []).filter(item => !item.thought).map(item => item.text || '').join('\n') ||
     (data.output || []).flatMap(item => item.content || []).filter(item => item.type === 'output_text').map(item => item.text).join('\n');
+  if (!output && data.stop_reason === 'refusal') throw new Error('The model declined this request. Rephrase it or choose another model in Settings.');
   if (!output) throw new Error('The model returned no text. Check the model and its input capabilities.');
   return output;
 }
@@ -369,5 +382,15 @@ async function requestModelWithDeadline(settings, key, instructions, messages, i
   }
 }
 
-module.exports = { presets, providerConfig, providerDestination, requestModel, setModelObserver, setFallbackKeyProvider,
+// Open the connection while the person is still typing or speaking. Sends no request, key or text.
+let warmed = { origin: '', at: 0 };
+function warmConnection(settings, session, now = Date.now()) {
+  const origin = new URL(providerConfig(settings).base).origin;
+  if (!origin.startsWith('https:') || (warmed.origin === origin && now - warmed.at < 20000)) return false;
+  warmed = { origin, at: now };
+  session.preconnect({ url: origin, numSockets: 1 });
+  return true;
+}
+
+module.exports = { warmConnection, presets, providerConfig, providerDestination, requestModel, setModelObserver, setFallbackKeyProvider,
   formatProviderError, MAX_RETRIES, REQUEST_TIMEOUT_MS };

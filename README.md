@@ -135,6 +135,8 @@ If the Windows recognizer stops unexpectedly, continuous voice tries to reconnec
 - **Asks first.** Act and report runs on its own but stops before sending, deleting or paying. Payments always ask. Scold never types passwords, card numbers or codes.
 - **Esc twice stops everything.** On Windows this works in any app while a task runs. Using the mouse or keyboard while Scold controls the foreground pauses it.
 - **Simple requests skip the model.** "Open Calculator", "go to example.com", "scroll down" and "what time is it" run at once.
+- **Instant window commands.** With an app window selected, “click Save” or “type Ali into Name” runs without a model when exactly one visible control has that name. Follow-up commands within two minutes reuse the same window. Sending, deleting and paying still ask first.
+- **Hands-free start.** Turn on **Only respond after “Hey Scold”** in task settings while voice conversation is running. Follow-ups within 20 seconds need no wake phrase, and “stop” always works. The microphone stays on, so with Groq selected your speech is still sent to Groq for transcription.
 - **Voice you can interrupt.** Talk over a reply to stop it, and answer yes or no when Scold asks. Choose Windows, a Whisper server on this PC, Groq, or OpenAI Live.
 - **No key yet?** Choose **Try a demo without a key**. **Settings > Check my setup** lists what needs fixing.
 
@@ -263,7 +265,8 @@ Replace bracketed details with your own topic, app, text, or file. For desktop w
 - Use **Agent memory and tasks** to inspect task checkpoints, edit memory, manage skills, configure connectors and enable proactive suggestions. [Memory and privacy](docs/memory.md) explains scopes and retention.
 - Choose a Space to keep project instructions and conversations together. Export or import reusable skills as JSON.
 - Turn on the cursor overlay for visible action hints. Use **Take control** to pause desktop work, then return control to Scold for a fresh preview.
-- Configure fast, complex-task and vision models in Settings when your provider supports them. The main model remains the default.
+- Configure fast, complex-task and vision models in Settings when your provider supports them. If the fast model is blank, OpenAI, Anthropic and Gemini accounts use a quick model from the same provider for simple requests; enter your main model's name there to turn that off. The complex-task model also handles desktop steps that failed or that the main model was unsure about.
+- Scold checks whether the result it expected appeared after each desktop step, and stops itself when it keeps returning to the same screen.
 - Review screenshots before sharing. Desktop previews are capped at 1024 × 640 pixels and encoded as JPEG at quality 70. Smaller previews can reduce upload size, although provider quota accounting varies. Small text may be harder to read.
 
 For setup, limitations and more examples, see [Workflows](docs/workflows.md), [Workflow learning](docs/workflow-learning.md), [Desktop execution](docs/general-windows.md) and [Cloud tasks](docs/cloud-agents.md).

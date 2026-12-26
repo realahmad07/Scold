@@ -340,7 +340,7 @@ function initializeChatChrome() {
       $('#agent-form').requestSubmit();
     }
   });
-  $('.suggestion-card').forEach(button => button.addEventListener('click', () => {
+  $$('.suggestion-card').forEach(button => button.addEventListener('click', () => {
     input.value = button.dataset.prompt || '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.focus();
@@ -445,8 +445,10 @@ async function sendTask(text, voicePlan = null, resumeCheckpoint = null) {
 
 async function startDesktopRoute(text, answer, mode, decisionSummary = '', options = {}) {
   const method = $('#task-method'), panel = $('#screen-panel'), select = $('#screen-window-select');
-  const chosenTarget = options.resumeTask ? '' : selectedDesktopTargetByUser;
+  let chosenTarget = options.resumeTask ? '' : selectedDesktopTargetByUser;
   selectedDesktopTargetByUser = '';
+  // "Click Save", then "click Close": keep using the window chosen moments ago.
+  const recent = !options.resumeTask && Date.now() - recentDesktopTarget.at < 120000 && globalThis.ScoldDirect?.parseDirect(text) ? recentDesktopTarget.id : '';
   desktopScope = null;
   updateScopeButtons();
   method.value = 'screen'; panel.hidden = false;
@@ -458,6 +460,7 @@ async function startDesktopRoute(text, answer, mode, decisionSummary = '', optio
   if (options.mcpTaskId) void window.fluffy.updateMcpTask({ taskId: options.mcpTaskId,
     status: 'waiting_for_approval', result: 'Waiting for you to choose an app window or display in Scold.' }).catch(() => {});
   const choices = [...select.options].map(option => ({ id: option.value, name: option.textContent }));
+  chosenTarget ||= recent;
   const validChosenTarget = chosenTarget && choices.some(choice => choice.id === chosenTarget);
   select.value = validChosenTarget ? chosenTarget
     : globalThis.ScoldWindowTargets?.suggestWindow(choices, targetApp) || '';
@@ -477,6 +480,7 @@ async function startDesktopRoute(text, answer, mode, decisionSummary = '', optio
     if (!select.value) { toast('Choose a display or app window first.'); select.focus(); return; }
     select.onchange = null;
     start.disabled = true;
+    recentDesktopTarget = { id: select.value, at: Date.now() };
     if (options.resumeTask) {
       if (contextChoice && !contextChoice.checked) {
         options.resumeTask.handoffContext = '';
@@ -532,6 +536,7 @@ async function startDesktopRoute(text, answer, mode, decisionSummary = '', optio
 let desktopScope = null;
 let desktopRefreshSequence = 0;
 let selectedDesktopTargetByUser = '';
+let recentDesktopTarget = { id: '', at: 0 };
 $('#screen-window-select').addEventListener('change', event => { selectedDesktopTargetByUser = event.target.value; });
 function updateScopeButtons() {
   $('#scope-window').setAttribute('aria-pressed', String(desktopScope === 'window'));
@@ -630,6 +635,9 @@ $('#agent-form').addEventListener('submit', event => {
   saveComposerDraft('');
 });
 $('#mic').onclick = () => activeLocalDictation ? finishLocalDictation() : toggleVoiceConversation();
+$('#agent-input').addEventListener('input', () => window.fluffy.warmModel?.());
+try { $('#voice-wake').checked = localStorage.getItem('scold-voice-wake') === 'on'; } catch {}
+$('#voice-wake').onchange = event => { try { localStorage.setItem('scold-voice-wake', event.target.checked ? 'on' : 'off'); } catch {} };
 $('#voice-dictation').onclick = () => toggleLocalDictation($('#mic'), $('#agent-input'));
 $('#voice-conversation').onclick = toggleVoiceConversation;
 $('#read-reply').onclick = readLastAgentReply;

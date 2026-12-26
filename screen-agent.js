@@ -200,7 +200,7 @@ function readScreenPlan(raw, capture, backgroundControl = false) {
   if (!['continue', 'done', 'needs_user', 'handoff', 'wait'].includes(plan.status) || !Array.isArray(plan.actions)) {
     throw new Error('The model did not return a usable next step. Try again.');
   }
-  if (plan.actions.length > 3) throw new Error('The model proposed too many steps. Try again.');
+  if (!DesktopActions.batchAllowed(plan.actions)) throw new Error('The model proposed too many steps. Try again.');
   if (plan.status === 'handoff' && (typeof plan.nextApp !== 'string' || !plan.nextApp.trim() || plan.nextApp.length > 100)) throw new Error('The next window was not identified.');
   if (plan.actions.length && plan.status === 'continue') {
     plan.actions = plan.actions.map(action => {
@@ -223,7 +223,7 @@ function readScreenPlan(raw, capture, backgroundControl = false) {
       return { ...action, expectedName: element.name,
         x: Math.floor(element.x + element.width / 2), y: Math.floor(element.y + element.height / 2) };
     });
-    plan.actions = DesktopActions.validateActions(plan.actions, capture.width, capture.height, 3);
+    plan.actions = DesktopActions.validateActions(plan.actions, capture.width, capture.height, 6);
   } else if (plan.status !== 'continue' && plan.actions.length) {
     throw new Error('The model returned an inconsistent action plan. Try again.');
   }
@@ -477,6 +477,12 @@ async function previewScreenRound(task) {
     }
     const difference = globalThis.ScoldFrames?.frameDifference(task.lastSignature, signature);
     task.unchanged = difference != null ? difference < UNCHANGED_PREVIEW : !!task.lastImage && task.lastImage === capture.image;
+    if (task.expected) {
+      const outcome = globalThis.ScoldDecisionGuard?.checkExpectation(task.expected.text, task.expected.before, capture.elements);
+      if (outcome === 'met') task.progress.push('Confirmed: "' + task.expected.text + '" is now visible.');
+      else if (outcome === 'missing' && !task.unchanged) task.progress.push('Expected "' + task.expected.text + '" but it is not among the current labels. Check the image before the next step.');
+      task.expected = null;
+    }
     if (task.unchanged) task.progress.push('The previous action produced no visible screen change. Choose a different approach and inspect the current image.');
     else { task.lastImage = null; task.recoveryAttempts = 0; task.frameRetries = 0; }
     if (task.stopped) return finishScreenTask(task, 'Task stopped.');
@@ -616,6 +622,14 @@ async function previewScreenRound(task) {
           task.progress.push('Skipped a repeated action on an unchanged screen. Replan with a different visible target.');
           return previewScreenRound(task);
         }
+        // Going in circles on a changing screen, such as opening and closing the same dialog.
+        if (plan.actions.length && globalThis.ScoldFrames && globalThis.ScoldDecisionGuard?.isLoop(task.steps, signature, actionSignature,
+          ScoldFrames.frameDifference, UNCHANGED_PREVIEW * 8)) {
+          if ((task.loopWarnings || 0) >= 2) return pauseForManualControl(task, 'Scold kept returning to the same screen. Review the current app before continuing.', false);
+          task.loopWarnings = (task.loopWarnings || 0) + 1;
+          task.progress.push('Skipped an action already tried twice on this same screen. Use a different approach.');
+          return previewScreenRound(task);
+        }
         answer.replaceChildren();
         const summary = document.createElement('p');
         summary.textContent = String(plan.summary || 'Here is the next step.');
@@ -707,6 +721,8 @@ async function previewScreenRound(task) {
           task.lastImage = capture.image;
           task.lastSignature = signature;
           task.lastActionSignature = actionSignature;
+          task.steps = [...(task.steps || []), { signature, action: actionSignature }].slice(-12);
+          task.expected = typeof plan.expect === 'string' && plan.expect.trim() ? { text: plan.expect.trim().slice(0, 80), before: capture.elements } : null;
           const stopRunning = document.createElement('button');
           stopRunning.type = 'button'; stopRunning.textContent = 'Stop after this step';
           stopRunning.onclick = () => { task.stopped = true; cancelScreenExecution(task); stopRunning.disabled = true; stopRunning.textContent = 'Stopping…'; };
@@ -755,6 +771,10 @@ async function previewScreenRound(task) {
             return previewScreenRound(task);
           } finally {
             task.timings.actionMs += Math.round(performance.now() - actionStarted);
+          }
+          if (result.direct) {
+            task.busy = false;
+            return finishScreenTask(task, result.direct, 'happy');
           }
           task.progress.push(summary.textContent);
           if (typeof voiceProgress === 'function') voiceProgress(summary.textContent);

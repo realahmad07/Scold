@@ -19,7 +19,7 @@
         </button>
 
         <section class="sidebar-section space-section">
-          <div class="sidebar-section-heading"><span>Spaces</span><button id="space-manage" type="button" title="Manage this space">＋</button></div>
+          <div class="sidebar-section-heading"><span>Spaces</span><span class="space-actions"><button id="space-new" type="button" title="Create a Space" aria-label="Create a Space">＋</button><button id="space-manage" type="button" title="Edit this Space" aria-label="Edit this Space">✎</button></span></div>
           <select id="space-select" aria-label="Active space"></select>
           <p id="space-description" class="space-description">A focused place for related work and context.</p>
         </section>
@@ -139,6 +139,7 @@
                   </label>
                   <p>Act and report runs requested steps automatically and asks before sending, deleting or paying. Choose a window or display when desktop access is needed. Ask before actions shows reviews.</p>
                   <button type="button" id="voice-conversation" aria-pressed="false">Start voice conversation</button>
+                  <label><input type="checkbox" id="voice-wake"> Only respond after “Hey Scold”</label>
                   <button type="button" id="voice-dictation">Dictate into message</button>
                   <label>Speech recognition
                     <select id="voice-engine"><option value="windows">Windows · on device</option><option value="whisper-local">Whisper · on device server</option><option value="groq">Groq · multilingual online</option><option value="openai-live">OpenAI Live · natural conversation</option></select>
@@ -146,7 +147,7 @@
                   <label>Speech language
                     <select id="voice-language"><option value="">Windows / browser default</option></select>
                   </label>
-                  <p id="voice-engine-note">Windows uses installed speech languages. Whisper uses a whisper-server you run on this PC (port 8178). Groq recognises mixed languages and sends microphone audio to Groq. OpenAI Live listens while it speaks, needs a saved OpenAI key, and streams your microphone to OpenAI for as long as it is on; OpenAI bills that audio.</p>
+                  <p id="voice-engine-note">Windows uses installed speech languages. Whisper uses a whisper-server you run on this PC (port 8178). Groq recognises mixed languages and sends microphone audio to Groq, also while waiting for “Hey Scold”. OpenAI Live listens while it speaks, needs a saved OpenAI key, and streams your microphone to OpenAI for as long as it is on; OpenAI bills that audio.</p>
                   <p>Continuous voice sends stable interim transcripts to your configured model for planning. Stop the session at any time.</p>
                   <button type="button" id="read-reply">Read last reply aloud</button>
                 </div>
@@ -179,7 +180,7 @@
           <label class="settings-label">Provider<select id="provider" aria-describedby="provider-help"></select></label>
           <label class="settings-label">Fallback provider<select id="fallback-provider"><option value="">No fallback</option></select></label>
           <label class="settings-label">Model name<input id="model" required spellcheck="false"></label>
-          <label class="settings-label">Fast decision model (optional)<input id="fast-model" spellcheck="false" placeholder="Use main model"></label>
+          <label class="settings-label">Fast decision model (optional)<input id="fast-model" spellcheck="false" placeholder="Automatic"></label>
     <label class="settings-label">Complex task model (optional)<input id="deep-model" spellcheck="false" placeholder="Use main model"></label>
           <label class="settings-label">Vision verifier model (optional)<input id="vision-model" spellcheck="false" placeholder="Use main model"></label>
           <label class="settings-label">API base URL<input id="api-base" required spellcheck="false"></label>
@@ -369,6 +370,8 @@
   </dialog>
   <div class="toast" id="toast" role="status"></div>
   <script src="voice-turns.js"></script>
+  <script src="decision-guard.js"></script>
+  <script src="desktop-direct.js"></script>
   <script src="multilingual-voice.js"></script>
   <script src="barge-in.js"></script>
   <script src="realtime-voice.js"></script>

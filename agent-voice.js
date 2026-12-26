@@ -109,13 +109,18 @@ async function loadVoicePreferences() {
   try { speakReplies = (await window.fluffy.getSettings()).speakReplies === true; } catch {}
 }
 
+function replyVoice(synthesis, text) {
+  const voices = synthesis?.getVoices() || [], language = navigator.language || 'en';
+  return globalThis.ScoldVoiceTurns ? ScoldVoiceTurns.pickVoice(voices, text, language)
+    : voices.find(item => item.localService && item.lang.toLowerCase().startsWith(language.slice(0, 2).toLowerCase()));
+}
 function speakAgentReply(text, force = false) {
   // The live voice speaks for itself.
   if (typeof realtimeVoiceActive === 'function' && realtimeVoiceActive()) return;
   if (typeof voiceConversationActive === 'function' && voiceConversationActive()) force = true;
   if ((!speakReplies && !force) || !text) return;
   const synthesis = window.speechSynthesis;
-  const voice = synthesis?.getVoices().find(item => item.localService && item.lang.toLowerCase().startsWith((navigator.language || 'en').slice(0, 2).toLowerCase()));
+  const voice = replyVoice(synthesis, text);
   if (!voice || typeof SpeechSynthesisUtterance !== 'function') {
     synthesis?.cancel();
     speakNativeReply(text);
@@ -135,7 +140,7 @@ function streamAgentReply(taskId, text) {
   const forced = typeof voiceConversationActive === 'function' && voiceConversationActive();
   if (!id || !value || (!speakReplies && !forced)) return false;
   const synthesis = window.speechSynthesis;
-  const voice = synthesis?.getVoices().find(item => item.localService && item.lang.toLowerCase().startsWith((navigator.language || 'en').slice(0, 2).toLowerCase()));
+  const voice = replyVoice(synthesis, text);
   if (!voice || typeof SpeechSynthesisUtterance !== 'function') return false;
   if (!streamedReply || streamedReply.taskId !== id) {
     synthesis.cancel();
@@ -167,6 +172,11 @@ function drainStreamedSpeech(state, final) {
     for (const match of state.pending.matchAll(boundary)) {
       const next = match.index + match[0].length;
       if (next >= 24) { end = next; break; }
+    }
+    // Start talking at the first natural pause instead of waiting for the full sentence.
+    if (end < 0 && !state.queuedCharacters) {
+      const pause = [...state.pending.matchAll(/[,;:](?=\s)/g)].find(match => match.index >= 24);
+      if (pause) end = pause.index + 1;
     }
     if (end < 0 && state.pending.length >= 180) {
       const space = state.pending.lastIndexOf(' ', 150);

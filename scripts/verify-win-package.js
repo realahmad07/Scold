@@ -31,7 +31,7 @@ const bundledApplicationFiles = [
   'screen-agent.js', 'quality-metrics.js', 'agent-state.js', 'agent-tools.js', 'agent-tools-panel.js', 'index.html'
   , 'spreadsheet-formulas.js', 'artifacts.js', 'artifact-ui.js', 'outcome-evidence.js',
   'memory-policy.js', 'skill-inputs.js', 'skill-revisions.js', 'skill-discovery.js',
-  'action-risk.js', 'input-guard.js', 'voice-turns.js', 'barge-in.js', 'realtime-voice.js', 'setup-check.js',
+  'action-risk.js', 'decision-guard.js', 'desktop-direct.js', 'model-tuning.js', 'input-guard.js', 'voice-turns.js', 'barge-in.js', 'realtime-voice.js', 'setup-check.js',
   'meeting-notes.js', 'meeting-notes-ui.js'
 ];
 for (const entry of bundledApplicationFiles) {
