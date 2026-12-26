@@ -85,11 +85,21 @@ function isTransientProviderError(error) {
     .test(String(error?.message || error || ''));
 }
 
+function invalidateScreenRound(task) {
+  if (task) task.roundSequence = (Number(task.roundSequence) || 0) + 1;
+}
+
+function isCurrentScreenRound(task, roundSequence) {
+  return activeScreenTask === task && task.roundSequence === roundSequence;
+}
+
 function pauseForProviderRetry(task, error) {
   if (!task || activeScreenTask !== task) return;
+  invalidateScreenRound(task);
   task.paused = true;
   task.shareSession = false;
   task.busy = false;
+  if (task.captureId) window.fluffy.discardDesktopPreview(task.captureId);
   task.captureId = null;
   saveScreenTaskCheckpoint(task, 'provider-retry');
   const answer = task.answer;
@@ -274,6 +284,7 @@ function addScreenSteeringControls(answer, task) {
 
 function pauseForManualControl(task, reason = '', hideAgent = false) {
   if (!task || activeScreenTask !== task) return;
+  invalidateScreenRound(task);
   task.paused = true;
   task.shareSession = false;
   cancelScreenExecution(task);
@@ -344,6 +355,7 @@ function showScreenGuide(answer, capture, actions) {
 }
 
 function finishScreenTask(task, message, mood = 'idle') {
+  invalidateScreenRound(task);
   if (task.captureId) window.fluffy.discardDesktopPreview(task.captureId);
   task.captureId = null;
   if (activeScreenTask === task) activeScreenTask = null;
@@ -394,6 +406,7 @@ async function resumeScreenOnTarget(task, selection) {
 }
 async function handoffScreenTask(task, nextApp, summary, context = '') {
   if ((task.handoffs || 0) >= 8) return pauseForManualControl(task, 'The task reached its window handoff limit. Review progress before continuing.', false);
+  invalidateScreenRound(task);
   task.handoffs = (task.handoffs || 0) + 1;
   task.nextApp = String(nextApp || '').slice(0,100);
   if (typeof context === 'string' && context.trim()) task.handoffContext = [task.handoffContext, context.slice(0,4000)].filter(Boolean).join('\n').slice(-6000);
@@ -431,20 +444,31 @@ async function analyzeScreenTask(text, body, answer, mode, observations = [], ha
 }
 
 async function previewScreenRound(task) {
-  if (task.paused) return;
+  if (!task || task.paused || activeScreenTask !== task) return;
   if (task.stopped) return finishScreenTask(task, 'Task stopped.');
   if (task.sessionSteps >= 32) return pauseForManualControl(task, 'This task reached a 32-step execution checkpoint. Your progress is saved; continue from a fresh display preview when ready.');
+  const roundSequence = task.roundSequence = (Number(task.roundSequence) || 0) + 1;
   saveScreenTaskCheckpoint(task, 'capturing');
   try {
     setAgentMood('analyzing', task.fullDesktop ? 'Capturing the full screen…' : 'Capturing the selected app window…');
     const capture = task.fullDesktop
       ? await window.fluffy.captureDesktopScreen(task.displayId)
       : await window.fluffy.captureDesktopWindow(task.sourceId);
+    if (!isCurrentScreenRound(task, roundSequence)) {
+      window.fluffy.discardDesktopPreview(capture.captureId);
+      if (task.captureId === capture.captureId) task.captureId = null;
+      return;
+    }
     task.timings ||= { rounds: 0, captureMs: 0, analysisMs: 0, actionMs: 0 };
     task.timings.rounds++;
     task.timings.captureMs += Number(capture.timings?.captureMs) || 0;
     task.captureId = capture.captureId;
     const signature = await globalThis.ScoldFrames?.previewSignature(capture.image);
+    if (!isCurrentScreenRound(task, roundSequence)) {
+      window.fluffy.discardDesktopPreview(capture.captureId);
+      if (task.captureId === capture.captureId) task.captureId = null;
+      return;
+    }
     const difference = globalThis.ScoldFrames?.frameDifference(task.lastSignature, signature);
     task.unchanged = difference != null ? difference < 0.012 : !!task.lastImage && task.lastImage === capture.image;
     if (task.unchanged) task.progress.push('The previous action produced no visible screen change. Choose a different approach and inspect the current image.');
@@ -512,6 +536,7 @@ async function previewScreenRound(task) {
       finishScreenTask(task, 'Task stopped. The current preview was discarded.');
     };
     share.onclick = async () => {
+      if (!isCurrentScreenRound(task, roundSequence)) return;
       if (task.mcpTaskId) void window.fluffy.updateMcpTask({ taskId: task.mcpTaskId,
         status: 'planning', result: 'The selected preview was approved. Scold is analyzing the current app state.' }).catch(() => {});
       if (localActions) {
@@ -525,6 +550,7 @@ async function previewScreenRound(task) {
             captureId: capture.captureId, fullDesktop: task.fullDesktop, backgroundControl: task.backgroundControl, displayId: task.displayId, strictBackground: task.strictBackground,
             sourceId: capture.sourceId, width: capture.width, height: capture.height
           }, localActions);
+          if (!isCurrentScreenRound(task, roundSequence)) return;
           window.fluffy.discardDesktopPreview(capture.captureId);
           if (task.stopped) return finishScreenTask(task, 'Task stopped. Completed actions were recorded.');
           if (task.pendingDirections.length) {
@@ -536,6 +562,7 @@ async function previewScreenRound(task) {
           lastLocalScreenAction = { sourceId: task.sourceId, actions: localActions };
           finishScreenTask(task, 'Local command completed.', 'happy');
         } catch (error) {
+          if (!isCurrentScreenRound(task, roundSequence)) return;
           finishScreenTask(task, error.message || 'The local command could not run.', 'sad');
         } finally { task.busy = false; }
         return;
@@ -555,6 +582,11 @@ async function previewScreenRound(task) {
           recovery: !!task.unchanged || !!task.recoveryAttempts || directions.length > 0,
           workspaceContext: typeof getActiveSpaceContext === 'function' ? getActiveSpaceContext() : ''
         });
+        if (!isCurrentScreenRound(task, roundSequence)) {
+          window.fluffy.discardDesktopPreview(capture.captureId);
+          if (task.captureId === capture.captureId) task.captureId = null;
+          return;
+        }
         task.timings.analysisMs += Number(result.timings?.analysisMs) || 0;
         if (directions.length) task.text += '\nUser direction: ' + directions.join('\n');
         task.pendingDirections.splice(0, directions.length);
@@ -594,6 +626,7 @@ async function previewScreenRound(task) {
           stopWait.onclick = () => { task.stopped = true; stopWait.disabled = true; };
           answer.append(stopWait);
           const waited = await globalThis.ScoldDesktopWait.waitForDesktopRefresh(task, delay);
+          if (!isCurrentScreenRound(task, roundSequence)) return;
           if (!waited && task.pendingDirections.length) task.waitAttempts = 0;
           task.busy = false;
           return previewScreenRound(task);
@@ -636,7 +669,7 @@ async function previewScreenRound(task) {
         answer.append(takeoverAfterPlan);
         addScreenSteeringControls(answer, task);
         const run = async () => {
-          if (task.paused) return;
+          if (!isCurrentScreenRound(task, roundSequence) || task.paused) return;
           if (task.pendingDirections.length) {
             task.progress.push('The previous plan was discarded because the user redirected the task.');
             return previewScreenRound(task);
@@ -659,6 +692,7 @@ async function previewScreenRound(task) {
               captureId: capture.captureId, fullDesktop: task.fullDesktop, backgroundControl: task.backgroundControl, strictBackground: task.strictBackground, displayId: task.displayId,
               sourceId: result.sourceId, width: result.width, height: result.height
             }, plan.actions);
+            if (!isCurrentScreenRound(task, roundSequence)) return;
             if (completed > 0) task.waitAttempts = 0;
             if (task.stopped) return finishScreenTask(task, 'Task stopped. Completed actions were recorded.');
             if (completed < plan.actions.length || task.pendingDirections.length) {
@@ -667,6 +701,7 @@ async function previewScreenRound(task) {
               return previewScreenRound(task);
             }
           } catch (error) {
+            if (!isCurrentScreenRound(task, roundSequence)) return;
             task.busy = false;
             if (task.paused) return;
             if (task.stopped && task.currentAction) {
@@ -737,11 +772,12 @@ async function previewScreenRound(task) {
       }
     };
     if (task.shareSession && !localActions) setTimeout(() => {
-      if (activeScreenTask === task && !task.stopped && !task.paused && task.shareSession) share.click();
+      if (isCurrentScreenRound(task, roundSequence) && !task.stopped && !task.paused && task.shareSession) share.click();
     }, 0);
     task.body.scrollTop = task.body.scrollHeight;
     persistAgentThread();
   } catch (error) {
+    if (!isCurrentScreenRound(task, roundSequence)) return;
     pauseForManualControl(task, 'The desktop preview could not be captured: ' + (error.message || 'unknown error') + ' Refresh the display list or check Windows screen permissions, then resume.', false);
     setAgentMood('sad', 'Needs attention');
   }

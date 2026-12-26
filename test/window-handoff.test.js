@@ -29,6 +29,7 @@ test('handoff retains progress and requires fresh window consent',async()=>{
   const text=fs.readFileSync(path.join(__dirname,'..','screen-agent.js'),'utf8');
   const resume=text.match(/async function resumeScreenOnTarget\([\s\S]*?\n\}/)[0];
   const handoff=text.match(/async function handoffScreenTask\([\s\S]*?\n\}/)[0];
+  const invalidate=text.match(/function invalidateScreenRound\([\s\S]*?\n\}/)[0];
   const calls=[], context=vm.createContext({
     activeScreenTask:null, $:()=>({checked:true}),
     saveScreenTaskCheckpoint:(t,state)=>calls.push(['save',state]),
@@ -36,7 +37,7 @@ test('handoff retains progress and requires fresh window consent',async()=>{
     previewScreenRound:async t=>calls.push(['preview',t.sourceId]),
     pauseForManualControl:()=>calls.push(['pause'])
   });
-  vm.runInContext(resume+'\n'+handoff,context);
+  vm.runInContext(invalidate+'\n'+resume+'\n'+handoff,context);
   const task={text:'Copy notes into Excel',mode:'act',progress:['Copied notes'],shareSession:true,answer:{}};
   await context.handoffScreenTask(task,'Excel','Notes copied','Selected totals: 12, 15');
   assert.equal(task.handoffContext,'Selected totals: 12, 15');

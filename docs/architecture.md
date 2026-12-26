@@ -114,6 +114,8 @@ In Ask first mode, the renderer presents the proposed actions for review. In Act
 
 The main process validates action shapes using desktop-actions.js. For an app window, a compiled Windows helper receives its window handle and maps coordinates to the visible window. For a full display, the helper receives the selected display bounds and validates pointer positions against that monitor. Full-display keyboard input goes to the current foreground application; the helper does not inject into background processes. The renderer sends planned steps separately so a stop or new direction can discard later input; the helper checks the foreground/target state before operations.
 
+Each renderer capture, analysis result, delayed refresh, and proposed run is tied to a monotonically increasing task-round sequence. Pausing, handing off, completing, or resuming invalidates older continuations. If an older capture or model response arrives late, Scold discards its preview and does not replace the current task UI or execute that plan.
+
 If Electron returns an empty or uniformly colored thumbnail, the helper can request a snapshot of the selected window using Windows [PrintWindow](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-printwindow). The snapshot stays local until the user approves sharing. The capture helper has a ten-second timeout, and some apps may still decline to render a usable image.
 
 ## Data locations

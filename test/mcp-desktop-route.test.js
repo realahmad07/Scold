@@ -21,7 +21,9 @@ test('MCP desktop tasks keep their task ID through window selection, screen appr
 
 test('desktop task completion reports its actual verified outcome to the MCP client', () => {
   const finish = screenSource.match(/function finishScreenTask\(task, message, mood = 'idle'\) \{[\s\S]*?\n\}/)?.[0];
+  const invalidate = screenSource.match(/function invalidateScreenRound\(task\) \{[\s\S]*?\n\}/)?.[0];
   assert.ok(finish, 'finishScreenTask should be defined');
+  assert.ok(invalidate, 'screen round invalidation should be defined');
   const updates = [];
   const context = vm.createContext({
     activeScreenTask: null,
@@ -31,7 +33,7 @@ test('desktop task completion reports its actual verified outcome to the MCP cli
     clearScreenTaskCheckpoint() {}, setAgentMood() {}, persistAgentThread() {},
     voiceConversationActive: () => false, document: { createElement: () => ({ append() {} }) }
   });
-  vm.runInContext(finish, context);
+  vm.runInContext(invalidate + '\n' + finish, context);
   const task = { mcpTaskId: 'mcp-test-task', taskId: 'mcp-test-task', mode: 'ask', answer: { textContent: '', append() {} }, progress: [] };
   context.finishScreenTask(task, 'The requested window change was verified.', 'happy');
   assert.equal(updates[0].taskId, 'mcp-test-task');
