@@ -61,6 +61,7 @@ const dataPath = name => path.join(app.getPath('userData'), name);
 const mcpAccess = readOrCreateMcpAccess(resolveMcpAccessPath({ appUserDataDir: app.getPath('userData') }));
 const secretPath = provider => dataPath('provider-' + provider + '.bin');
 const providerKeys = new ProviderKeys(app.getPath('userData'), safeStorage, presets);
+require('./groq-transcription').registerGroqTranscription(providerKeys);
 const agentState = registerAgentState(dataPath('agent-state.json'));
 const mcpTasks = new McpTaskManager({
   initialTasks: agentState.data.mcpTasks,
@@ -150,6 +151,7 @@ function createAgentWindow() {
   agentWindow.once('ready-to-show', () => { if (!packagedSmokePhase && !mcpSmokeProfileArgument) agentWindow?.show(); });
   agentWindow.on('close', event => {
     try { stopWindowsVoice(); } catch {}
+    agentWindow?.webContents.send('fluffy:voice:shutdown');
     if (!quitting) { event.preventDefault(); agentWindow.hide(); }
   });
   agentWindow.on('closed', () => { agentWindow = null; });
@@ -217,7 +219,10 @@ function createTray() {
 }
 ipcMain.on('fluffy:agent:show', () => showAgent());
 ipcMain.on('fluffy:agent:hide-for-takeover', event => {
-  if (event.sender === agentWindow?.webContents) agentWindow.hide();
+  if (event.sender === agentWindow?.webContents) {
+    agentWindow.webContents.send('fluffy:voice:shutdown');
+    agentWindow.hide();
+  }
 });
 ipcMain.on('fluffy:mascot:open', () => showAgent());
 ipcMain.on('fluffy:mascot:hide', () => companionWindow?.hide());

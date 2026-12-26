@@ -30,6 +30,26 @@ internal static class FluffyVoice
         }
     }
 
+    private static void EmitResult(RecognitionResult result, bool rejected = false)
+    {
+        StringBuilder alternatives = new StringBuilder("[");
+        int count = 0;
+        foreach (RecognizedPhrase phrase in result.Alternates)
+        {
+            if (count >= 3) break;
+            if (count++ > 0) alternatives.Append(",");
+            alternatives.Append(Quote(phrase.Text));
+        }
+        alternatives.Append("]");
+        lock (OutputLock)
+        {
+            Console.WriteLine("{\"type\":\"final\",\"text\":" + Quote(result.Text) +
+                ",\"confidence\":" + (rejected ? 0 : result.Confidence).ToString("0.000", CultureInfo.InvariantCulture) +
+                ",\"alternatives\":" + alternatives + "}");
+            Console.Out.Flush();
+        }
+    }
+
     private static int Main(string[] args)
     {
         Console.OutputEncoding = new UTF8Encoding(false);
@@ -47,6 +67,12 @@ internal static class FluffyVoice
                 }
                 return 0;
             }
+            if (args.Length > 0 && args[0] == "--languages")
+            {
+                foreach (RecognizerInfo item in SpeechRecognitionEngine.InstalledRecognizers())
+                    Emit("language", item.Culture.Name);
+                return 0;
+            }
             string language = args.Length > 0 ? args[0] : "en-US";
             string prefix = language.Split('-')[0];
             RecognizerInfo selected = null;
@@ -60,9 +86,14 @@ internal static class FluffyVoice
             using (SpeechRecognitionEngine recognizer = new SpeechRecognitionEngine(selected))
             {
                 recognizer.LoadGrammar(new DictationGrammar());
+                recognizer.MaxAlternates = 3;
                 recognizer.SetInputToDefaultAudioDevice();
                 recognizer.SpeechHypothesized += delegate(object sender, SpeechHypothesizedEventArgs e) { if (e.Result != null) Emit("partial", e.Result.Text); };
-                recognizer.SpeechRecognized += delegate(object sender, SpeechRecognizedEventArgs e) { if (e.Result != null) Emit("final", e.Result.Text); };
+                recognizer.SpeechRecognized += delegate(object sender, SpeechRecognizedEventArgs e) { if (e.Result != null) EmitResult(e.Result); };
+                recognizer.SpeechRecognitionRejected += delegate(object sender, SpeechRecognitionRejectedEventArgs e) {
+                    if (e.Result != null && !String.IsNullOrWhiteSpace(e.Result.Text) && e.Result.Confidence >= 0.30f)
+                        EmitResult(e.Result, true);
+                };
                 recognizer.RecognizeCompleted += delegate(object sender, RecognizeCompletedEventArgs e) {
                     if (e.Error != null) Emit("error", e.Error.Message);
                     finished.Set();

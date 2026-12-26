@@ -6,6 +6,15 @@ const path = require('node:path');
 const vm = require('node:vm');
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
+test('uncertain recognition requires review while confident speech remains hands-free', () => {
+  const context = vm.createContext({});
+  vm.runInContext(read('agent-voice.js'), context);
+  assert.equal(context.uncertainVoice({ confidence: 0.48 }), true);
+  assert.equal(context.uncertainVoice({ confidence: 0.72 }), false);
+  assert.equal(context.uncertainVoice({ confidence: 0 }), true);
+  assert.equal(context.uncertainVoice({}), false);
+});
+
 test('Act and report does not create review or content-sharing prompts', async () => {
   const source = read('agent-tools.js');
   const choose = source.match(/function chooseRunAction\([\s\S]*?\n\}/)[0];

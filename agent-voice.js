@@ -2,6 +2,82 @@ let speakReplies = false;
 let streamedReply = null;
 let nativeSpeaking = false;
 let nativeSpeechGeneration = 0;
+let voiceReviewFinish = null;
+function speechLanguage() {
+  return document.querySelector('#voice-language')?.value || navigator.language || 'en-US';
+}
+function uncertainVoice(event) {
+  return Number.isFinite(event?.confidence) && event.confidence < 0.72;
+}
+async function initializeSpeechLanguages() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  const select = document.querySelector('#voice-language');
+  if (!select || !window.fluffy?.voiceLanguages) return;
+  const engine = document.querySelector('#voice-engine');
+  let saved = '', savedEngine = 'windows', languages = [];
+  try {
+    saved = localStorage.getItem('scold-speech-language') || '';
+    savedEngine = localStorage.getItem('scold-speech-engine') || 'windows';
+  } catch {}
+  if (engine && ['windows', 'groq'].includes(savedEngine)) engine.value = savedEngine;
+  function populate() {
+    const online = engine?.value === 'groq';
+    select.replaceChildren();
+    if (online) {
+      for (const [label, value] of [['Automatic / mixed speech', 'auto'], ['English', 'en'], ['Urdu', 'ur'], ['Hindi', 'hi']])
+        select.append(new Option(label, value));
+      select.value = ['auto', 'en', 'ur', 'hi'].includes(saved) ? saved : 'auto';
+    } else {
+      select.append(new Option('Windows default', ''));
+      const names = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames([navigator.language || 'en'], { type: 'language' }) : null;
+      for (const language of languages) {
+        const label = names ? names.of(language) : language;
+        select.append(new Option(label + ' (' + language + ')', language));
+      }
+      if (languages.includes(saved)) select.value = saved;
+    }
+  }
+  populate();
+  engine?.addEventListener('change', () => {
+    saved = '';
+    try { localStorage.setItem('scold-speech-engine', engine.value); localStorage.removeItem('scold-speech-language'); } catch {}
+    populate();
+  });
+  select.addEventListener('change', () => {
+    saved = select.value;
+    try { localStorage.setItem('scold-speech-language', saved); } catch {}
+  });
+  try {
+    languages = await window.fluffy.voiceLanguages();
+    if (engine?.value !== 'groq') populate();
+  } catch { /* Keep the default available if Windows cannot list languages. */ }
+}
+function reviewVoiceTranscript(event) {
+  voiceReviewFinish?.(null);
+  const panel = document.querySelector('#voice-review');
+  if (!panel) return Promise.resolve(null);
+  panel.replaceChildren(); panel.hidden = false;
+  const label = document.createElement('label');
+  label.textContent = 'Check what Scold heard';
+  const input = document.createElement('textarea'); input.rows = 2; input.value = String(event.text || '');
+  label.append(input); panel.append(label);
+  const options = document.createElement('div'); options.className = 'voice-review-options';
+  for (const text of [...new Set(Array.isArray(event.alternatives) ? event.alternatives : [])].slice(0, 3)) {
+    if (!text || text === input.value) continue;
+    const choice = document.createElement('button'); choice.type = 'button'; choice.textContent = text;
+    choice.onclick = () => { input.value = text; input.focus(); }; options.append(choice);
+  }
+  const use = document.createElement('button'), cancel = document.createElement('button');
+  use.type = cancel.type = 'button'; use.textContent = 'Use text'; cancel.textContent = 'Discard';
+  const actions = document.createElement('div'); actions.className = 'voice-review-options'; actions.append(use, cancel);
+  panel.append(options, actions); input.focus();
+  return new Promise(resolve => {
+    const finish = value => { panel.hidden = true; panel.replaceChildren(); voiceReviewFinish = null; resolve(value); };
+    voiceReviewFinish = finish;
+    use.onclick = () => finish(input.value.trim() || null); cancel.onclick = () => finish(null);
+  });
+}
+initializeSpeechLanguages();
 
 function stopNativeSpeech() {
   if (!nativeSpeaking) return;
@@ -132,11 +208,12 @@ function finishLocalDictation(notifyWindows = true) {
   const session = activeLocalDictation;
   if (!session) return;
   activeLocalDictation = null;
+  voiceReviewFinish?.(null);
   session.button.classList.remove('listening');
   session.button.title = session.originalTitle;
   session.button.setAttribute('aria-pressed', 'false');
   session.indicator.remove();
-  if (notifyWindows) window.fluffy?.stopVoice(session.id).catch(() => {});
+  if (notifyWindows) (typeof stopSelectedVoice === 'function' ? stopSelectedVoice(session.id) : window.fluffy?.stopVoice(session.id))?.catch(() => {});
   setAgentMood('idle', 'Ready for your next step');
 }
 
@@ -153,6 +230,15 @@ function receiveLocalVoice(event) {
   } else if (event.type === 'partial') {
     session.indicator.textContent = `Listening · ${event.text}`;
   } else if (event.type === 'final') {
+    if (uncertainVoice(event)) {
+      void reviewVoiceTranscript(event).then(text => {
+        if (!text || activeLocalDictation !== session) return;
+        const target = session.target, before = target.value;
+        target.value = before + (before && !/\s$/.test(before) ? ' ' : '') + text;
+        target.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      return;
+    }
     const text = String(event.text || '').trim();
     if (text) {
       const target = session.target;
@@ -196,7 +282,7 @@ function toggleLocalDictation(button, target) {
   button.setAttribute('aria-pressed', 'true');
   target.focus();
   setAgentMood('listening', 'Listening…');
-  window.fluffy.startVoice({ id, language: navigator.language || 'en-US' }).catch(error => {
+  (typeof startSelectedVoice === 'function' ? startSelectedVoice({ id, language: speechLanguage() }) : window.fluffy.startVoice({ id, language: speechLanguage() })).catch(error => {
     if (activeLocalDictation?.id !== id) return;
     finishLocalDictation(false);
     toast(error.message || 'Windows voice typing could not start. Try Windows + H.');

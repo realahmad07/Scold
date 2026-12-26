@@ -110,6 +110,7 @@
             </button>
           </div>
           <div id="voice-conversation-status" class="voice-transcript" role="status" hidden></div>
+          <div id="voice-review" class="voice-review" hidden></div>
           <div class="composer-bottom">
             <div class="scope-buttons" role="group" aria-label="Desktop control scope">
               <button type="button" class="scope-button" id="scope-window" aria-pressed="false" aria-controls="screen-panel">
@@ -138,6 +139,13 @@
                   <p>Act and report runs requested steps automatically. Choose a window or display when desktop access is needed. Ask before actions shows reviews.</p>
                   <button type="button" id="voice-conversation" aria-pressed="false">Start voice conversation</button>
                   <button type="button" id="voice-dictation">Dictate into message</button>
+                  <label>Speech recognition
+                    <select id="voice-engine"><option value="windows">Windows · on device</option><option value="groq">Groq · multilingual online</option></select>
+                  </label>
+                  <label>Speech language
+                    <select id="voice-language"><option value="">Windows / browser default</option></select>
+                  </label>
+                  <p id="voice-engine-note">Windows uses installed speech languages. Groq supports automatic multilingual and mixed speech recognition and sends microphone audio to Groq.</p>
                   <p>Continuous voice sends stable interim transcripts to your configured model for planning. Stop the session at any time.</p>
                   <button type="button" id="read-reply">Read last reply aloud</button>
                 </div>
@@ -352,6 +360,7 @@
     </details>
   </dialog>
   <div class="toast" id="toast" role="status"></div>
+  <script src="multilingual-voice.js"></script>
   <script src="agent-voice.js"></script>
   <script src="voice-conversation.js"></script>
   <script src="artifact-ui.js"></script>

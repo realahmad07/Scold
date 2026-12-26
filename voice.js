@@ -1,8 +1,19 @@
 const { app, ipcMain } = require('electron');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { createVoiceSupervisor } = require('./voice-supervisor');
+const voiceExecutable = () => app.isPackaged ? path.join(process.resourcesPath, 'FluffyVoice.exe') : path.join(__dirname, 'native', 'FluffyVoice.exe');
+ipcMain.handle('fluffy:voice:languages', () => new Promise((resolve, reject) => {
+  execFile(voiceExecutable(), ['--languages'], { windowsHide: true, timeout: 10000 }, (error, stdout) => {
+    if (error) return reject(new Error('Could not list Windows speech languages.'));
+    const languages = stdout.split(/\r?\n/).flatMap(line => {
+      try { const item = JSON.parse(line); return item.type === 'language' ? [item.text] : []; } catch { return []; }
+    });
+    resolve([...new Set(languages)]);
+  });
+}));
 
 const voice = createVoiceSupervisor({
   spawnVoice(language) {

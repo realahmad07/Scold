@@ -9,7 +9,7 @@ let lastVoiceProgress = 0;
 let voiceListenerInstalled = false;
 const voiceTextKey = text => String(text || '').toLowerCase().replace(/[\s.,!?]+/g, ' ').trim();
 function isVoiceStopCommand(text) {
-  return /^(?:please )?(?:stop|cancel|pause)(?: (?:the |this )?task| working| now)?(?: please)?$/.test(voiceTextKey(text));
+  return /^(?:(?:please )?(?:stop|cancel|pause)(?: (?:the |this )?task| working| now)?(?: please)?|رک جاؤ|روک دو|بند کرو|رکیں|रुको|रुक जाओ|बंद करो|काम रोको)$/.test(voiceTextKey(text));
 }
 function voiceConversationActive() { return !!conversationVoice; }
 function trackSpokenText(utterance) {
@@ -38,8 +38,9 @@ function stopVoiceConversation() {
   const session = conversationVoice;
   if (!session) return;
   conversationVoice = null;
+  if (typeof voiceReviewFinish !== 'undefined') voiceReviewFinish?.(null);
   clearTimeout(session.finalTimer); cancelVoicePreview(session);
-  window.fluffy.stopVoice(session.id).catch(() => {});
+  (typeof stopSelectedVoice === 'function' ? stopSelectedVoice(session.id) : window.fluffy.stopVoice(session.id)).catch(() => {});
   if (typeof cancelStreamingAgentReply === 'function') cancelStreamingAgentReply();
   else window.speechSynthesis?.cancel();
   const button = document.querySelector('#voice-conversation');
@@ -135,7 +136,21 @@ function receiveConversationVoice(event) {
   // A stop must remain available even when the spoken reply contains that word.
   // Matching echoes are otherwise ignored to avoid feeding speech back to the agent.
   const stoppingActiveTask = isVoiceStopCommand(text) && (activeAgentRun || activeScreenTask || isSubmittingTask);
+  if (stoppingActiveTask && session.pendingReview && typeof voiceReviewFinish === 'function') voiceReviewFinish(null);
   if (!key || (!stoppingActiveTask && spokenVoiceText && (spokenVoiceText.includes(key) || key.includes(spokenVoiceText)))) return;
+  if (session.pendingReview && !stoppingActiveTask) return;
+  if (event.type === 'final' && !stoppingActiveTask && typeof uncertainVoice === 'function' && uncertainVoice(event)) {
+    clearTimeout(session.finalTimer); cancelVoicePreview(session); session.parts = [];
+    session.pendingReview = true;
+    status.textContent = 'Check the transcript before continuing';
+    void reviewVoiceTranscript(event).then(corrected => {
+      session.pendingReview = false;
+      if (conversationVoice !== session) return;
+      status.textContent = 'Listening · speak or type at any time';
+      if (corrected && !routeVoiceDirection(corrected)) void sendTask(corrected);
+    });
+    return;
+  }
   // Repeated partial stop recognition is enough to stop safely. A single
   // partial can still change as the recognizer finishes the utterance.
   if (event.type === 'partial') {
@@ -200,7 +215,8 @@ function toggleVoiceConversation() {
   $('#mic').setAttribute('aria-pressed', 'true'); $('#mic').classList.add('listening');
   button.textContent = 'Stop voice conversation'; button.setAttribute('aria-pressed', 'true');
   status.hidden = false; status.textContent = 'Starting continuous voice…';
-  window.fluffy.startVoice({ id, language: navigator.language || 'en-US', continuous: true }).catch(error => {
+  const options = { id, language: typeof speechLanguage === 'function' ? speechLanguage() : navigator.language || 'en-US', continuous: true };
+  (typeof startSelectedVoice === 'function' ? startSelectedVoice(options) : window.fluffy.startVoice(options)).catch(error => {
     if (conversationVoice?.id !== id) return;
     stopVoiceConversation(); toast(error.message || 'Voice conversation could not start.');
   });
