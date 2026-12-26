@@ -4,6 +4,8 @@ Scold stores conversations in local SQLite and keeps agent memory, task checkpoi
 
 Model requests send your prompt and relevant context to the selected provider. Depending on the task, context can include selected files, browser content, clipboard text or window previews. Review the preview before sharing. Permission to share fresh previews of the same target can last for the task. Continuous voice mode can send stable interim transcripts to the provider. Windows speech recognition runs locally.
 
+Retrieved observations are serialized as data and labeled untrusted in planner and verifier instructions. Page, email, file, screenshot, clipboard and connector text cannot grant new permissions or expand the user's request. Prompt-injection defenses reduce risk but cannot guarantee that a model will ignore every malicious instruction; local approvals and deterministic action checks remain in force.
+
 Desktop previews are resized locally to at most 1024 × 640 pixels and encoded at JPEG quality 70. Scold also includes available accessibility labels and control bounds. Lower image quality can reduce upload size, but provider quota accounting varies. Previewing a window locally does not share it with a model until the sharing permission is granted.
 
 Connected services receive the requests you authorize using their configured accounts. Calendar monitoring is opt-in and checks accessible calendars while Scold is open. The optional Google Apps Script runner and hosted browser have separate deployments and data handling. Review their settings and service policies before enabling them.
