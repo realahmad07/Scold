@@ -78,11 +78,15 @@ function parseOfficeCommand(text, file) {
   }
   if (file.kind === 'excel' && (match = command.match(/^chart\s+(column|bar|line|pie)\s+([^!\r\n]{1,80})!([A-Z]{1,3}[1-9]\d{0,6}(?::[A-Z]{1,3}[1-9]\d{0,6})?)\s+=>\s+([\s\S]{1,160})$/i)))
     return { tool: 'edit_office_document', args: { type: 'create_chart', chartType: match[1].toLowerCase(), sheet: match[2].trim(), range: match[3].toUpperCase(), title: match[4].trim() } };
+  if (file.kind === 'excel') {
+    const pivot = parsePivotCommand(command);
+    if (pivot) return { tool: 'edit_office_document', args: pivot };
+  }
   if (file.kind === 'powerpoint' && (match = command.match(/^slide\s+([\s\S]+)$/i))) {
     const [title, ...bullets] = match[1].split('|').map(part => part.trim());
     return { tool: 'edit_office_document', args: { type: 'append_slide', title, bullets } };
   }
-  throw new Error('Use /office append, replace, cell, chart, slide, save, or save as with a matching Office file.');
+  throw new Error('Use /office append, replace, cell, chart, pivot, slide, save, or save as with a matching Office file.');
 }
 async function takeOfficeContext(local = false) {
   if (!pendingOfficeContext) return local ? localOfficeFile : null;
@@ -143,6 +147,10 @@ async function runOfficeChange(stage, step, run) {
       localOfficeFile = { ...localOfficeFile, name: result.name }; showOfficeContext();
     }
     if (result.verification?.sourceRange) {
+      if (result.verification.pivotTableName) {
+        return 'Created and verified PivotTable from ' + result.verification.sourceRange + ' in ' +
+          result.verification.outputRange + ' using ' + result.verification.dataFields + ' value field(s).';
+      }
       return 'Created and verified the ' + result.verification.title + ' chart from ' +
         result.verification.sourceRange + ' in ' + result.name + ' (' + result.verification.seriesCount + ' series).';
     }

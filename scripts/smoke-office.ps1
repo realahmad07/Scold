@@ -18,7 +18,7 @@ function Read-OfficePackagePart($Archive, $Name) {
     try { return [xml]$reader.ReadToEnd() } finally { $reader.Dispose() }
 }
 
-function Confirm-OfficeFixtureFile($File, $Kind, $Expected, $ExpectedChartTitle = '') {
+function Confirm-OfficeFixtureFile($File, $Kind, $Expected, $ExpectedChartTitle = '', [switch]$ExpectedPivot) {
     # Read the saved OOXML directly, independently of Scold's Office helper.
     $stream = [System.IO.File]::Open($File, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
     $archive = $null
@@ -45,6 +45,25 @@ function Confirm-OfficeFixtureFile($File, $Kind, $Expected, $ExpectedChartTitle 
                 if ($charts.Count -ne 1) { throw 'Saved spreadsheet does not contain exactly one chart.' }
                 $chart = Read-OfficePackagePart $archive $charts[0].FullName
                 if (-not $chart.OuterXml.Contains($ExpectedChartTitle)) { throw 'Saved spreadsheet chart title does not match.' }
+            }
+            if ($ExpectedPivot) {
+                $pivotTables = @($archive.Entries | Where-Object { $_.FullName -match '^xl/pivotTables/pivotTable[0-9]+\.xml$' })
+                $pivotCaches = @($archive.Entries | Where-Object { $_.FullName -match '^xl/pivotCache/pivotCacheDefinition[0-9]+\.xml$' })
+                if ($pivotTables.Count -ne 1 -or $pivotCaches.Count -lt 1) { throw 'Saved spreadsheet does not contain a PivotTable and its cache.' }
+                $pivotXml = Read-OfficePackagePart $archive $pivotTables[0].FullName
+                $cacheXml = Read-OfficePackagePart $archive $pivotCaches[0].FullName
+                $cacheFields = @($cacheXml.SelectNodes("//*[local-name()='cacheField']") | ForEach-Object { $_.GetAttribute('name') })
+                $rowField = $pivotXml.SelectSingleNode("//*[local-name()='rowFields']/*[local-name()='field']")
+                $dataFields = @($pivotXml.SelectNodes("//*[local-name()='dataFields']/*[local-name()='dataField']"))
+                if ($cacheFields.Count -ne 3 -or $cacheFields[0] -ne 'Region' -or -not $rowField -or
+                    $rowField.GetAttribute('x') -ne '0' -or $dataFields.Count -ne 2 -or
+                    $dataFields[0].GetAttribute('name') -ne 'Sales (sum)' -or $dataFields[1].GetAttribute('subtotal') -ne 'count') {
+                    throw 'Saved PivotTable fields do not match the requested summary.'
+                }
+                foreach ($expectedCell in @{ F5='15'; G5='2'; F6='20'; G6='1' }.GetEnumerator()) {
+                    $resultCell = $sheet.SelectSingleNode("//*[local-name()='c' and @r='$($expectedCell.Key)']/*[local-name()='v']")
+                    if (-not $resultCell -or $resultCell.InnerText -ne $expectedCell.Value) { throw 'Saved PivotTable totals do not match the source data.' }
+                }
             }
         } else {
             $slide = Read-OfficePackagePart $archive 'ppt/slides/slide2.xml'
@@ -140,6 +159,7 @@ foreach ($kind in $kinds) {
         $read = Invoke-OfficeHelper ($target + @{ operation='read' })
         if (-not $read.text.Contains($marker)) { throw 'Edited text was not present after save.' }
         $chartTitle = ''
+        $hasPivot = $false
         if ($kind -eq 'excel') {
             $chartTitle = 'Synthetic sales'
             $chartChange = @{ type='create_chart'; chartType='column'; title=$chartTitle; range='A1:B2'; sheet=[string]$doc.Worksheets.Item(1).Name }
@@ -150,13 +170,39 @@ foreach ($kind in $kinds) {
                 throw 'The chart action did not return its expected verification.'
             }
             Invoke-OfficeHelper $chartApply -ExpectFailure
+            $sheet = $doc.Worksheets.Item(1)
+            $pivotRows = @(
+                @('Region', 'Sales', 'Units'),
+                @('North', 10, 2),
+                @('South', 20, 4),
+                @('North', 5, 1)
+            )
+            for ($row = 0; $row -lt $pivotRows.Count; $row++) {
+                for ($column = 0; $column -lt $pivotRows[$row].Count; $column++) {
+                    $sheet.Cells.Item($row + 4, $column + 1).Formula = [string]$pivotRows[$row][$column]
+                }
+            }
+            $pivotChange = @{
+                type='create_pivot_table'; sheet=[string]$sheet.Name; range='A4:C7';
+                destinationSheet=[string]$sheet.Name; outputRange='E4:I9'; rowField='Region';
+                dataFields=@(@{field='Sales';function='sum'},@{field='Units';function='count'})
+            }
+            $pivotPrepared = Invoke-OfficeHelper ($target + @{ operation='prepare'; change=$pivotChange })
+            $pivotApply = $target + @{ operation='apply'; change=$pivotChange; expected=$pivotPrepared.expected }
+            $pivotResult = Invoke-OfficeHelper $pivotApply
+            if (-not $pivotResult.verification -or -not $pivotResult.verification.pivotTableName -or
+                $pivotResult.verification.dataFields -ne 2 -or -not $pivotResult.verification.actualRange) {
+                throw 'The PivotTable action did not return its expected verification.'
+            }
+            Invoke-OfficeHelper $pivotApply -ExpectFailure
+            $hasPivot = $true
         }
         $null = Invoke-OfficeHelper ($target + @{ operation='save' })
-        Confirm-OfficeFixtureFile $file $kind $marker $chartTitle
+        Confirm-OfficeFixtureFile $file $kind $marker $chartTitle -ExpectedPivot:$hasPivot
         $results += [pscustomobject]@{ kind=$kind; caseIndex=$CaseIndex; passed=$true; setupMs=$setupMs; firstActionMs=$firstActionMs;
             taskMs=$taskWatch.ElapsedMilliseconds; ms=$watch.ElapsedMilliseconds; savedPackageVerified=$true }
     } catch {
-        $results += [pscustomobject]@{ kind=$kind; passed=$false; ms=$watch.ElapsedMilliseconds; error=$_.Exception.Message }
+        $results += [pscustomobject]@{ kind=$kind; passed=$false; ms=$watch.ElapsedMilliseconds; error=$_.Exception.Message; location=$_.InvocationInfo.PositionMessage }
     } finally {
         if ($doc) {
             try {

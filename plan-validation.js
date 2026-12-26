@@ -83,6 +83,14 @@ function validStep(step) {
       if (a.type === 'create_chart') return text(a.sheet) && text(a.title) && a.title.length <= 160 &&
         ['column', 'bar', 'line', 'pie'].includes(String(a.chartType).toLowerCase()) &&
         typeof a.range === 'string' && /^[A-Z]{1,3}[1-9]\d{0,6}(?::[A-Z]{1,3}[1-9]\d{0,6})?$/i.test(a.range);
+      if (a.type === 'create_pivot_table') return text(a.sheet) && a.sheet.length <= 80 &&
+        text(a.destinationSheet) && a.destinationSheet.length <= 80 &&
+        typeof a.range === 'string' && /^[A-Z]{1,3}[1-9]\d{0,6}:[A-Z]{1,3}[1-9]\d{0,6}$/i.test(a.range) &&
+        typeof a.outputRange === 'string' && /^[A-Z]{1,3}[1-9]\d{0,6}:[A-Z]{1,3}[1-9]\d{0,6}$/i.test(a.outputRange) &&
+        text(a.rowField) && a.rowField.length <= 128 && Array.isArray(a.dataFields) &&
+        a.dataFields.length >= 1 && a.dataFields.length <= 4 && a.dataFields.every(field =>
+          object(field) && text(field.field) && field.field.length <= 128 &&
+          ['sum', 'count', 'average', 'min', 'max'].includes(String(field.function).toLowerCase()));
       return false;
     case 'save_office_document': return a.saveAs == null || typeof a.saveAs === 'boolean';
     default: return true;

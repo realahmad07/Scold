@@ -58,6 +58,7 @@ See [performance and decision quality](docs/performance.md) for measured benchma
 - Choose a working folder and ask the agent to create files there. It can also propose replacements for text, Markdown, CSV, and JSON files for your approval.
 - Connect to an open Word, Excel, or PowerPoint file. Preview text, approve edits in the conversation, and save the file when ready.
 - Create a chart in an open Excel workbook from a selected range. Preview the source range and chart details; Scold checks that the source data has not changed before it applies the chart, then verifies the chart title and series.
+- Create an Excel PivotTable from a bounded source range using one row field and up to four sum, count, average, minimum, or maximum values. Scold checks source headers, numeric values, and a blank reserved output area before applying and verifying it.
 - Copy text to the Windows clipboard or use clipboard text as the starting point for a task.
 - Choose Ask first, Act and report, or Plan only. The configured model makes a fresh decision for every request: answer in chat, use connected tools, or operate the Windows desktop. Screen previews require approval before sharing by default. You can allow fresh previews of the same selected target for one task and revoke that permission while it runs. Scold can be stopped, redirected, paused for manual takeover, and resumed. In Act and report mode, detected high-impact controls such as Send or Delete get a one-action confirmation. Detected password, access-code, and secret-key fields are blocked. If a sensitive target cannot be identified or has changed, Scold pauses for you to handle it.
 - Save local preferences and reusable skills, export or import skills as JSON, resume task checkpoints, and inspect bounded provider request measurements from **Agent memory and tasks**.
@@ -114,6 +115,7 @@ Replace bracketed details with your own topic, app, text, or file. For desktop w
 | Browser | Search YouTube for [song] by [artist], play the best match, and verify playback. |
 | Documents | Create a Word report about [topic] with a summary and action items. |
 | Spreadsheets | Analyze the selected workbook, check missing values, and create a summary table. For a blank workbook, ask: “Make an Excel spreadsheet named Inventory with Item and Quantity columns.” |
+| PivotTable | With an open workbook selected, create a PivotTable from `Sales!A1:C100` into a blank `Summary!G1:J102` area, using `Region` for rows and `Sales:sum` plus `Units:count` for values. |
 | Quick artifact | Create an editable document titled North Meadow with a short introduction. |
 | Office | Select an open Word file with **Office**, then replace [old text] with [new text]. |
 | Desktop | Select an app window or display, then ask Scold to find [item] and report what it sees. |
@@ -242,7 +244,7 @@ The local connector reads text, Markdown, CSV, JSON, Word, text-based PDF, and E
 
 Folder output supports new DOCX, PDF, TXT, Markdown, PPTX, and XLSX artifacts. Text, Markdown, CSV, and JSON files can be created or replaced after reviewing the proposed content. Replacing an existing file always requires approval. Clipboard text is shown for approval before it is sent to the model.
 
-The Office connector uses locally running desktop Office applications. Choose an open file and review its text before sending it to a model. Word supports appending and replacing unique text, Excel supports updating cells, formulas, and charts from ranges of up to 500 cells, and PowerPoint supports appending slides. Edits require approval and stay in the open application until you explicitly save. See [Office workflows](docs/workflows.md#work-with-open-office-files) for local commands and limits.
+The Office connector uses locally running desktop Office applications. Choose an open file and review its text before sending it to a model. Word supports appending and replacing unique text, Excel supports updating cells, formulas, charts, and PivotTables from bounded ranges, and PowerPoint supports appending slides. Edits require approval and stay in the open application until you explicitly save. See [Office workflows](docs/workflows.md#work-with-open-office-files) for local commands and limits.
 
 ## Build for Windows
 
