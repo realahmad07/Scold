@@ -277,6 +277,8 @@ function pauseForManualControl(task, reason = '', hideAgent = false) {
   cancelScreenExecution(task);
   task.busy = false;
   saveScreenTaskCheckpoint(task, 'paused');
+  if (task.mcpTaskId) void window.fluffy.updateMcpTask({ taskId: task.mcpTaskId, status: 'waiting_for_approval',
+    result: String(reason || 'Desktop task paused for manual control.').slice(0, 8000) }).catch(() => {});
   if (task.captureId) {
     window.fluffy.cancelDesktopAnalysis?.(task.captureId);
     window.fluffy.discardDesktopPreview(task.captureId);
@@ -345,6 +347,8 @@ function finishScreenTask(task, message, mood = 'idle') {
   if (activeScreenTask === task) activeScreenTask = null;
   task.answer.textContent = message;
   const status = task.stopped ? 'paused' : task.mode === 'plan' ? 'planned' : mood === 'happy' ? 'completed' : 'failed';
+  if (task.mcpTaskId) void window.fluffy.updateMcpTask({ taskId: task.mcpTaskId, status,
+    result: String(message || status).slice(0, 8000) }).catch(() => {});
   if (task.taskId) window.fluffy.agentState?.('save', 'taskMetrics', { id: task.taskId, kind: 'desktop', status,
     elapsedMs: Date.now() - (task.startedAt || Date.now()), firstActionMs: task.firstActionMs, retries: (task.frameRetries || 0) + (task.recoveryAttempts || 0) }).catch(() => {});
   if (task.stopped || mood === 'sad') saveScreenTaskCheckpoint(task, task.stopped ? 'paused' : 'failed');
@@ -394,9 +398,10 @@ async function handoffScreenTask(task, nextApp, summary, context = '') {
   task.progress.push('Window handoff to ' + task.nextApp + ': ' + String(summary || '').slice(0,400));
   task.paused = true; task.shareSession = false;
   saveScreenTaskCheckpoint(task, 'handoff');
-  await startDesktopRoute(task.text, task.answer, task.mode, summary, { targetApp: task.nextApp, resumeTask: task });
+  await startDesktopRoute(task.text, task.answer, task.mode, summary,
+    { targetApp: task.nextApp, resumeTask: task, mcpTaskId: task.mcpTaskId || '' });
 }
-async function analyzeScreenTask(text, body, answer, mode, observations = [], handoffContext = '') {
+async function analyzeScreenTask(text, body, answer, mode, observations = [], handoffContext = '', mcpTaskId = '') {
   if (activeScreenTask) {
     answer.textContent = 'A window task is already in progress. Finish or stop it first.';
     return;
@@ -408,7 +413,7 @@ async function analyzeScreenTask(text, body, answer, mode, observations = [], ha
   }
   const fullDesktop = selection.startsWith('screen:');
   const task = {
-    text, body, answer, mode, fullDesktop, handoffContext,
+    text, body, answer, mode, fullDesktop, handoffContext, mcpTaskId: String(mcpTaskId || '').slice(0, 100),
     backgroundControl: !fullDesktop && $('#background-window-control')?.checked !== false,
     strictBackground: !fullDesktop && $('#background-window-control')?.checked !== false && $('#strict-background-control')?.checked !== false,
     displayId: fullDesktop ? selection.slice('screen:'.length) : null,
@@ -418,6 +423,8 @@ async function analyzeScreenTask(text, body, answer, mode, observations = [], ha
   };
   saveScreenTaskCheckpoint(task, 'ready');
   activeScreenTask = task;
+  if (task.mcpTaskId) void window.fluffy.updateMcpTask({ taskId: task.mcpTaskId, status: 'observing',
+    result: 'Capturing the selected app or display locally. Scold will ask before sharing a preview.' }).catch(() => {});
   await previewScreenRound(task);
 }
 
@@ -489,6 +496,8 @@ async function previewScreenRound(task) {
     if (!localActions && task.shareSession) notice.textContent =
       'Sharing fresh previews of ' + capture.name + ' for this task with ' + capture.provider + '.';
     answer.append(notice, image, controls);
+    if (task.mcpTaskId && !localActions) void window.fluffy.updateMcpTask({ taskId: task.mcpTaskId,
+      status: 'waiting_for_approval', result: 'Preview ready; Scold is waiting for permission to share it with the configured provider.' }).catch(() => {});
     if (capture.elements?.length && !localActions) {
       const labels = document.createElement('details');
       const heading = document.createElement('summary'); heading.textContent = 'Accessibility labels included with preview';
@@ -501,6 +510,8 @@ async function previewScreenRound(task) {
       finishScreenTask(task, 'Task stopped. The current preview was discarded.');
     };
     share.onclick = async () => {
+      if (task.mcpTaskId) void window.fluffy.updateMcpTask({ taskId: task.mcpTaskId,
+        status: 'planning', result: 'The selected preview was approved. Scold is analyzing the current app state.' }).catch(() => {});
       if (localActions) {
         if (task.mode === 'plan') return finishScreenTask(task, `Planned ${localActions.map(describeScreenAction).join(', ')}. No action was run.`);
         share.disabled = true;
@@ -607,6 +618,8 @@ async function previewScreenRound(task) {
           const note = document.createElement('p');
           note.textContent = 'Plan only was selected. No actions were run.';
           answer.append(note);
+          if (task.mcpTaskId) void window.fluffy.updateMcpTask({ taskId: task.mcpTaskId, status: 'planned',
+            result: summary.textContent.slice(0, 8000) }).catch(() => {});
           clearScreenTaskCheckpoint(task.spaceId || activeSpaceId || 'personal');
           activeScreenTask = null;
           setAgentMood('happy', 'Guide ready');
@@ -682,6 +695,8 @@ async function previewScreenRound(task) {
         };
         if (task.mode === 'act') await run();
         else {
+          if (task.mcpTaskId) void window.fluffy.updateMcpTask({ taskId: task.mcpTaskId, status: 'waiting_for_approval',
+            result: summary.textContent.slice(0, 8000) }).catch(() => {});
           const runButton = document.createElement('button');
           runButton.className = 'primary-button';
           runButton.textContent = 'Run these steps';
@@ -691,6 +706,8 @@ async function previewScreenRound(task) {
           runButton.onclick = async () => {
             runButton.disabled = true;
             stopButton.disabled = true;
+            if (task.mcpTaskId) void window.fluffy.updateMcpTask({ taskId: task.mcpTaskId, status: 'executing',
+              result: summary.textContent.slice(0, 8000) }).catch(() => {});
             try { await run(); } catch (error) { pauseForManualControl(task, 'The desktop action batch failed: ' + (error.message || 'unknown error') + '. Check the current display before continuing.', false); setAgentMood('sad', 'Needs attention'); }
           };
           stopButton.onclick = () => { task.stopped = true; finishScreenTask(task, 'Task stopped before running the proposed steps.'); };

@@ -367,7 +367,7 @@ async function runParallelWorkers(tasks, text, answer, provider, run) {
   }, run.workerController.signal);
   return findings;
 }
-async function runAgentTask(text, history, answer, mode, officeContext = null, resumeCheckpoint = null, voicePlan = null) {
+async function runAgentTask(text, history, answer, mode, officeContext = null, resumeCheckpoint = null, voicePlan = null, mcpTask = null) {
   if (activeAgentRun) { answer.textContent = 'A task is already running. Stop it before starting another.'; return; }
   delete answer.dataset.private;
   const workspaceContext = resumeCheckpoint?.workspaceContext || (typeof getActiveSpaceContext === 'function' ? getActiveSpaceContext() : '');
@@ -375,7 +375,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
     (officeContext ? ['Selected Office file (' + officeContext.kind + '): ' + officeContext.name + '\n' + officeContext.text] : []);
   const run = {
     stopped: false, resolveChoice: null, voicePlan,
-    taskId: resumeCheckpoint?.taskId || (window.crypto?.randomUUID?.() || ('task-' + Date.now() + '-' + Math.random().toString(36).slice(2))),
+    taskId: mcpTask?.taskId || resumeCheckpoint?.taskId || (window.crypto?.randomUUID?.() || ('task-' + Date.now() + '-' + Math.random().toString(36).slice(2))),
+    mcpTask: mcpTask ? { taskId: String(mcpTask.taskId).slice(0, 100) } : null, resultText: '',
     prompt: String(text || ''), history: Array.isArray(history) ? history : [], observations, workspaceContext,
     spaceId: resumeCheckpoint?.spaceId || (typeof activeSpaceId === 'string' ? activeSpaceId : 'personal'),
     round: Number(resumeCheckpoint?.round || 0), mode, persistable: !isLocalOfficeCommand(text), currentStep: '',
@@ -406,6 +407,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
   const setPhase = (state, detail = '') => {
     const event = run.stateMachine.transition(state, detail);
     if (!event.unchanged) record('State: ' + state.replaceAll('_', ' ') + (detail ? ' · ' + detail : ''));
+    if (run.mcpTask && !['paused', 'interrupted', 'completed', 'failed', 'planned', 'delegated'].includes(state))
+      void window.fluffy.updateMcpTask({ taskId: run.mcpTask.taskId, status: state }).catch(() => {});
   };
   run.transitionPhase = setPhase;
   record('Task started');
@@ -478,14 +481,19 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       summary.textContent = String(plan.reply || (plan.route === 'desktop'
         ? 'I’ll use the Windows desktop to complete this.'
         : 'Here is the plan.'));
+      run.resultText = summary.textContent;
       stage.append(summary);
 
       if (plan.route === 'desktop') {
         clearAgentTaskCheckpoint(run.spaceId);
         run.outcome = 'delegated';
+        run.resultText = summary.textContent + ' Select the target and continue in Scold’s desktop task panel.';
         activeAgentRun = null;
         stop.remove();
-        await startDesktopRoute(text, answer, mode, summary.textContent, { targetApp: plan.targetApp, observations: run.observations.slice(-20) });
+        await window.fluffy.updateMcpTask?.({ taskId: run.mcpTask?.taskId, status: 'waiting_for_approval',
+          result: 'Waiting for you to choose the app window or display in Scold.' }).catch(() => {});
+        await startDesktopRoute(text, answer, mode, summary.textContent, { targetApp: plan.targetApp,
+          observations: run.observations.slice(-20), mcpTaskId: run.mcpTask?.taskId || '' });
         return;
       }
       if (!plan.steps.length) {
@@ -498,6 +506,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           record('Independent outcome check');
           if (!check.complete) {
             summary.textContent = 'The recorded results do not yet establish completion.';
+            run.resultText = summary.textContent;
             observations.push('INDEPENDENT CHECK: ' + check.evidence + '. Unverified requirements: ' + JSON.stringify(check.missing));
             recovering = true; verifying = false; run.retries++;
             setPhase('recovering', 'Some outcomes still need evidence');
@@ -510,6 +519,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
             continue;
           }
           summary.textContent = proposedReply;
+          run.resultText = summary.textContent;
           const evidence = document.createElement('details'), heading = document.createElement('summary'), facts = document.createElement('p');
           heading.textContent = 'Verified results'; facts.textContent = check.evidence;
           evidence.append(heading, facts); stage.append(evidence);
@@ -535,7 +545,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       const list = document.createElement('ol'); list.className = 'step-list';
       plan.steps.forEach(step => { const item = document.createElement('li'); item.textContent = describeAgentStep(step); list.append(item); });
       stage.append(list);
-      if (mode === 'plan') { clearAgentTaskCheckpoint(run.spaceId); summary.textContent += ' · Plan only. Nothing was run.'; setPhase('completed', 'Plan prepared; no actions executed'); return; }
+      if (mode === 'plan') { clearAgentTaskCheckpoint(run.spaceId); summary.textContent += ' · Plan only. Nothing was run.'; run.resultText = summary.textContent; setPhase('completed', 'Plan prepared; no actions executed'); return; }
       if (mode === 'ask') {
         if (!await chooseRunAction(stage, 'Run these steps', run)) {
           if (!run.stopped) setPhase('paused', 'Approval was declined');
@@ -815,6 +825,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       if (!run.stopped && !batchFailed && priorObservationCount === 0 && (plan.steps.length === 1 || directPageOutcome) && plan.continue === false && terminalOutcome) {
         clearAgentTaskCheckpoint(run.spaceId);
         setPhase('completed', 'Action result was checked');
+        run.resultText = terminalOutcome;
         answer.append(document.createTextNode(' ' + terminalOutcome));
         speakAgentReply(terminalOutcome);
         setAgentMood('happy', 'Task complete');
@@ -859,12 +870,14 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
     if (run.stopped) setAgentMood('paused', 'Task paused');
   } catch (error) {
     if (run.stopped || /request cancelled/i.test(error.message || '')) {
+      run.resultText = 'Task paused in Scold.';
       if (!['paused', 'interrupted', 'completed', 'failed'].includes(run.stateMachine.state)) setPhase('paused', 'Task cancelled');
       const saved = saveAgentTaskCheckpoint(run, 'paused', run.currentStep || '');
       answer.append(document.createTextNode(run.redirectRequested ? ' Applying your new direction next.' : ' Task paused.'));
       if (!run.redirectRequested) addResumeTaskControl(answer, saved, 'Resume task');
       setAgentMood('paused', 'Task paused');
     } else {
+      run.resultText = String(error.message || error).slice(0, 4000);
       if (!['failed', 'completed'].includes(run.stateMachine.state)) setPhase('failed', 'Task ended with an error');
       answer.append(document.createTextNode(' ' + (error.message || 'The task could not continue.')));
       const saved = saveAgentTaskCheckpoint(run, run.currentStep ? 'executing' : 'failed', run.currentStep || '');
@@ -877,11 +890,44 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       (run.stateMachine.state === 'completed' ? 'completed' : 'failed');
     try { await window.fluffy.agentState?.('save', 'taskMetrics', { id: run.taskId, status,
       kind: run.outcome === 'delegated' ? 'desktop' : 'tools', elapsedMs: Date.now() - run.startedAt, firstActionMs: run.firstActionMs, retries: run.retries }); } catch {}
+    if (run.mcpTask) {
+      try {
+        await window.fluffy.updateMcpTask({ taskId: run.mcpTask.taskId,
+          status: run.outcome === 'delegated' ? 'waiting_for_approval' : status,
+          result: String(run.resultText || (status === 'paused' ? 'Task paused in Scold.' : status)).slice(0, 8000) });
+      } catch {}
+    }
     if (activeAgentRun === run) activeAgentRun = null;
     persistAgentThread();
     if (typeof drainVoiceDirection === 'function') drainVoiceDirection();
   }
 }
+
+function startMcpAgentTask(payload = {}) {
+  const taskId = String(payload.taskId || '').slice(0, 100), prompt = String(payload.prompt || '').trim().slice(0, 8000);
+  const mode = payload.mode === 'plan' ? 'plan' : 'ask';
+  if (!taskId || !prompt) return;
+  if (activeAgentRun || (typeof isSubmittingTask !== 'undefined' && isSubmittingTask) ||
+      (typeof activeScreenTask !== 'undefined' && activeScreenTask)) {
+    void window.fluffy.updateMcpTask({ taskId, status: 'failed', result: 'Scold already has a task in progress.' }).catch(() => {});
+    return;
+  }
+  if (typeof addMessage !== 'function') {
+    void window.fluffy.updateMcpTask({ taskId, status: 'failed', result: 'Scold could not open the task in its conversation.' }).catch(() => {});
+    return;
+  }
+  if (typeof recordActivity === 'function') recordActivity(prompt);
+  addMessage('user', prompt);
+  const answer = addMessage('assistant', 'Task received from an MCP client…');
+  persistAgentThread();
+  void runAgentTask(prompt, [], answer, mode, null, null, null, { taskId });
+}
+globalThis.window?.fluffy?.onMcpTaskRequest?.(payload => startMcpAgentTask(payload));
+globalThis.window?.fluffy?.onMcpTaskCancel?.(payload => {
+  if (activeAgentRun?.taskId === String(payload?.taskId || '')) stopAgentRun();
+  else if (activeScreenTask?.mcpTaskId === String(payload?.taskId || ''))
+    stopScreenTaskOnNavigation('Task cancelled by the connected MCP client.');
+});
 
 // Export the pure plan helpers for the offline Node test suite.
 if (typeof module === 'object' && module.exports) {

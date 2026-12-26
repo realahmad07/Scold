@@ -1,7 +1,8 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, safeStorage, shell, Tray, nativeImage, screen, session, dialog } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, safeStorage, shell, Tray, nativeImage, screen, session, dialog, desktopCapturer } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const smokeProfileArgument = process.argv.find(arg => arg.startsWith('--scold-smoke-profile='))?.slice('--scold-smoke-profile='.length);
+const mcpSmokeProfileArgument = process.argv.find(arg => arg.startsWith('--scold-mcp-smoke-profile='))?.slice('--scold-mcp-smoke-profile='.length);
 const smokePhaseArgument = process.argv.find(arg => arg.startsWith('--scold-smoke-phase='))?.slice('--scold-smoke-phase='.length);
 const packagedSmokePhase = smokePhaseArgument && ['first', 'restart'].includes(smokePhaseArgument) ? smokePhaseArgument : '';
 if (smokeProfileArgument || smokePhaseArgument) {
@@ -10,11 +11,16 @@ if (smokeProfileArgument || smokePhaseArgument) {
     throw new Error('Invalid isolated installer smoke profile.');
   app.setPath('userData', path.resolve(smokeProfileArgument));
 }
+if (mcpSmokeProfileArgument) {
+  if (!path.isAbsolute(mcpSmokeProfileArgument) || !path.basename(mcpSmokeProfileArgument).startsWith('scold-mcp-smoke-'))
+    throw new Error('Invalid isolated MCP smoke profile.');
+  app.setPath('userData', path.resolve(mcpSmokeProfileArgument));
+}
 const { presets, providerConfig } = require('./model-client');
 const { stopWindowsVoice } = require('./voice');
 const registerDesktop = require('./desktop');
 const { registerBrowser } = require('./browser');
-const { registerDocuments, getChosenFolder, warmAppCatalog } = require('./documents');
+const { registerDocuments, getChosenFolder, warmAppCatalog, searchInstalledApps } = require('./documents');
 const { registerArtifacts } = require('./artifacts');
 const { registerPlanner } = require('./planner');
 const { loadBundledPlugins, registerPlugins } = require('./plugin-sdk');
@@ -28,6 +34,11 @@ const { resetLocalData } = require('./reset-local-data');
 const { registerAgentState } = require('./agent-state');
 const { registerConnectors } = require('./connectors');
 const { createCursorOverlay } = require('./cursor-overlay');
+const { McpTaskManager } = require('./mcp-task-manager');
+const { registerMcpTaskUpdates } = require('./mcp-task-ipc');
+const { createMcpBridgeServer, resolveMcpEndpoint } = require('./mcp-bridge');
+const { preparePreview, PREVIEW_MAX_WIDTH, PREVIEW_MAX_HEIGHT } = require('./window-preview');
+const { captureApprovedMcpWindow } = require('./mcp-screenshot');
 const { autoUpdater } = require('electron-updater');
 
 let agentWindow = null;
@@ -44,6 +55,28 @@ const dataPath = name => path.join(app.getPath('userData'), name);
 const secretPath = provider => dataPath('provider-' + provider + '.bin');
 const providerKeys = new ProviderKeys(app.getPath('userData'), safeStorage, presets);
 const agentState = registerAgentState(dataPath('agent-state.json'));
+const mcpTasks = new McpTaskManager({
+  start: task => {
+    if (!agentWindow || agentWindow.isDestroyed()) createAgentWindow();
+    const target = agentWindow;
+    const dispatch = () => {
+      if (!target || target.isDestroyed()) {
+        mcpTasks.update({ taskId: task.taskId, status: 'failed', result: 'The Scold agent window closed before the task started.' });
+        return;
+      }
+      target.show(); target.focus();
+      target.webContents.send('fluffy:mcp:task-start', task);
+    };
+    if (target.webContents.isLoading()) target.webContents.once('did-finish-load', dispatch);
+    else dispatch();
+    return true;
+  },
+  cancel: taskId => {
+    if (agentWindow && !agentWindow.isDestroyed()) agentWindow.webContents.send('fluffy:mcp:task-cancel', { taskId });
+  }
+});
+registerMcpTaskUpdates(ipcMain, { getWindow: () => agentWindow, getTaskManager: () => mcpTasks });
+let mcpBridge = null;
 const plugins = loadBundledPlugins();
 registerPlugins(ipcMain, plugins);
 const getConnectorNames = registerConnectors(app.getPath('userData'), url => shell.openExternal(url));
@@ -93,7 +126,7 @@ function createAgentWindow() {
     ...titleBarOptions,
     backgroundColor: '#ffffff',
     hasShadow: true, roundedCorners: true, resizable: true, movable: true,
-    alwaysOnTop: true, skipTaskbar: false, title: 'Scold', show: !packagedSmokePhase,
+    alwaysOnTop: true, skipTaskbar: false, title: 'Scold', show: !packagedSmokePhase && !mcpSmokeProfileArgument,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true
@@ -101,7 +134,7 @@ function createAgentWindow() {
   });
   agentWindow.setAlwaysOnTop(true, 'floating');
   agentWindow.loadFile(path.join(__dirname, 'index.html'));
-  agentWindow.once('ready-to-show', () => { if (!packagedSmokePhase) agentWindow?.show(); });
+  agentWindow.once('ready-to-show', () => { if (!packagedSmokePhase && !mcpSmokeProfileArgument) agentWindow?.show(); });
   agentWindow.on('close', event => {
     try { stopWindowsVoice(); } catch {}
     if (!quitting) { event.preventDefault(); agentWindow.hide(); }
@@ -276,6 +309,59 @@ registerOffice({ getWindow: () => agentWindow, getSettings: readSettings });
 registerCompanionConfig({ getWindow: () => agentWindow, readSettings });
 registerPlanner({ readSettings, modelKey, getMemoryContext: () => agentState.context(), getSkills: () => agentState.data.skills, getConnectorNames, getPluginTools: () => plugins.list() });
 
+async function dispatchMcpBridge(method, params = {}) {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) throw new Error('Invalid MCP bridge parameters.');
+  if (method === 'tasks.submit') return mcpTasks.submit(params.prompt, params.mode === 'plan' ? 'plan' : 'ask');
+  if (method === 'tasks.get') return mcpTasks.get(params.taskId) || { error: 'Unknown MCP task.' };
+  if (method === 'tasks.list') return mcpTasks.list(params.limit);
+  if (method === 'tasks.cancel') return mcpTasks.cancel(params.taskId) || { error: 'Unknown MCP task.' };
+  if (method === 'skills.list') return agentState.data.skills.slice(0, 50).map(skill => ({
+    name: String(skill.name || '').slice(0, 80), kind: skill.workflow?.kind || 'prompt', hasWorkflow: Boolean(skill.workflow)
+  }));
+  if (method === 'skills.run') {
+    const name = String(params.name || '').trim().slice(0, 80);
+    if (!name || /[\r\n]/.test(name)) throw new Error('Enter a saved skill name on one line.');
+    const skill = agentState.data.skills.find(item => String(item.name || '').toLowerCase() === name.toLowerCase());
+    if (!skill?.workflow) throw new Error('No saved workflow matches that skill name.');
+    const inputs = params.inputs && typeof params.inputs === 'object' && !Array.isArray(params.inputs) ? params.inputs : {};
+    const serialized = JSON.stringify(inputs);
+    if (serialized.length > 4000) throw new Error('Skill inputs are limited to 4,000 characters.');
+    return mcpTasks.submit('/skill ' + skill.name + ' -- ' + serialized, params.mode === 'plan' ? 'plan' : 'ask');
+  }
+  if (method === 'apps.search') return (await searchInstalledApps(String(params.query || '').slice(0, 120))).slice(0, 25);
+  if (method === 'desktop.windows') {
+    const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1, height: 1 } });
+    return sources.filter(source => source.name && !/Fluffy Scold/i.test(source.name)).slice(0, 80)
+      .map(source => ({ id: String(source.id).slice(0, 200), name: String(source.name).slice(0, 180) }));
+  }
+  if (method === 'desktop.capture-window') {
+    showAgent();
+    return captureApprovedMcpWindow({ windowId: params.windowId,
+      getSources: size => desktopCapturer.getSources({ types: ['window'], thumbnailSize: size }),
+      confirm: async name => {
+        const approval = await dialog.showMessageBox(agentWindow, {
+          type: 'question', title: 'Share an app screenshot with MCP',
+          message: 'Allow the connected MCP client to receive a screenshot of “' + name + '”?',
+          detail: 'Scold captures one fresh image of this exact app window, resizes it to at most 1024 × 640 pixels and returns it to the connected MCP client.',
+          buttons: ['Share screenshot', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true
+        });
+        return approval.response === 0;
+      }, preparePreview });
+  }
+  if (method === 'app.shutdown' && process.env.SCOLD_MCP_SHUTDOWN_APP_ON_EXIT === '1') {
+    setTimeout(() => { quitting = true; app.quit(); }, 150);
+    return { stopped: true };
+  }
+  throw new Error('Unknown Scold bridge operation.');
+}
+
+async function startMcpBridge() {
+  if (mcpBridge) return;
+  const bridge = createMcpBridgeServer({ endpoint: resolveMcpEndpoint(), dispatch: dispatchMcpBridge });
+  await bridge.listen();
+  mcpBridge = bridge;
+}
+
 if (!instance) app.quit();
 else {
   app.on('second-instance', () => showAgent());
@@ -329,6 +415,18 @@ else {
       }
       return;
     }
+    if (mcpSmokeProfileArgument) {
+      createAgentWindow();
+      const window = agentWindow;
+      if (!window) throw new Error('The Scold window did not open for the MCP bridge smoke check.');
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('The Scold window did not finish loading for the MCP bridge smoke check.')), 30000);
+        window.webContents.once('did-finish-load', () => { clearTimeout(timer); resolve(); });
+        window.webContents.once('did-fail-load', (_event, code) => { clearTimeout(timer); reject(new Error('The Scold window failed to load (' + code + ').')); });
+      });
+      await startMcpBridge();
+      return;
+    }
     if (app.commandLine.hasSwitch('reset-local-data')) {
       // This one-time maintenance operation keeps settings.json and provider keys.
       // Clear renderer data first so old chats cannot be imported into a new database.
@@ -341,6 +439,7 @@ else {
       showAgent(); // Removes the legacy renderer chat keys after the database is committed.
     }
     createTray(); createCompanion();
+    await startMcpBridge();
     if (process.platform === 'win32') void warmAppCatalog().catch(() => {});
     if (app.isPackaged) setTimeout(() => autoUpdater.checkForUpdates().catch(error =>
       agentWindow?.webContents.send('fluffy:updates:status', { text: 'Update check failed: ' + String(error.message || 'network error').slice(0, 180) })), 8000);
@@ -348,16 +447,16 @@ else {
     globalShortcut.register('Control+Shift+D', () => showAgent(true));
     globalShortcut.register('Control+Shift+Backspace', () => agentWindow?.webContents.send('fluffy:agent:stop'));
   }).catch(error => {
-    if (packagedSmokePhase) {
-      console.error('SCOLD_INSTALLED_SMOKE_FAILED ' + String(error.message || error).slice(0, 240));
+    if (packagedSmokePhase || mcpSmokeProfileArgument) {
+      console.error((packagedSmokePhase ? 'SCOLD_INSTALLED_SMOKE_FAILED ' : 'SCOLD_MCP_SMOKE_FAILED ') + String(error.message || error).slice(0, 240));
       app.exit(1);
       return;
     }
-    dialog.showErrorBox('Scold could not reset local data', String(error.message || error));
+    dialog.showErrorBox('Scold could not finish starting', String(error.message || error));
     app.quit();
   });
   app.on('before-quit', () => { quitting = true; try { agentState.flushMetrics(); } catch {} });
-  app.on('will-quit', () => { stopWindowsVoice(); globalShortcut.unregisterAll(); tray?.destroy(); chatStore?.close(); closeManagedBrowsers?.(); });
+  app.on('will-quit', () => { stopWindowsVoice(); globalShortcut.unregisterAll(); tray?.destroy(); chatStore?.close(); closeManagedBrowsers?.(); mcpBridge?.close().catch(() => {}); });
   app.on('window-all-closed', () => {});
 }
 

@@ -399,6 +399,8 @@ async function startDesktopRoute(text, answer, mode, decisionSummary = '', optio
     answer.textContent = 'Task stopped before desktop control started.'; return;
   }
   const targetApp = String(options.targetApp || '').trim().slice(0,100);
+  if (options.mcpTaskId) void window.fluffy.updateMcpTask({ taskId: options.mcpTaskId,
+    status: 'waiting_for_approval', result: 'Waiting for you to choose an app window or display in Scold.' }).catch(() => {});
   const choices = [...select.options].map(option => ({ id: option.value, name: option.textContent }));
   select.value = globalThis.ScoldWindowTargets?.suggestWindow(choices, targetApp) || '';
   answer.replaceChildren();
@@ -424,7 +426,7 @@ async function startDesktopRoute(text, answer, mode, decisionSummary = '', optio
     } else {
       const observations = contextChoice && !contextChoice.checked ? [] : options.observations || [];
       await analyzeScreenTask(text, $('#agent-thread'), answer, mode, observations,
-        contextChoice?.checked ? carriedContext : '');
+        contextChoice?.checked ? carriedContext : '', options.mcpTaskId || '');
     }
   };
   answer.append(note, refresh);

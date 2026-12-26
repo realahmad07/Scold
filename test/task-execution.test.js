@@ -14,7 +14,7 @@ function element() {
   };
 }
 function harness(plans, browserResult = {}) {
-  const calls = { plans: [], artifacts: [], browser: [], apps: [], checkpoints: [], replies: [], cancelled: [], metrics: [] };
+  const calls = { plans: [], artifacts: [], browser: [], apps: [], checkpoints: [], replies: [], cancelled: [], metrics: [], mcpUpdates: [] };
   const context = vm.createContext({
     ScoldTaskStateMachine: require('../task-state-machine'),
     setTimeout,
@@ -30,6 +30,7 @@ function harness(plans, browserResult = {}) {
       agentState: async (action, collection, value) => {
         if (action === 'save' && collection === 'taskMetrics') calls.metrics.push(value);
       },
+      updateMcpTask: async update => calls.mcpUpdates.push(update),
       browserAction: async action => { calls.browser.push(action); return browserResult; },
       openApp: async name => { calls.apps.push(name); return { opened: name }; }
     } },
@@ -70,6 +71,16 @@ test('completed task state is recorded as completed in benchmark metrics', async
   assert.equal(h.calls.metrics.length, 1);
   assert.equal(h.calls.metrics[0].status, 'completed');
   assert.equal(h.calls.metrics[0].kind, 'tools');
+});
+
+test('MCP task execution reports visible progress and the final Scold result', async () => {
+  const h = harness([chat]);
+  await vm.runInContext("runAgentTask('Check the task.', [], testAnswer, 'ask', null, null, null, {taskId:'mcp-test-task'})",
+    Object.assign(h.context, { testAnswer: element() }));
+  assert.ok(h.calls.mcpUpdates.some(update => update.status === 'planning'));
+  assert.equal(h.calls.mcpUpdates.at(-1).status, 'completed');
+  assert.match(h.calls.mcpUpdates.at(-1).result, /Finished/);
+  assert.equal(h.calls.mcpUpdates.filter(update => ['completed', 'failed', 'paused', 'planned'].includes(update.status)).length, 1);
 });
 
 test('verified playback ends immediately, unverified playback replans', async () => {
