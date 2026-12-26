@@ -36,6 +36,7 @@ const { ProviderKeys } = require('./provider-keys');
 const { renameSyncWithRetry } = require('./rename-retry');
 const { resetLocalData } = require('./reset-local-data');
 const { registerAgentState } = require('./agent-state');
+const { registerMeetingNotes } = require('./meeting-notes');
 const { registerConnectors } = require('./connectors');
 const { createCursorOverlay } = require('./cursor-overlay');
 const { McpTaskManager } = require('./mcp-task-manager');
@@ -114,6 +115,7 @@ function writeSettings(settings) {
   fs.writeFileSync(temporary, JSON.stringify(settings, null, 2));
   renameSyncWithRetry(temporary, dataPath('settings.json'));
 }
+registerMeetingNotes(ipcMain, { readSettings, modelKey });
 async function modelKey(settings) {
   const { provider } = providerConfig(settings);
   return providerKeys.read(provider);

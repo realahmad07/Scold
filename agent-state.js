@@ -12,12 +12,13 @@ const { cleanTaskMetric, taskModelUsage } = require('./quality-metrics');
 const { reviseSkill, restoreSkill } = require('./skill-revisions');
 const { suggestSkill } = require('./skill-discovery');
 const skillInputs = require('./skill-inputs');
+const { normalizeMeetingNote } = require('./meeting-notes');
 
 const cleanText = (value, max) => String(value || '').trim().slice(0, max);
 class AgentState {
   constructor(file) {
     this.file = file;
-    this.data = { memory: [], jobs: [], metrics: [], taskMetrics: [], mcpTasks: [], skills: [], skillRuns: [], schedules: [], preferences: {}, suggestions: [] };
+    this.data = { memory: [], jobs: [], metrics: [], taskMetrics: [], mcpTasks: [], skills: [], skillRuns: [], meetingNotes: [], schedules: [], preferences: {}, suggestions: [] };
     this.metricTimer = null; this.metricsDirty = false;
     try { Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (error) {
       if (error.code !== 'ENOENT') throw new Error('Could not read agent state. The existing file was preserved.');
@@ -50,7 +51,7 @@ class AgentState {
     return value;
   }
   remove(collection, id) {
-    if (!['memory', 'jobs', 'skills', 'schedules', 'suggestions'].includes(collection)) throw new Error('Unknown collection.');
+    if (!['memory', 'jobs', 'skills', 'meetingNotes', 'schedules', 'suggestions'].includes(collection)) throw new Error('Unknown collection.');
     this.data[collection] = this.data[collection].filter(row => row.id !== id);
     if (collection === 'skills') this.data.skillRuns = (this.data.skillRuns || []).filter(row => row.skillId !== id);
     this.save();
@@ -100,6 +101,10 @@ function registerAgentState(file) {
       if (!Number.isInteger(version) || version < 1 || version > (skill.version || 1)) throw new Error('Invalid skill version.');
       return state.put('skillRuns', { id: cleanText(item.id, 100), skillId: skill.id, version, status: item.status,
         elapsedMs: Math.min(86400000, Math.max(0, Number(item.elapsedMs) || 0)) }, 200);
+    }
+    if (collection === 'meetingNotes') {
+      if (item.id && !state.data.meetingNotes.some(note => note.id === item.id)) throw Error('This meeting note was removed.');
+      return state.put('meetingNotes', { id: item.id, ...normalizeMeetingNote(item) }, 100);
     }
     if (collection === 'jobs') {
       const prompt = cleanText(item.prompt, 16000);

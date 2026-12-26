@@ -298,6 +298,26 @@
     <button id="meeting-stop" type="button">Stop monitoring</button>
     <button id="meeting-refresh" type="button">Refresh meetings</button>
     <p id="meeting-status" role="status"></p><div id="meeting-list"></div>
+    <details id="meeting-notes-panel"><summary>Meeting notes and follow-ups</summary>
+      <p>Draft notes from a transcript you provide or retrieve through a connected account. Review before saving. Scold does not join or record calls here.</p>
+      <label>Meeting title<input id="note-title" maxlength="200"></label>
+      <label>Transcript source<select id="note-source"><option value="manual">Paste transcript</option><option value="google-meet">Google Meet</option><option value="teams">Teams</option></select></label>
+      <div id="note-source-fields" hidden>
+        <label>Conference record ID or Teams meeting ID<input id="note-record-id" maxlength="180" autocomplete="off"></label>
+        <label>Transcript ID<input id="note-transcript-id" maxlength="180" autocomplete="off"></label>
+        <button id="note-fetch" type="button">Retrieve transcript</button>
+      </div>
+      <label>Transcript<textarea id="note-transcript" maxlength="24000" rows="5"></textarea></label>
+      <label><input id="note-consent" type="checkbox"> Send this transcript to <span id="note-provider">the configured model</span> to draft notes</label>
+      <button id="note-draft" type="button">Draft notes</button><button id="note-cancel" type="button" disabled>Cancel draft</button>
+      <label>Summary<textarea id="note-summary" maxlength="6000" rows="4"></textarea></label>
+      <label>Decisions, one per line<textarea id="note-decisions" maxlength="18000" rows="3"></textarea></label>
+      <div id="note-actions"></div><button id="note-add-action" type="button">Add action item</button>
+      <label>Follow-up draft<textarea id="note-followup" maxlength="5000" rows="3"></textarea></label>
+      <button id="note-save" type="button">Save reviewed notes locally</button><button id="note-new" type="button">New notes</button>
+      <p id="note-status" role="status"></p>
+      <label>Search saved notes<input id="note-search" type="search" maxlength="200"></label><div id="note-list"></div>
+    </details>
   </dialog>
   <div class="toast" id="toast" role="status"></div>
   <script src="agent-voice.js"></script>
@@ -327,6 +347,7 @@
   <script src="sessions.js"></script>
   <script src="quality-metrics.js"></script>
   <script src="agent-tools-panel.js"></script>
+  <script src="meeting-notes-ui.js"></script>
   <script src="desktop-workflow-ui.js"></script>
   <script src="app.js"></script>
   <script src="onboarding.js"></script>

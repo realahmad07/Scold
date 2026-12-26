@@ -31,6 +31,8 @@ else {
         window.fluffy.chatStore('setConversation', 'smoke-profile', [{role:'user',content:'Profile smoke fixture'}]);
         await window.fluffy.agentState('save', 'taskMetrics', { id:'smoke-complete', status:'completed', elapsedMs:100 });
         await window.fluffy.agentState('save', 'taskMetrics', { id:'smoke-failed', status:'failed', elapsedMs:200 });
+        await window.fluffy.agentState('save', 'meetingNotes', { title:'Project sync', summary:'Review the plan.',
+          decisions:['Proceed'], actions:[{task:'Send plan', owner:'Alex', due:'Friday'}], transcript:'Do not retain' });
         const skill = await window.fluffy.agentState('save', 'skills', { name:'Weekly report', prompt:'Prepare the weekly report',
           workflow:[{ type:'navigate', url:'https://example.com/' }, { type:'type', selector:'#count', parameter:'count' }],
           inputs:{ count:{type:'number',required:false,default:2} } });
@@ -52,15 +54,22 @@ else {
       document.querySelector('#agent-tools-open').click();
       for (let i = 0; i < 100 && !document.querySelector('#agent-tools-dialog').open; i++) await new Promise(r => setTimeout(r, 50));
       const chartPoints = document.querySelectorAll('.task-duration-chart circle').length;
+      const notesPanel = document.querySelector('#meeting-notes-panel'); notesPanel.open = true;
+      for (let i = 0; i < 100 && !document.querySelector('#note-list button'); i++) await new Promise(r => setTimeout(r, 50));
+      const noteVisible = document.querySelector('#note-list').textContent.includes('Project sync');
+      document.querySelector('#note-list button')?.click();
+      const noteEditable = document.querySelector('#note-summary').value === 'Review the plan.';
       document.querySelector('#agent-tools-dialog').close();
       const after = window.fluffy.chatStore('getConversation', 'smoke-profile');
       return { provider: settings.provider, configuredProviders: settings.configuredProviders.length,
         setupHintVisible: !document.querySelector('#setup-hint').hidden,
-        before: before?.[0]?.content || null, after: after?.[0]?.content || null, chartPoints,
+        before: before?.[0]?.content || null, after: after?.[0]?.content || null, chartPoints, noteVisible, noteEditable,
+        noteCount: state.meetingNotes.length, transcriptRetained: 'transcript' in (state.meetingNotes[0] || {}),
         skillVersion: state.skills[0]?.version, revisionCount: state.skills[0]?.revisions?.length,
         skillRuns: state.skillRuns?.length, suggested: suggestion?.name, inputType: state.skills[0]?.inputs?.count?.type };
     })()`);
     if (result.provider !== 'groq' || result.configuredProviders !== 0 || !result.setupHintVisible || result.chartPoints !== 2 ||
+      !result.noteVisible || !result.noteEditable || result.noteCount !== 1 || result.transcriptRetained ||
       result.skillVersion !== 3 || result.revisionCount !== 3 || result.skillRuns !== 2 || result.suggested !== 'Weekly report' || result.inputType !== 'number' ||
       result.after !== 'Profile smoke fixture' || (phase === 'first' ? result.before !== null : result.before !== 'Profile smoke fixture'))
       throw Error('Fresh profile state did not match expectations.');
