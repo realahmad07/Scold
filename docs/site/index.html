@@ -1,0 +1,1957 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fluffy Scold — Talk. It clicks. Open-Source AI Agent for Windows</title>
+  <link rel="stylesheet" href="tailwind.css" />
+  <style>
+    :root {
+      --ink: #111113;
+      --muted: #5E5E63;
+      --hairline: #E6E6E4;
+      --accent: #7358D8;
+      --amber: #A16D37;
+      --emerald: #16A34A;
+      --danger: #DC2626;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--ink);
+      background-color: #FFFFFF;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      overflow-x: hidden;
+    }
+
+    .display-tight {
+      letter-spacing: -0.035em;
+    }
+
+    /* Demo cursor animation inside the hero stage */
+    #demo-cursor {
+      transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+      pointer-events: none;
+    }
+
+    .cursor-click-ring {
+      animation: clickRipple 0.55s ease-out forwards;
+    }
+
+    @keyframes clickRipple {
+      0% { transform: translate(-50%, -50%) scale(0.4); opacity: 0.9; }
+      100% { transform: translate(-50%, -50%) scale(2.2); opacity: 0; }
+    }
+
+    /* =====================================================================
+       FLUFFY SCOLD FLOATING COMPANION STYLES (companion.css integration)
+       ===================================================================== */
+    #companion {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 12px 8px;
+      border-radius: 24px;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid #E6E6E4;
+      box-shadow: 0 12px 32px -8px rgba(17, 17, 19, 0.14), 0 2px 6px rgba(17, 17, 19, 0.05);
+      user-select: none;
+      touch-action: none;
+      transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.2s ease;
+    }
+
+    #companion.is-dragging {
+      cursor: grabbing;
+      box-shadow: 0 18px 40px -10px rgba(17, 17, 19, 0.22);
+      transform: scale(1.03);
+    }
+
+    #companion .hide {
+      position: absolute;
+      top: 6px;
+      right: 8px;
+      width: 20px;
+      height: 20px;
+      border-radius: 9999px;
+      border: none;
+      background: transparent;
+      color: #8E8E93;
+      font-size: 14px;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    #companion .hide:hover {
+      background: #F1F1EE;
+      color: #111113;
+    }
+
+    #companion .cloud-button,
+    .showcase-cloud-button {
+      position: relative;
+      width: 68px;
+      height: 68px;
+      border-radius: 9999px;
+      border: 1px solid #ECECE9;
+      background: radial-gradient(circle at 35% 30%, #FFFFFF 0%, #F7F7F5 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      transition: transform 0.2s ease, border-color 0.25s ease, background 0.25s ease;
+    }
+
+    .showcase-cloud-button {
+      width: 112px;
+      height: 112px;
+      cursor: default;
+    }
+
+    #companion .cloud-button:hover {
+      transform: scale(1.04);
+    }
+
+    #companion .cloud-button img,
+    .showcase-cloud-button img {
+      width: 48px;
+      height: 48px;
+      object-fit: contain;
+      position: relative;
+      z-index: 2;
+      transition: transform 0.3s ease, filter 0.3s ease;
+    }
+
+    .showcase-cloud-button img {
+      width: 78px;
+      height: 78px;
+    }
+
+    /* Orbits */
+    .orbit {
+      position: absolute;
+      inset: -4px;
+      border-radius: 9999px;
+      border: 1.5px solid transparent;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease, border-color 0.25s ease;
+    }
+
+    .orbit-two {
+      inset: -9px;
+    }
+
+    /* Emotion badge */
+    .emotion {
+      position: absolute;
+      bottom: -2px;
+      right: -2px;
+      z-index: 4;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 5px;
+      border-radius: 9999px;
+      background: #FFFFFF;
+      border: 1px solid #E6E6E4;
+      box-shadow: 0 2px 6px rgba(17, 17, 19, 0.08);
+      font-size: 11px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #111113;
+      transition: all 0.25s ease;
+    }
+
+    .showcase-cloud-button .emotion {
+      min-width: 30px;
+      height: 30px;
+      font-size: 14px;
+      bottom: 0;
+      right: 0;
+    }
+
+    #companion .status {
+      font-size: 11px;
+      font-weight: 500;
+      color: #5E5E63;
+      max-width: 150px;
+      text-align: center;
+      line-height: 1.25;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      background: #F7F7F5;
+      border: 1px solid #ECECE9;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #companion .drag-handle {
+      font-size: 12px;
+      letter-spacing: 2px;
+      color: #A1A1AA;
+      cursor: grab;
+      padding: 0 10px;
+      line-height: 1;
+      transition: color 0.15s ease;
+    }
+
+    #companion .drag-handle:hover {
+      color: #5E5E63;
+    }
+
+    /* Mood Animations */
+    @keyframes fluffyBob {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-3px); }
+    }
+
+    @keyframes listeningPulse {
+      0% { transform: scale(0.95); opacity: 0.85; }
+      70% { transform: scale(1.22); opacity: 0; }
+      100% { transform: scale(1.22); opacity: 0; }
+    }
+
+    @keyframes thinkingSpin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+
+    @keyframes workingZip {
+      0%, 100% { transform: translate(0, 0) rotate(0deg); }
+      25% { transform: translate(3px, -2px) rotate(5deg); }
+      75% { transform: translate(-3px, 1px) rotate(-4deg); }
+    }
+
+    @keyframes errorShake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-5px); }
+      40% { transform: translateX(5px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+
+    /* 1. Idle */
+    .mood-idle .cloud-button img,
+    .mood-idle .showcase-cloud-button img {
+      animation: fluffyBob 3.2s ease-in-out infinite;
+    }
+    .mood-idle .emotion::after { content: "☁"; color: #5E5E63; }
+
+    /* 2. Listening */
+    .mood-listening .orbit-one {
+      opacity: 1;
+      border-color: rgba(234, 88, 12, 0.65);
+      animation: listeningPulse 1.6s ease-out infinite;
+    }
+    .mood-listening .orbit-two {
+      opacity: 1;
+      border-color: rgba(234, 88, 12, 0.35);
+      animation: listeningPulse 1.6s ease-out 0.55s infinite;
+    }
+    .mood-listening .cloud-button,
+    .mood-listening .showcase-cloud-button {
+      border-color: rgba(234, 88, 12, 0.45);
+    }
+    .mood-listening .emotion {
+      background: #FFF7ED;
+      border-color: #FDBA74;
+      color: #7358D8;
+    }
+    .mood-listening .emotion::after { content: "●"; }
+
+    /* 3. Thinking */
+    .mood-thinking .orbit-one {
+      opacity: 1;
+      border-color: transparent;
+      border-top-color: #7358D8;
+      border-right-color: #FDBA74;
+      animation: thinkingSpin 1.1s linear infinite;
+    }
+    .mood-thinking .orbit-two {
+      opacity: 0.7;
+      border-color: transparent;
+      border-bottom-color: #111113;
+      animation: thinkingSpin 1.8s linear reverse infinite;
+    }
+    .mood-thinking .emotion {
+      background: #F7F7F5;
+      color: #111113;
+    }
+    .mood-thinking .emotion::after { content: "···"; }
+
+    /* 4. Working */
+    .mood-working .orbit-one {
+      opacity: 1;
+      border-color: rgba(234, 88, 12, 0.5);
+      border-style: dashed;
+      animation: thinkingSpin 2.4s linear infinite;
+    }
+    .mood-working .cloud-button img,
+    .mood-working .showcase-cloud-button img {
+      animation: workingZip 0.9s ease-in-out infinite;
+    }
+    .mood-working .emotion {
+      background: #7358D8;
+      border-color: #7358D8;
+      color: #FFFFFF;
+    }
+    .mood-working .emotion::after { content: "⚡"; }
+
+    /* 5. Paused */
+    .mood-paused .orbit-one {
+      opacity: 1;
+      border-color: #A16D37;
+    }
+    .mood-paused .cloud-button,
+    .mood-paused .showcase-cloud-button {
+      border-color: #A16D37;
+      background: radial-gradient(circle at 35% 30%, #FFFBEB 0%, #FEF3C7 100%);
+    }
+    .mood-paused .emotion {
+      background: #FEF3C7;
+      border-color: #F59E0B;
+      color: #B45309;
+    }
+    .mood-paused .emotion::after { content: "❚❚"; font-size: 9px; }
+
+    /* 6. Error */
+    .mood-error .orbit-one {
+      opacity: 1;
+      border-color: rgba(220, 38, 38, 0.55);
+    }
+    .mood-error .cloud-button,
+    .mood-error .showcase-cloud-button {
+      border-color: #FCA5A5;
+      animation: errorShake 0.45s ease-in-out 1;
+    }
+    .mood-error .emotion {
+      background: #FEF2F2;
+      border-color: #FCA5A5;
+      color: #DC2626;
+    }
+    .mood-error .emotion::after { content: "!"; }
+
+    /* 7. Done */
+    .mood-done .orbit-one {
+      opacity: 1;
+      border-color: rgba(22, 163, 74, 0.45);
+    }
+    .mood-done .cloud-button,
+    .mood-done .showcase-cloud-button {
+      border-color: #86EFAC;
+    }
+    .mood-done .emotion {
+      background: #16A34A;
+      border-color: #16A34A;
+      color: #FFFFFF;
+    }
+    .mood-done .emotion::after { content: "✓"; }
+
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #DCDCD8; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #B8B8B2; }
+      /* Scold's cloud tint stays limited to small accents and the companion. */
+    #companion.hidden, #companion-chat.hidden, #restore-companion.hidden { display: none; }
+    #companion img, #showcase-companion-image { object-fit: contain; }
+    .windows-preview { background: linear-gradient(125deg, #e8f1ff, #b8cff5 48%, #dce8ff); }
+    #demo-app-canvas {
+      background: linear-gradient(90deg, rgba(255,255,255,.96), rgba(255,255,255,.84)), url('windows-desktop.svg') center / cover !important;
+    }
+    :focus-visible { outline: 2px solid #7358d8; outline-offset: 3px; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+    }
+  </style>
+  <link rel="stylesheet" href="companion-web.css">
+</head>
+<body class="bg-canvas text-ink selection:bg-orange-100 selection:text-ink">
+
+  <!-- 1. TOP SLIM ANNOUNCEMENT BAR -->
+  <div class="bg-stoneSoft border-b border-hairline text-center px-4 py-2 text-xs sm:text-[13px] text-muted">
+    <a href="#install" class="inline-flex items-center gap-1.5 hover:text-ink transition-colors">
+      <span class="inline-block w-1.5 h-1.5 rounded-full bg-accent"></span>
+      <span><strong class="font-medium text-ink">Fluffy Scold for Windows</strong> · Open source · Bring your own AI provider key</span>
+      <span aria-hidden="true" class="font-mono text-ink">→</span>
+    </a>
+  </div>
+
+  <!-- 2. STICKY TOP NAVIGATION BAR -->
+  <header class="sticky top-0 z-40 bg-white/85 backdrop-blur-md border-b border-hairline">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <!-- Brand -->
+      <div class="brand-lockup flex items-center gap-2.5">
+        <div id="companion" class="mood-idle" role="region" aria-label="Fluffy Scold cloud companion">
+          <button class="cloud-button" id="open" aria-label="Open Fluffy Scold demo chat" aria-expanded="false" title="Open Fluffy demo">
+            <span class="orbit orbit-one" aria-hidden="true"></span>
+            <span class="orbit orbit-two" aria-hidden="true"></span>
+            <img id="companion-image" alt="" />
+            <span class="emotion" aria-hidden="true"></span>
+          </button>
+          <span class="status" id="status" aria-live="polite">Here when you need me</span>
+        </div>
+        <a href="#" class="font-semibold tracking-tight text-[15px] text-ink">Fluffy Scold</a>
+      </div>
+
+      <!-- Center Nav Links -->
+      <nav class="hidden lg:flex items-center gap-6 text-[14px] text-muted font-medium" aria-label="Primary">
+        <a href="#how-it-works" class="hover:text-ink transition-colors">How it works</a>
+        <a href="#use-cases" class="hover:text-ink transition-colors">Use cases</a>
+        <a href="#who-its-for" class="hover:text-ink transition-colors">Who it's for</a>
+        <a href="#compare" class="hover:text-ink transition-colors">Compare</a>
+        <a href="#features" class="hover:text-ink transition-colors">Features</a>
+        <a href="#faq" class="hover:text-ink transition-colors">FAQ</a>
+        <a href="#install" class="hover:text-ink transition-colors">Install</a>
+      </nav>
+
+      <!-- Right Actions -->
+      <div class="flex items-center gap-2.5">
+        <a href="https://github.com/realahmad07/Scold" target="_blank" rel="noopener noreferrer"
+           class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-hairline bg-white hover:bg-stoneSoft text-[13px] font-medium text-ink transition-colors">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.69-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.52 11.52 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
+          </svg>
+          <span>Star</span>
+        </a>
+        <a href="https://github.com/realahmad07/Scold/releases/latest"
+           class="inline-flex items-center justify-center px-4 py-2 rounded-full bg-ink text-white text-[13px] font-medium hover:bg-neutral-800 transition-colors">
+          Download for Windows
+        </a>
+        <button id="mobile-menu-btn" type="button" aria-label="Toggle menu" aria-expanded="false"
+                class="lg:hidden p-2 rounded-xl border border-hairline text-ink hover:bg-stoneSoft">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Dropdown Menu -->
+    <div id="mobile-menu" class="hidden lg:hidden border-t border-hairline bg-white px-4 py-3 space-y-1 text-sm">
+      <a href="#how-it-works" class="block px-3 py-2 rounded-lg text-muted hover:text-ink hover:bg-stoneSoft">How it works</a>
+      <a href="#use-cases" class="block px-3 py-2 rounded-lg text-muted hover:text-ink hover:bg-stoneSoft">Use cases</a>
+      <a href="#who-its-for" class="block px-3 py-2 rounded-lg text-muted hover:text-ink hover:bg-stoneSoft">Who it's for</a>
+      <a href="#compare" class="block px-3 py-2 rounded-lg text-muted hover:text-ink hover:bg-stoneSoft">Compare</a>
+      <a href="#faq" class="block px-3 py-2 rounded-lg text-muted hover:text-ink hover:bg-stoneSoft">FAQ</a>
+        <a href="#install" class="block px-3 py-2 rounded-lg text-muted hover:text-ink hover:bg-stoneSoft">Install</a>
+        <a href="#features" class="block px-3 py-2 rounded-lg text-muted hover:text-ink hover:bg-stoneSoft">Features</a>
+      <a href="https://github.com/realahmad07/Scold" target="_blank" rel="noopener noreferrer"
+         class="block px-3 py-2 rounded-lg font-medium text-ink hover:bg-stoneSoft">Star on GitHub →</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- 3. HERO SECTION -->
+    <section class="pt-14 sm:pt-20 pb-16 sm:pb-24 px-4 sm:px-6">
+      <div class="max-w-5xl mx-auto text-center">
+        <h1 class="display-tight text-5xl sm:text-6xl md:text-[72px] font-bold text-ink leading-[1.03]">
+          Talk. It clicks.
+        </h1>
+        <p class="mt-5 max-w-2xl mx-auto text-lg sm:text-xl text-muted leading-relaxed">
+          The free, open-source AI agent for Windows. Say it, and Fluffy Scold clicks, types, and scrolls in your apps.
+        </p>
+        <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <a href="#install"
+             class="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-ink text-white text-[15px] font-medium hover:bg-neutral-800 transition-all shadow-sm">
+            <span>Download for Windows</span>
+            <span class="text-xs font-mono opacity-75">Win 10/11</span>
+          </a>
+          <button id="hero-replay-btn" type="button"
+                  class="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-white border border-hairline text-ink text-[15px] font-medium hover:bg-stoneSoft transition-colors">
+            <span class="w-2 h-2 rounded-full bg-accent"></span>
+            <span>Play Demo</span>
+          </button>
+          <a href="https://github.com/realahmad07/Scold" target="_blank" rel="noopener noreferrer"
+             class="inline-flex items-center gap-1.5 px-4 py-3 rounded-full text-muted hover:text-ink text-[14px] font-medium transition-colors">
+            <span>Star on GitHub</span>
+            <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- HERO INTERACTIVE DESKTOP DEMO STAGE -->
+      <div class="max-w-5xl mx-auto mt-12 sm:mt-16">
+        <div class="rounded-2xl border border-hairline bg-stoneSoft p-2 sm:p-3 shadow-editorial">
+          <!-- Simulated Windows Browser Frame -->
+          <div class="relative rounded-xl border border-hairline bg-white overflow-hidden">
+            <!-- Window Top Bar -->
+            <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-stoneSoft border-b border-hairline text-xs">
+              <div class="flex items-center gap-2">
+                <svg width="17" height="17" viewBox="0 0 20 20" aria-label="Windows" role="img"><path fill="#2484d8" d="M1 3.5 8.5 2.5v7H1zm9-1.2L19 1v8.5h-9zM1 10.5h7.5v7L1 16.5zm9 0h9V19l-9-1.3z"/></svg>
+                <span class="font-medium text-ink">Windows · Browser</span>
+                <span class="text-muted">·</span>
+                <span class="font-mono text-[11px] text-muted">Windows desktop · Example</span>
+                <span class="hidden sm:inline text-muted">·</span>
+                <span class="hidden sm:inline font-mono text-[11px] text-muted">9:41</span>
+              </div>
+
+              <!-- Clickable Demo Tabs -->
+              <div class="flex items-center gap-1 overflow-x-auto" role="tablist" aria-label="Demo scenarios">
+                <button data-demo-tab="gmail" role="tab" aria-selected="true"
+                        class="demo-tab px-2.5 py-1 rounded-lg font-medium bg-white text-ink border border-hairline shadow-xs transition-all">
+                  1. Gmail
+                </button>
+                <button data-demo-tab="youtube" role="tab" aria-selected="false"
+                        class="demo-tab px-2.5 py-1 rounded-lg font-medium text-muted hover:text-ink transition-all">
+                  2. YouTube
+                </button>
+                <button data-demo-tab="recipe" role="tab" aria-selected="false"
+                        class="demo-tab px-2.5 py-1 rounded-lg font-medium text-muted hover:text-ink transition-all">
+                  3. Recipe
+                </button>
+                <button data-demo-tab="form" role="tab" aria-selected="false"
+                        class="demo-tab px-2.5 py-1 rounded-lg font-medium text-muted hover:text-ink transition-all">
+                  4. Form
+                </button>
+              </div>
+            </div>
+
+            <!-- Stage Viewport -->
+            <div id="demo-stage" class="windows-preview relative min-h-[450px] sm:min-h-[470px] bg-white grid grid-cols-1 lg:grid-cols-12">
+              <!-- Simulated Pointer -->
+              <div id="demo-cursor" class="hidden lg:block absolute z-30 top-12 left-12">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" class="drop-shadow-md">
+                  <path d="M5 3l14 9-6.2 1.4L10 19.5 5 3Z" fill="#111113" stroke="#FFFFFF" stroke-width="1.5"/>
+                </svg>
+                <div id="demo-cursor-ring" class="hidden absolute top-0 left-0 w-7 h-7 rounded-full border-2 border-accent"></div>
+              </div>
+
+              <!-- Left: Active App Mockup (7 cols) -->
+              <div id="demo-app-canvas" class="lg:col-span-7 p-4 sm:p-6 border-b lg:border-b-0 lg:border-r border-hairline flex flex-col justify-between bg-white">
+                <!-- Populated dynamically by JS for Gmail / YouTube / Recipe / Form -->
+              </div>
+
+              <!-- Right: Floating Fluffy Scold Command Popover (5 cols) -->
+              <div class="lg:col-span-5 p-4 sm:p-5 bg-stoneSoft/60 flex flex-col justify-between gap-3">
+                <div class="rounded-xl border border-hairline bg-white shadow-popover p-3.5 space-y-3">
+                  <!-- Popover Header -->
+                  <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                      <span id="popover-dot" class="w-2 h-2 rounded-full bg-accent animate-pulse"></span>
+                      <span class="text-xs font-semibold text-ink">Fluffy Scold</span>
+                      <span class="text-xs text-muted">·</span>
+                      <span id="popover-state-label" class="text-xs font-medium text-accent">Listening</span>
+                    </div>
+                    <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-stoneSoft border border-hairline text-muted">Ctrl+Shift+Space</span>
+                  </div>
+
+                  <!-- Input Bar -->
+                  <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-stoneSoft border border-hairline text-xs">
+                    <span id="popover-prompt-text" class="text-ink font-medium truncate">Reply to Grace</span>
+                    <span class="text-[11px] text-muted shrink-0">Voice</span>
+                  </div>
+
+                  <!-- Mode Switcher Pills -->
+                  <div>
+                    <div class="grid grid-cols-3 gap-1 p-1 rounded-lg bg-stoneSoft border border-hairline text-[11px] font-medium">
+                      <button type="button" data-mode="dry-run" class="mode-pill py-1 rounded-md text-muted hover:text-ink transition-colors">Plan only</button>
+                      <button type="button" data-mode="background" class="mode-pill py-1 rounded-md bg-white text-ink shadow-xs border border-hairline transition-colors">Act &amp; report</button>
+                      <button type="button" data-mode="drive" class="mode-pill py-1 rounded-md text-muted hover:text-ink transition-colors">Ask first</button>
+                    </div>
+                    <p id="mode-caption" class="mt-1.5 text-[11px] text-muted">
+                      Runs requested steps and reports the results.
+                    </p>
+                  </div>
+
+                  <!-- Live Step Log -->
+                  <div class="border-t border-hairline pt-2.5">
+                    <div class="flex items-center justify-between text-[11px] mb-2">
+                      <span id="demo-log-title" class="font-medium text-ink">Now · Reply to Grace</span>
+                      <div class="flex items-center gap-2">
+                        <span id="demo-timer" class="font-mono text-muted">0:00</span>
+                        <button id="demo-stop-btn" type="button" class="text-dangerRed hover:underline font-medium">Stop</button>
+                      </div>
+                    </div>
+                    <ul id="demo-step-list" class="space-y-1.5 text-xs">
+                      <!-- Populated dynamically -->
+                    </ul>
+                  </div>
+
+                  <!-- Interactive Confirmation Toast -->
+                  <div id="demo-confirm-toast" class="rounded-lg border border-amber-200 bg-amber-50/80 p-2.5 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span id="confirm-countdown-badge" class="w-5 h-5 rounded-full bg-amberWarm text-white font-mono text-[11px] font-semibold flex items-center justify-center shrink-0">3</span>
+                      <span id="confirm-text" class="text-xs font-medium text-ink truncate">Press Send in 3 s</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <button id="confirm-cancel-btn" type="button" class="px-2 py-1 rounded-md bg-white border border-hairline text-[11px] font-medium text-ink hover:bg-stoneSoft">Cancel</button>
+                      <button id="confirm-now-btn" type="button" class="px-2 py-1 rounded-md bg-ink text-white text-[11px] font-medium hover:bg-neutral-800">Now</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Micro shortcut hint -->
+                <div class="flex items-center justify-between text-[11px] text-muted px-1">
+                  <span>Press <kbd class="font-mono px-1.5 py-0.5 rounded bg-white border border-hairline text-ink">Ctrl+Shift+Backspace</kbd> to stop a task</span>
+                  <button id="demo-replay-inline" type="button" class="text-ink font-medium hover:underline">Replay ↻</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="mt-3 text-center text-xs sm:text-[13px] text-muted">
+          Example with made-up data: Fluffy Scold answers an email, finds a video, opens a recipe and fills in a form.
+        </p>
+      </div>
+    </section>
+
+    <!-- 4. MODEL STRIP -->
+    <section class="py-10 border-y border-hairline bg-stoneSoft/70 px-4 sm:px-6">
+      <div class="max-w-5xl mx-auto text-center">
+        <p class="text-xs font-medium uppercase tracking-wider text-muted mb-5">Works with the model you pick</p>
+        <div class="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
+          <span class="px-3.5 py-1.5 rounded-full bg-white border border-hairline text-xs sm:text-[13px] font-medium text-ink">Gemini</span>
+          <span class="px-3.5 py-1.5 rounded-full bg-white border border-hairline text-xs sm:text-[13px] font-medium text-ink">OpenAI</span>
+          <span class="px-3.5 py-1.5 rounded-full bg-white border border-hairline text-xs sm:text-[13px] font-medium text-ink">Anthropic</span>
+          <span class="px-3.5 py-1.5 rounded-full bg-white border border-hairline text-xs sm:text-[13px] font-medium text-ink">Groq</span>
+
+          <span class="px-3.5 py-1.5 rounded-full bg-white border border-hairline text-xs sm:text-[13px] font-medium text-ink">OpenRouter</span>
+          <span class="px-3.5 py-1.5 rounded-full bg-white border border-hairline text-xs sm:text-[13px] font-medium text-ink">Compatible endpoints</span>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. HOW IT WORKS -->
+    <section id="how-it-works" class="py-20 sm:py-28 px-4 sm:px-6 bg-white">
+      <div class="max-w-5xl mx-auto">
+        <div class="max-w-2xl">
+          <p class="text-xs font-semibold uppercase tracking-wider text-accent">How it works</p>
+          <h2 class="mt-2 display-tight text-3xl sm:text-4xl font-bold text-ink">From your voice to a click, in four steps</h2>
+          <p class="mt-3 text-base sm:text-lg text-muted leading-relaxed">
+            You talk. Fluffy Scold watches the screen, acts in your apps, and checks with you before anything you can't undo.
+          </p>
+          <a href="https://github.com/realahmad07/Scold" target="_blank" rel="noopener noreferrer"
+             class="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-ink hover:text-accent transition-colors">
+            <span>Get it on GitHub</span>
+            <span aria-hidden="true">→</span>
+          </a>
+        </div>
+
+        <div class="mt-12 grid grid-cols-1 md:grid-cols-2 gap-6">
+          <!-- Step 01 -->
+          <div class="rounded-2xl border border-hairline bg-stoneSoft/60 p-6 flex flex-col justify-between gap-6">
+            <div>
+              <span class="font-mono text-xs font-semibold text-accent">01</span>
+              <h3 class="mt-1 text-xl font-semibold text-ink">Talk</h3>
+              <p class="mt-2 text-sm text-muted leading-relaxed">
+                Hold <kbd class="font-mono text-xs px-1.5 py-0.5 rounded bg-white border border-hairline text-ink">Ctrl+Space</kbd> and say what you want, or type in the compact bar.
+              </p>
+            </div>
+            <div class="rounded-xl border border-hairline bg-white p-4 shadow-xs">
+              <div class="flex items-center justify-between text-xs mb-2.5">
+                <span class="inline-flex items-center gap-1.5 font-medium text-ink">
+                  <span class="w-2 h-2 rounded-full bg-accent"></span> Listening
+                </span>
+                <span class="font-mono text-[11px] text-muted">Ctrl+Space</span>
+              </div>
+              <div class="px-3 py-2 rounded-lg bg-stoneSoft border border-hairline text-xs text-ink font-medium">
+                "Reply to Grace that Thursday at 15:30 works."
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 02 -->
+          <div class="rounded-2xl border border-hairline bg-stoneSoft/60 p-6 flex flex-col justify-between gap-6">
+            <div>
+              <span class="font-mono text-xs font-semibold text-accent">02</span>
+              <h3 class="mt-1 text-xl font-semibold text-ink">It sees</h3>
+              <p class="mt-2 text-sm text-muted leading-relaxed">
+                Fresh frames of your screen go to the model you picked, only when something changes.
+              </p>
+            </div>
+            <div class="rounded-xl border border-hairline bg-white p-4 shadow-xs font-mono text-[11px] space-y-2">
+              <div class="flex items-center justify-between text-muted border-b border-hairline pb-2">
+                <span>Screen → Gemini</span>
+                <span class="text-emeraldOk">Active</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="text-ink">Search field changed</span>
+                <span class="text-muted">09:41:02.48 · <strong class="text-emeraldOk font-medium">Sent</strong></span>
+              </div>
+              <div class="flex items-center justify-between text-muted">
+                <span>No change</span>
+                <span>09:41:02.86 · Skipped</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 03 -->
+          <div class="rounded-2xl border border-hairline bg-stoneSoft/60 p-6 flex flex-col justify-between gap-6">
+            <div>
+              <span class="font-mono text-xs font-semibold text-accent">03</span>
+              <h3 class="mt-1 text-xl font-semibold text-ink">It acts</h3>
+              <p class="mt-2 text-sm text-muted leading-relaxed">
+                The model writes one command at a time, and each one runs the moment it is written.
+              </p>
+            </div>
+            <div class="rounded-xl border border-hairline bg-white p-4 shadow-xs space-y-2 text-xs">
+              <div class="flex items-center gap-2 text-ink"><span class="text-emeraldOk font-bold">✓</span> Opened email from Grace Mwangi</div>
+              <div class="flex items-center gap-2 text-ink"><span class="text-emeraldOk font-bold">✓</span> Clicked Reply</div>
+              <div class="flex items-center gap-2 text-ink"><span class="text-emeraldOk font-bold">✓</span> Typed "Thursday at 15:30 works great!"</div>
+            </div>
+          </div>
+
+          <!-- Step 04 -->
+          <div class="rounded-2xl border border-hairline bg-stoneSoft/60 p-6 flex flex-col justify-between gap-6">
+            <div>
+              <span class="font-mono text-xs font-semibold text-accent">04</span>
+              <h3 class="mt-1 text-xl font-semibold text-ink">You stay in charge</h3>
+              <p class="mt-2 text-sm text-muted leading-relaxed">
+                Choose Ask first to review actions. <kbd class="font-mono text-xs px-1.5 py-0.5 rounded bg-white border border-hairline text-ink">Ctrl+Shift+Backspace</kbd> stops a task.
+              </p>
+            </div>
+            <div class="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2 text-xs font-medium text-ink">
+                <span class="w-5 h-5 rounded-full bg-amberWarm text-white font-mono text-[10px] flex items-center justify-center">?</span>
+                <span>Review proposed action</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="px-2.5 py-1 rounded-md bg-white border border-hairline text-[11px] font-medium text-ink">Cancel</span>
+                <span class="px-2.5 py-1 rounded-md bg-ink text-white text-[11px] font-medium">Approve</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. THE COMPANION SHOWCASE -->
+    <section id="companion-showcase" class="py-20 sm:py-28 px-4 sm:px-6 bg-stoneSoft border-y border-hairline">
+      <div class="max-w-5xl mx-auto">
+        <div class="max-w-2xl">
+          <p class="text-xs font-semibold uppercase tracking-wider text-accent">The companion</p>
+          <h2 class="mt-2 display-tight text-3xl sm:text-4xl font-bold text-ink">Always know what it's doing</h2>
+          <p class="mt-3 text-base sm:text-lg text-muted leading-relaxed">
+            Fluffy Scold is your on-screen cloud companion. It floats beside your work, glides to the spot where it's about to act, and its orbits and expressions tell you what it's doing at a glance.
+          </p>
+        </div>
+
+        <div class="mt-12 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <!-- Live Larger Preview Stage -->
+          <div class="lg:col-span-5 rounded-2xl border border-hairline bg-white p-8 sm:p-10 flex flex-col items-center justify-center text-center shadow-editorial min-h-[300px]">
+            <div id="showcase-companion" class="mood-idle flex flex-col items-center gap-4">
+              <div class="showcase-cloud-button" aria-hidden="true">
+                <span class="orbit orbit-one"></span>
+                <span class="orbit orbit-two"></span>
+                <img id="showcase-companion-image" src="" alt="Fluffy Scold cloud companion preview" />
+                <span class="emotion"></span>
+              </div>
+              <div>
+                <div id="showcase-mood-title" class="text-lg font-semibold text-ink">Idle</div>
+                <div id="showcase-mood-status" class="mt-1 text-sm text-muted">Here when you need me</div>
+              </div>
+            </div>
+            <p class="mt-6 text-[11px] font-mono text-muted">Select a state to preview the floating companion</p>
+          </div>
+
+          <!-- 7 Clickable State Cards -->
+          <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3" id="mood-cards-grid">
+            <!-- Rendered by JS -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. USE CASES -->
+    <section id="use-cases" class="py-20 sm:py-28 px-4 sm:px-6 bg-white">
+      <div class="max-w-5xl mx-auto">
+        <div class="max-w-2xl">
+          <p class="text-xs font-semibold uppercase tracking-wider text-accent">Use cases</p>
+          <h2 class="mt-2 display-tight text-3xl sm:text-4xl font-bold text-ink">What you can ask it to do</h2>
+          <p class="mt-3 text-base sm:text-lg text-muted leading-relaxed">
+            Real tasks in the apps you already use. Every example uses made-up names and data.
+          </p>
+        </div>
+
+        <div class="mt-12 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <!-- Left: 7 Clickable Use Case Items -->
+          <div class="lg:col-span-5 space-y-1.5" id="use-case-list">
+            <!-- Rendered by JS -->
+          </div>
+
+          <!-- Right: Live Interactive Mockup Window -->
+          <div class="lg:col-span-7 rounded-2xl border border-hairline bg-stoneSoft p-3 shadow-editorial">
+            <div class="rounded-xl border border-hairline bg-white overflow-hidden">
+              <!-- Voice Prompt Bar -->
+              <div class="px-4 py-3 bg-stoneSoft border-b border-hairline flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-2 h-2 rounded-full bg-accent shrink-0"></span>
+                  <span id="uc-voice-prompt" class="text-xs sm:text-sm font-medium text-ink truncate">"Reply to Theo about dinner Saturday at 7"</span>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <span id="uc-step-counter" class="font-mono text-[11px] px-2 py-0.5 rounded-full bg-white border border-hairline text-muted">Listening · 1 of 5</span>
+                  <button id="uc-replay-btn" type="button" class="text-xs font-medium text-ink hover:text-accent">Replay ↻</button>
+                </div>
+              </div>
+              <!-- Mockup Body -->
+              <div id="uc-mockup-body" class="p-5 sm:p-6 min-h-[290px] flex flex-col justify-between">
+                <!-- Rendered by JS -->
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. WHO IT'S FOR -->
+    <section id="who-its-for" class="py-20 sm:py-28 px-4 sm:px-6 bg-stoneSoft border-y border-hairline">
+      <div class="max-w-5xl mx-auto">
+        <div class="max-w-2xl">
+          <p class="text-xs font-semibold uppercase tracking-wider text-accent">Who it's for</p>
+          <h2 class="mt-2 display-tight text-3xl sm:text-4xl font-bold text-ink">Built so everyone can use a computer.</h2>
+          <p class="mt-3 text-base sm:text-lg text-muted leading-relaxed">
+            A mouse and keyboard are not the only way to use a computer. Explore these illustrative ways to use Scold on Windows.
+          </p>
+        </div>
+
+        <!-- 6 Scenario Tabs -->
+        <div class="mt-10 flex flex-wrap gap-2" id="scenario-tabs" role="tablist">
+          <!-- Rendered by JS -->
+        </div>
+
+        <!-- Active Scenario Card -->
+        <div id="scenario-panel" class="mt-6 rounded-2xl border border-hairline bg-white p-6 sm:p-8 shadow-editorial grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <!-- Rendered by JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. COMPARE -->
+    <section id="compare" class="py-20 sm:py-28 px-4 sm:px-6 bg-white">
+      <div class="max-w-5xl mx-auto">
+        <p class="text-xs font-semibold uppercase tracking-wider text-accent">Compare</p>
+        <h2 class="mt-2 display-tight text-3xl sm:text-4xl font-bold text-ink">Scold and OpenAI Skydive</h2>
+        <p class="mt-3 text-base sm:text-lg text-muted">Scold is free, MIT-licensed software. You choose your model provider and pay any usage charges it requires.</p>
+        <div class="mt-8 overflow-x-auto rounded-2xl border border-hairline">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead><tr class="bg-stoneSoft"><th class="p-4">Feature</th><th class="p-4">Fluffy Scold</th><th class="p-4">OpenAI Skydive</th></tr></thead>
+            <tbody class="divide-y divide-hairline">
+              <tr><td class="p-4 font-medium">Software cost</td><td class="p-4">Free under MIT</td><td class="p-4 text-muted">Included with eligible ChatGPT plans and usage limits</td></tr>
+              <tr><td class="p-4 font-medium">Platform</td><td class="p-4">Windows desktop app</td><td class="p-4 text-muted">ChatGPT desktop on Windows and macOS</td></tr>
+              <tr><td class="p-4 font-medium">Model choice</td><td class="p-4">Gemini, Groq, OpenAI, Anthropic and compatible endpoints</td><td class="p-4 text-muted">ChatGPT models and plan limits</td></tr>
+              <tr><td class="p-4 font-medium">Source</td><td class="p-4">MIT-licensed source on GitHub</td><td class="p-4 text-muted">ChatGPT product feature</td></tr>
+              <tr><td class="p-4 font-medium">Computer use</td><td class="p-4">Windows controls, browser tools and Office workflows</td><td class="p-4 text-muted">Voice and text computer control in ChatGPT</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="mt-4 text-xs text-muted">Comparison checked December 2026. Availability and limits may change. See <a class="underline" href="https://openai.com/index/meet-skydive/">OpenAI’s Skydive overview</a> and <a class="underline" href="https://help.openai.com/en/articles/20001753-skydive-holiday-promo">current promotion terms</a>. No comparative speed or success claim has been verified.</p>
+        <h3 class="mt-10 text-xl font-semibold text-ink">Choose how Scold works</h3>
+        <p class="mt-2 text-base text-muted">Pick a task mode in the desktop app for each request.</p>
+        <div class="mt-8 overflow-x-auto rounded-2xl border border-hairline">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead><tr class="bg-stoneSoft"><th class="p-4">Mode</th><th class="p-4">What happens</th></tr></thead>
+            <tbody class="divide-y divide-hairline">
+              <tr><td class="p-4 font-medium">Act and report</td><td class="p-4 text-muted">Run the requested steps and report the outcome.</td></tr>
+              <tr><td class="p-4 font-medium">Ask first</td><td class="p-4 text-muted">Review actions before they run.</td></tr>
+              <tr><td class="p-4 font-medium">Plan only</td><td class="p-4 text-muted">Prepare a plan without executing actions.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="py-20 sm:py-24 px-4 sm:px-6 bg-stoneSoft border-y border-hairline">
+      <div class="max-w-5xl mx-auto">
+        <p class="text-xs font-semibold uppercase tracking-wider text-accent">Explore Scold</p>
+        <h2 class="mt-2 display-tight text-3xl sm:text-4xl font-bold text-ink">Tools for your Windows workspace</h2>
+        <p class="mt-3 text-base sm:text-lg text-muted">Explore the desktop app’s capabilities and the guides behind them.</p>
+        <div class="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <a class="feature-link" href="https://github.com/realahmad07/Scold/blob/main/docs/general-windows.md"><strong>Windows control</strong><span>Selected windows, display control, accessibility targets and checkpoints.</span><small>Windows guide ↗</small></a>
+          <a class="feature-link" href="https://github.com/realahmad07/Scold/blob/main/docs/browser-automation.md"><strong>Browser automation</strong><span>Search, navigate, read pages and work in managed browser sessions.</span><small>Browser guide ↗</small></a>
+          <a class="feature-link" href="https://github.com/realahmad07/Scold/blob/main/docs/workflows.md"><strong>Office and files</strong><span>Create and edit documents, spreadsheets and presentations.</span><small>Workflow guide ↗</small></a>
+          <a class="feature-link" href="https://github.com/realahmad07/Scold/blob/main/docs/workflow-learning.md"><strong>Skills and memory</strong><span>Record supported workflows, reuse skills and edit saved preferences.</span><small>Workflow learning ↗</small></a>
+          <a class="feature-link" href="https://github.com/realahmad07/Scold/blob/main/docs/meeting-assistant.md"><strong>Connections and meetings</strong><span>Connect supported accounts, review calendar events and draft transcript notes.</span><small>Meeting guide ↗</small></a>
+          <a class="feature-link" href="https://github.com/realahmad07/Scold/blob/main/docs/mcp.md"><strong>MCP and plugins</strong><span>Extend Scold with tools and integrations using the existing SDK.</span><small>MCP guide ↗</small></a>
+          <a class="feature-link" href="https://github.com/realahmad07/Scold/blob/main/docs/privacy.md"><strong>Privacy and control</strong><span>Review what leaves your PC, approvals and local data storage.</span><small>Privacy guide ↗</small></a>
+          <a class="feature-link" href="https://github.com/realahmad07/Scold/blob/main/docs/performance.md"><strong>Performance</strong><span>Inspect task metrics and benchmark methodology.</span><small>Performance guide ↗</small></a>
+          <a class="feature-link" href="https://github.com/realahmad07/Scold/blob/main/docs/cloud-agents.md"><strong>Cloud tasks</strong><span>Explore supported scheduled cloud workflows and their setup requirements.</span><small>Cloud guide ↗</small></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10. OPEN SOURCE SECTION -->
+    <section class="py-20 sm:py-24 px-4 sm:px-6 bg-stoneSoft border-y border-hairline">
+      <div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        <div class="lg:col-span-6">
+          <p class="text-xs font-semibold uppercase tracking-wider text-accent">Open source</p>
+          <h2 class="mt-2 display-tight text-3xl sm:text-4xl font-bold text-ink">Built in the open</h2>
+          <p class="mt-3 text-base text-muted leading-relaxed">
+            Fluffy Scold is open source. Read every line, inspect the safety checks on your PC, and run it on your own terms.
+          </p>
+        </div>
+
+        <div class="lg:col-span-6">
+          <div class="rounded-2xl border border-hairline bg-white p-6 shadow-editorial">
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-2">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" class="text-ink" aria-hidden="true">
+                    <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.69-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.52 11.52 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
+                  </svg>
+                  <span class="font-mono text-sm font-semibold text-ink">realahmad07 / Scold</span>
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-medium border border-hairline text-muted">Public</span>
+                </div>
+                <p class="mt-2.5 text-sm text-muted">
+                  Fast, low-latency open-source Windows AI desktop agent with the Fluffy Scold floating cloud companion.
+                </p>
+              </div>
+            </div>
+            <div class="mt-5 flex flex-wrap items-center gap-2.5">
+              <a href="https://github.com/realahmad07/Scold" target="_blank" rel="noopener noreferrer"
+                 class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-ink text-white text-xs font-medium hover:bg-neutral-800 transition-colors">
+                <span>★ Star on GitHub</span>
+              </a>
+              <a href="https://github.com/realahmad07/Scold" target="_blank" rel="noopener noreferrer"
+                 class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-hairline text-ink text-xs font-medium hover:bg-stoneSoft transition-colors">
+                <span>Contribute →</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 11. FAQ -->
+    <section id="faq" class="py-20 sm:py-28 px-4 sm:px-6 bg-white">
+      <div class="max-w-3xl mx-auto">
+        <div class="text-center">
+          <p class="text-xs font-semibold uppercase tracking-wider text-accent">FAQ</p>
+          <h2 class="mt-2 display-tight text-3xl sm:text-4xl font-bold text-ink">Questions, answered</h2>
+        </div>
+
+        <div class="mt-10 divide-y divide-hairline border-y border-hairline" id="faq-accordion">
+          <!-- Rendered by JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 12. INSTALL SECTION -->
+    <section id="install" class="py-20 sm:py-28 px-4 sm:px-6 bg-stoneSoft border-t border-hairline">
+      <div class="max-w-3xl mx-auto">
+        <div class="text-center">
+          <p class="text-xs font-semibold uppercase tracking-wider text-accent">Install</p>
+          <h2 class="mt-2 display-tight text-3xl sm:text-4xl font-bold text-ink">Run Fluffy Scold on Windows</h2>
+          <p class="mt-3 text-base text-muted">Download the Windows installer from GitHub Releases, or build from source with Node.js and the Windows native tools.</p>
+        </div>
+
+        <div class="mt-10 rounded-2xl border border-hairline bg-white shadow-editorial overflow-hidden">
+          <!-- Tabs -->
+          <div class="flex border-b border-hairline bg-stoneSoft/70 text-xs sm:text-sm font-medium">
+            <button type="button" data-install-tab="clone" class="install-tab flex-1 py-3 px-4 text-ink bg-white border-r border-hairline">Clone from GitHub</button>
+            <button type="button" data-install-tab="byok" class="install-tab flex-1 py-3 px-4 text-muted hover:text-ink border-r border-hairline">Provider setup</button>
+            <button type="button" data-install-tab="dryrun" class="install-tab flex-1 py-3 px-4 text-muted hover:text-ink">Plan a task</button>
+          </div>
+
+          <!-- Command Block -->
+          <div class="p-5 sm:p-6">
+            <div class="flex items-center justify-between mb-2">
+              <span id="install-caption" class="text-xs text-muted">PowerShell / Windows Terminal</span>
+              <button id="install-copy-btn" type="button"
+                      class="px-3 py-1 rounded-lg border border-hairline bg-stoneSoft hover:bg-neutral-200/70 text-xs font-medium text-ink transition-colors">
+                Copy
+              </button>
+            </div>
+            <pre id="install-code" class="p-4 rounded-xl bg-ink text-neutral-100 font-mono text-xs sm:text-[13px] leading-relaxed overflow-x-auto"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 13. FOOTER -->
+  <section id="creator" class="py-12 px-4 sm:px-6 bg-stoneSoft border-t border-hairline">
+    <div class="max-w-5xl mx-auto">
+      <p class="text-xs font-semibold uppercase tracking-wider text-accent">Creator</p>
+      <h2 class="mt-2 display-tight text-3xl font-bold text-ink">Ahmad Hassan</h2>
+      <p class="mt-2 text-muted">Building at the intersection of AI, Web3, security and software development.</p>
+      <div class="mt-4 flex flex-wrap gap-2 text-sm">
+        <span class="creator-tag">Google National Hackathon · Runner-up</span>
+        <span class="creator-tag">Colosseum Solana Hackathon · Finalist</span>
+        <span class="creator-tag">Capture the Flag · TIET 7 holder</span>
+      </div>
+      <div class="mt-5 flex gap-5 text-sm font-medium">
+        <a class="underline" href="https://github.com/realahmad07" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <a class="underline" href="https://www.linkedin.com/in/realahmad07" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>
+      </div>
+    </div>
+  </section>
+  <footer class="bg-white border-t border-hairline py-12 px-4 sm:px-6">
+    <div class="max-w-5xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="w-6 h-6 rounded-lg bg-stoneSoft border border-hairline flex items-center justify-center">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M6.8 18.5h10.6a4.1 4.1 0 0 0 .7-8.14 5.5 5.5 0 0 0-10.6-1.4A3.8 3.8 0 0 0 6.8 18.5Z" fill="#111113"/>
+              <circle cx="18.2" cy="7.2" r="2.3" fill="#7358D8"/>
+            </svg>
+          </span>
+          <span class="font-semibold text-sm text-ink">Fluffy Scold</span>
+        </div>
+        <p class="mt-2 text-xs text-muted">Open-source AI desktop agent for Windows. Built by <a href="#creator" class="underline">Ahmad Hassan</a>.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-5 text-xs font-medium text-muted">
+        <a href="#how-it-works" class="hover:text-ink">How it works</a>
+        <a href="#use-cases" class="hover:text-ink">Use cases</a>
+        <a href="#compare" class="hover:text-ink">Compare</a>
+        <a href="#faq" class="hover:text-ink">FAQ</a>
+        <a href="https://github.com/realahmad07/Scold" target="_blank" rel="noopener noreferrer" class="text-ink hover:text-accent">GitHub ↗</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- =======================================================================
+       INTEGRATED USER COMPANION WIDGET (exact DOM from companion.html)
+       ======================================================================= -->
+  <!-- Quick Chat Popover anchored near the companion -->
+  <div id="companion-chat" class="hidden fixed right-6 bottom-44 z-60 w-[310px] sm:w-[330px] rounded-2xl border border-hairline bg-white/95 backdrop-blur-md shadow-popover p-4">
+    <div class="flex items-center justify-between pb-2.5 border-b border-hairline">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-accent"></span>
+        <span class="text-xs font-semibold text-ink">Fluffy Scold Chat</span>
+      </div>
+      <button id="close-chat" type="button" class="text-xs text-muted hover:text-ink px-1.5 py-0.5 rounded">Close</button>
+    </div>
+
+    <!-- Step Log Output -->
+    <div id="chat-log" class="mt-3 max-h-44 overflow-y-auto space-y-2 text-xs">
+      <div class="p-2.5 rounded-xl bg-stoneSoft text-muted">
+        Try a scripted preview of Scold’s states. This website cannot control your computer.
+      </div>
+    </div>
+
+    <!-- Quick Prompt Chips -->
+    <div class="mt-3 flex flex-wrap gap-1.5">
+      <button type="button" data-quick-cmd="Reply to Grace" class="quick-cmd px-2.5 py-1 rounded-full bg-stoneSoft hover:bg-orange-50 border border-hairline text-[11px] font-medium text-ink transition-colors">Reply to Grace</button>
+      <button type="button" data-quick-cmd="Find a video" class="quick-cmd px-2.5 py-1 rounded-full bg-stoneSoft hover:bg-orange-50 border border-hairline text-[11px] font-medium text-ink transition-colors">Find a video</button>
+      <button type="button" data-quick-cmd="Organize receipts" class="quick-cmd px-2.5 py-1 rounded-full bg-stoneSoft hover:bg-orange-50 border border-hairline text-[11px] font-medium text-ink transition-colors">Organize receipts</button>
+      <button type="button" data-quick-cmd="Test Error" class="quick-cmd px-2.5 py-1 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-[11px] font-medium text-dangerRed transition-colors">Test Error</button>
+    </div>
+
+    <!-- Input Form -->
+    <form id="chat-form" class="mt-3 flex items-center gap-1.5">
+      <input id="chat-input" type="text" placeholder="Try a demo request..." autocomplete="off"
+             class="flex-1 px-3 py-2 rounded-xl bg-stoneSoft border border-hairline text-xs text-ink placeholder:text-muted focus:outline-none focus:border-accent" />
+      <button type="submit" class="px-3 py-2 rounded-xl bg-ink text-white text-xs font-medium hover:bg-neutral-800">Run</button>
+    </form>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =====================================================================
+         1. FLUFFY SCOLD INLINE SVG MASCOT (No external URLs, no base64)
+         ===================================================================== */
+      const FLUFFY_DATA_URI = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'cloud.png' : 'cloud.gif';
+
+      const companionImg = document.getElementById('companion-image');
+      const showcaseImg = document.getElementById('showcase-companion-image');
+      if (companionImg) companionImg.src = FLUFFY_DATA_URI;
+      if (showcaseImg) showcaseImg.src = FLUFFY_DATA_URI;
+
+      /* =====================================================================
+         2. MOBILE MENU TOGGLE
+         ===================================================================== */
+      const mobileBtn = document.getElementById('mobile-menu-btn');
+      const mobileMenu = document.getElementById('mobile-menu');
+      if (mobileBtn && mobileMenu) {
+        mobileBtn.addEventListener('click', () => {
+          const isOpen = !mobileMenu.classList.contains('hidden');
+          mobileMenu.classList.toggle('hidden');
+          mobileBtn.setAttribute('aria-expanded', String(!isOpen));
+        });
+        mobileMenu.querySelectorAll('a').forEach(a => {
+          a.addEventListener('click', () => mobileMenu.classList.add('hidden'));
+        });
+      }
+
+      /* =====================================================================
+         3. HERO INTERACTIVE DESKTOP DEMO STAGE
+         ===================================================================== */
+      const DEMO_SCENARIOS = {
+        gmail: {
+          title: 'Reply to Grace',
+          prompt: 'Reply to Grace',
+          confirmLabel: 'Press Send in',
+          steps: [
+            'Heard "reply to Grace"',
+            'Opened the email',
+            'Clicked Reply',
+            'Typed the reply',
+            'Press Send',
+            'Checked it was sent'
+          ],
+          cursorPath: [
+            { x: 140, y: 80 },
+            { x: 180, y: 155 },
+            { x: 95, y: 265 },
+            { x: 210, y: 310 },
+            { x: 90, y: 375 }
+          ],
+          renderApp: (stepIndex, sent) => `
+            <div class="space-y-4">
+              <div class="flex items-center justify-between border-b border-hairline pb-3">
+                <div class="flex items-center gap-2">
+                  <span class="w-6 h-6 rounded-md bg-red-50 text-dangerRed font-bold text-xs flex items-center justify-center">M</span>
+                  <span class="text-sm font-semibold text-ink">Gmail</span>
+                  <span class="text-xs text-muted">/ Inbox</span>
+                </div>
+                <span class="text-[11px] font-mono text-muted">9:41 AM</span>
+              </div>
+              <div class="rounded-xl border border-hairline p-4 space-y-2 ${stepIndex >= 1 ? 'bg-stoneSoft/50' : 'bg-white'}">
+                <div class="flex items-center justify-between">
+                  <span class="text-sm font-semibold text-ink">Grace Mwangi</span>
+                  <span class="text-[11px] text-muted">grace@studio.example</span>
+                </div>
+                <p class="text-xs font-medium text-ink">Re: Physiotherapy slot this week</p>
+                <p class="text-xs text-muted leading-relaxed">
+                  Hi there — we have two openings: <strong>Tuesday at 10:00</strong> or <strong>Thursday at 15:30</strong>. Let me know which suits you best!
+                </p>
+              </div>
+              <div class="rounded-xl border ${stepIndex >= 2 ? 'border-accent/50 bg-white' : 'border-hairline bg-stoneSoft/40'} p-3.5 transition-all">
+                <div class="text-[11px] text-muted mb-1.5">Reply to Grace Mwangi</div>
+                <div class="text-xs text-ink min-h-[40px]">
+                  ${stepIndex >= 3 ? 'Thursday at 15:30 works great for me. See you then!' : '<span class="text-muted/60">Waiting to type...</span>'}
+                </div>
+                <div class="mt-3 flex items-center justify-between">
+                  <span class="px-3 py-1.5 rounded-lg text-xs font-medium ${sent ? 'bg-emeraldOk text-white' : 'bg-ink text-white'}">
+                    ${sent ? '✓ Sent' : 'Send'}
+                  </span>
+                  <span class="text-[11px] text-muted">${sent ? 'Delivered · 9:41' : 'Draft saved'}</span>
+                </div>
+              </div>
+            </div>
+          `
+        },
+        youtube: {
+          title: 'Monstera repot video',
+          prompt: 'Find a Monstera repot video',
+          confirmLabel: 'Play video in',
+          steps: [
+            'Heard "Monstera repot video"',
+            'Focused YouTube search',
+            'Typed "repotting monstera soil mix"',
+            'Filtered under 10 minutes',
+            'Opened top guide'
+          ],
+          cursorPath: [
+            { x: 180, y: 65 },
+            { x: 240, y: 65 },
+            { x: 160, y: 170 },
+            { x: 160, y: 240 }
+          ],
+          renderApp: (stepIndex, sent) => `
+            <div class="space-y-4">
+              <div class="flex items-center gap-2 border-b border-hairline pb-3">
+                <span class="px-2 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold">▶</span>
+                <span class="text-sm font-semibold text-ink">YouTube</span>
+                <div class="ml-auto flex-1 max-w-[220px] px-3 py-1 rounded-full bg-stoneSoft border border-hairline text-xs text-ink truncate">
+                  ${stepIndex >= 2 ? 'repotting monstera soil mix' : 'Search'}
+                </div>
+              </div>
+              <div class="space-y-2.5">
+                <div class="p-3 rounded-xl border ${stepIndex >= 4 || sent ? 'border-accent bg-orange-50/40' : 'border-hairline bg-white'} flex items-center gap-3">
+                  <div class="w-20 h-14 rounded-lg bg-stoneSoft border border-hairline flex items-center justify-center text-lg">🌿</div>
+                  <div class="min-w-0">
+                    <div class="text-xs font-semibold text-ink truncate">Repotting a Monstera in 7 Minutes (Chunky Mix)</div>
+                    <div class="text-[11px] text-muted mt-0.5">Greenhouse Notes · 412K views · 7:14</div>
+                    ${sent ? '<span class="inline-block mt-1 text-[10px] font-medium text-emeraldOk">● Now playing</span>' : ''}
+                  </div>
+                </div>
+                <div class="p-3 rounded-xl border border-hairline bg-white flex items-center gap-3 opacity-75">
+                  <div class="w-20 h-14 rounded-lg bg-stoneSoft border border-hairline flex items-center justify-center text-lg">🪴</div>
+                  <div class="min-w-0">
+                    <div class="text-xs font-semibold text-ink truncate">5 Mistakes When Repotting Houseplants</div>
+                    <div class="text-[11px] text-muted mt-0.5">Leaf &amp; Loam · 189K views · 9:02</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `
+        },
+        recipe: {
+          title: 'Good Bowl · Red lentil soup',
+          prompt: 'Open red lentil soup recipe',
+          confirmLabel: 'Start timer in',
+          steps: [
+            'Heard "red lentil soup recipe"',
+            'Opened Good Bowl',
+            'Scrolled past intro',
+            'Highlighted ingredients',
+            'Pinned 20m simmer timer'
+          ],
+          cursorPath: [
+            { x: 150, y: 90 },
+            { x: 200, y: 185 },
+            { x: 180, y: 270 }
+          ],
+          renderApp: (stepIndex, sent) => `
+            <div class="space-y-4">
+              <div class="flex items-center justify-between border-b border-hairline pb-3">
+                <span class="text-sm font-semibold text-ink">Good Bowl</span>
+                <span class="text-[11px] px-2 py-0.5 rounded-full bg-stoneSoft border border-hairline text-muted">25 min · Serves 4</span>
+              </div>
+              <div>
+                <h4 class="text-base font-bold text-ink">Spiced Red Lentil Soup</h4>
+                <p class="text-xs text-muted mt-1">Warm cumin, lemon, and split red lentils in one pot.</p>
+              </div>
+              <div class="rounded-xl border ${stepIndex >= 3 ? 'border-accent/50 bg-orange-50/30' : 'border-hairline bg-stoneSoft/50'} p-3.5 text-xs space-y-1.5">
+                <div class="font-semibold text-ink mb-1">Ingredients</div>
+                <div>• 1 cup split red lentils, rinsed</div>
+                <div>• 1 yellow onion, diced · 3 cloves garlic</div>
+                <div>• 1 tsp ground cumin · 4 cups vegetable broth</div>
+                ${sent ? '<div class="pt-2 text-emeraldOk font-medium">✓ 20:00 simmer timer started</div>' : ''}
+              </div>
+            </div>
+          `
+        },
+        form: {
+          title: 'Riverside Health registration',
+          prompt: 'Fill in Riverside Health form',
+          confirmLabel: 'Submit Step 1 in',
+          steps: [
+            'Heard "fill in Riverside Health"',
+            'Entered full name',
+            'Entered date of birth',
+            'Selected Thursday preference',
+            'Paused before Submit'
+          ],
+          cursorPath: [
+            { x: 150, y: 120 },
+            { x: 150, y: 180 },
+            { x: 150, y: 245 },
+            { x: 100, y: 325 }
+          ],
+          renderApp: (stepIndex, sent) => `
+            <div class="space-y-4">
+              <div class="flex items-center justify-between border-b border-hairline pb-3">
+                <span class="text-sm font-semibold text-ink">Riverside Health</span>
+                <span class="text-[11px] font-mono text-muted">Step 1 of 2</span>
+              </div>
+              <div class="space-y-2.5 text-xs">
+                <div>
+                  <label class="text-[11px] text-muted block mb-1">Full name</label>
+                  <div class="px-3 py-2 rounded-lg border border-hairline bg-stoneSoft/50 text-ink">${stepIndex >= 1 ? 'Samira Patel' : '—'}</div>
+                </div>
+                <div class="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label class="text-[11px] text-muted block mb-1">Date of birth</label>
+                    <div class="px-3 py-2 rounded-lg border border-hairline bg-stoneSoft/50 text-ink font-mono">${stepIndex >= 2 ? '1988-04-12' : '—'}</div>
+                  </div>
+                  <div>
+                    <label class="text-[11px] text-muted block mb-1">Preferred day</label>
+                    <div class="px-3 py-2 rounded-lg border border-hairline bg-stoneSoft/50 text-ink">${stepIndex >= 3 ? 'Thursday PM' : '—'}</div>
+                  </div>
+                </div>
+                <div class="pt-2">
+                  <span class="inline-block px-3.5 py-1.5 rounded-lg text-xs font-medium ${sent ? 'bg-emeraldOk text-white' : 'bg-ink text-white'}">
+                    ${sent ? '✓ Step 1 Submitted' : 'Continue to Step 2'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          `
+        }
+      };
+
+      const MODE_CAPTIONS = {
+        'dry-run': 'Plan the task without executing actions.',
+        'background': 'Run requested steps and report the results.',
+        'drive': 'Review actions before they run.'
+      };
+
+      let currentDemoKey = 'gmail';
+      let demoTimerId = null;
+      let countdownTimerId = null;
+      let demoStepIndex = 0;
+      let demoSent = false;
+      let demoSeconds = 0;
+
+      const appCanvas = document.getElementById('demo-app-canvas');
+      const stepList = document.getElementById('demo-step-list');
+      const promptText = document.getElementById('popover-prompt-text');
+      const logTitle = document.getElementById('demo-log-title');
+      const timerEl = document.getElementById('demo-timer');
+      const stateLabel = document.getElementById('popover-state-label');
+      const confirmToast = document.getElementById('demo-confirm-toast');
+      const confirmBadge = document.getElementById('confirm-countdown-badge');
+      const confirmText = document.getElementById('confirm-text');
+      const demoCursor = document.getElementById('demo-cursor');
+      const demoCursorRing = document.getElementById('demo-cursor-ring');
+
+      function clearDemoTimers() {
+        if (demoTimerId) clearInterval(demoTimerId);
+        if (countdownTimerId) clearInterval(countdownTimerId);
+        demoTimerId = null;
+        countdownTimerId = null;
+      }
+
+      function renderDemo() {
+        const sc = DEMO_SCENARIOS[currentDemoKey];
+        if (!sc) return;
+
+        promptText.textContent = sc.prompt;
+        logTitle.textContent = `Now · ${sc.title}`;
+        appCanvas.innerHTML = sc.renderApp(demoStepIndex, demoSent);
+
+        stepList.innerHTML = sc.steps.map((label, idx) => {
+          const done = idx < demoStepIndex || demoSent;
+          const active = idx === demoStepIndex && !demoSent;
+          return `
+            <li class="flex items-center gap-2 ${done ? 'text-ink' : active ? 'text-accent font-medium' : 'text-muted/60'}">
+              <span class="w-4 text-center font-mono text-[11px] ${done ? 'text-emeraldOk font-bold' : ''}">
+                ${done ? '✓' : active ? '●' : '○'}
+              </span>
+              <span>${label}</span>
+            </li>
+          `;
+        }).join('');
+
+        // Move simulated cursor
+        const pt = sc.cursorPath[Math.min(demoStepIndex, sc.cursorPath.length - 1)];
+        if (demoCursor && pt) {
+          demoCursor.style.transform = `translate(${pt.x}px, ${pt.y}px)`;
+          if (demoCursorRing) {
+            demoCursorRing.classList.remove('hidden', 'cursor-click-ring');
+            void demoCursorRing.offsetWidth;
+            demoCursorRing.classList.add('cursor-click-ring');
+          }
+        }
+      }
+
+      function startConfirmationCountdown() {
+        const mode = document.querySelector('.mode-pill.bg-white')?.dataset.mode;
+        if (mode === 'background') { completeDemoAction(); return; }
+        if (mode === 'dry-run') {
+          stateLabel.textContent = 'Plan ready';
+          confirmToast.classList.add('hidden');
+          return;
+        }
+        confirmToast.classList.remove('hidden');
+        stateLabel.textContent = mode === 'dry-run' ? 'Plan ready' : 'Waiting for review';
+        confirmBadge.textContent = '✓';
+        confirmText.textContent = mode === 'dry-run' ? 'Plan preview complete' : 'Review this example';
+      }
+
+      function completeDemoAction() {
+        clearDemoTimers();
+        demoSent = true;
+        demoStepIndex = DEMO_SCENARIOS[currentDemoKey].steps.length;
+        stateLabel.textContent = 'Done';
+        confirmToast.classList.add('hidden');
+        renderDemo();
+      }
+
+      function runDemo(key) {
+        clearDemoTimers();
+        currentDemoKey = key;
+        demoStepIndex = 0;
+        demoSent = false;
+        demoSeconds = 0;
+        timerEl.textContent = '0:00';
+        stateLabel.textContent = 'Working';
+        confirmToast.classList.add('hidden');
+
+        // Update active tab styling
+        document.querySelectorAll('.demo-tab').forEach(btn => {
+          const isActive = btn.dataset.demoTab === key;
+          btn.setAttribute('aria-selected', String(isActive));
+          btn.className = isActive
+            ? 'demo-tab px-2.5 py-1 rounded-lg font-medium bg-white text-ink border border-hairline shadow-xs transition-all'
+            : 'demo-tab px-2.5 py-1 rounded-lg font-medium text-muted hover:text-ink transition-all';
+        });
+
+        renderDemo();
+        const sc = DEMO_SCENARIOS[key];
+        demoTimerId = setInterval(() => {
+          demoSeconds += 1;
+          timerEl.textContent = `0:0${demoSeconds}`;
+          if (demoStepIndex < sc.steps.length - 2) {
+            demoStepIndex += 1;
+            renderDemo();
+          } else {
+            clearInterval(demoTimerId);
+            demoStepIndex = sc.steps.length - 2;
+            renderDemo();
+            startConfirmationCountdown();
+          }
+        }, 900);
+      }
+
+      document.querySelectorAll('.demo-tab').forEach(btn => {
+        btn.addEventListener('click', () => runDemo(btn.dataset.demoTab));
+      });
+
+      document.querySelectorAll('.mode-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.mode-pill').forEach(b => {
+            b.className = 'mode-pill py-1 rounded-md text-muted hover:text-ink transition-colors';
+          });
+          btn.className = 'mode-pill py-1 rounded-md bg-white text-ink shadow-xs border border-hairline transition-colors';
+          document.getElementById('mode-caption').textContent = MODE_CAPTIONS[btn.dataset.mode];
+          runDemo(currentDemoKey);
+        });
+      });
+
+      document.getElementById('confirm-now-btn').addEventListener('click', completeDemoAction);
+      document.getElementById('confirm-cancel-btn').addEventListener('click', () => {
+        clearDemoTimers();
+        stateLabel.textContent = 'Cancelled';
+        confirmToast.classList.add('hidden');
+      });
+      document.getElementById('demo-stop-btn').addEventListener('click', () => {
+        clearDemoTimers();
+        stateLabel.textContent = 'Stopped';
+        confirmToast.classList.add('hidden');
+      });
+      document.getElementById('hero-replay-btn').addEventListener('click', () => {
+        document.getElementById('demo-stage').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        runDemo(currentDemoKey);
+      });
+      document.getElementById('demo-replay-inline').addEventListener('click', () => runDemo(currentDemoKey));
+
+      /* =====================================================================
+         4. COMPANION SHOWCASE (7 STATES SYNCED WITH FLOATING COMPANION)
+         ===================================================================== */
+      const MOODS = [
+        { id: 'mood-idle', name: 'Idle', status: 'Here when you need me', dot: 'bg-neutral-400' },
+        { id: 'mood-listening', name: 'Listening', status: 'Rings follow your voice', dot: 'bg-accent' },
+        { id: 'mood-thinking', name: 'Thinking', status: 'Shimmers while it plans', dot: 'bg-ink' },
+        { id: 'mood-working', name: 'Working', status: 'Flies to the spot and acts', dot: 'bg-accent' },
+        { id: 'mood-paused', name: 'Paused', status: "Amber and still. You're in charge", dot: 'bg-amberWarm' },
+        { id: 'mood-error', name: 'Error', status: 'Shakes once, with a plain message', dot: 'bg-dangerRed' },
+        { id: 'mood-done', name: 'Done', status: 'Landed and checked', dot: 'bg-emeraldOk' }
+      ];
+
+      const companionEl = document.getElementById('companion');
+      const companionStatusEl = document.getElementById('status');
+      const showcaseEl = document.getElementById('showcase-companion');
+      const showcaseTitle = document.getElementById('showcase-mood-title');
+      const showcaseStatus = document.getElementById('showcase-mood-status');
+      const moodGrid = document.getElementById('mood-cards-grid');
+
+      function setGlobalMood(moodId, customStatus) {
+        const mood = MOODS.find(m => m.id === moodId) || MOODS[0];
+        const statusText = customStatus || mood.status;
+
+        MOODS.forEach(m => {
+          companionEl.classList.remove(m.id);
+          showcaseEl.classList.remove(m.id);
+        });
+        companionEl.classList.remove('mood-happy', 'mood-sad');
+        if (mood.id === 'mood-done') companionEl.classList.add('mood-happy');
+        if (mood.id === 'mood-error') companionEl.classList.add('mood-sad');
+
+        companionEl.classList.add(mood.id);
+        showcaseEl.classList.add(mood.id);
+        companionStatusEl.textContent = statusText;
+        showcaseTitle.textContent = mood.name;
+        showcaseStatus.textContent = statusText;
+
+        document.querySelectorAll('.mood-card').forEach(card => {
+          const active = card.dataset.mood === mood.id;
+          card.className = active
+            ? 'mood-card text-left p-4 rounded-xl border border-ink bg-white shadow-xs transition-all'
+            : 'mood-card text-left p-4 rounded-xl border border-hairline bg-white/70 hover:bg-white transition-all';
+        });
+      }
+
+      moodGrid.innerHTML = MOODS.map((m, idx) => `
+        <button type="button" data-mood="${m.id}" class="mood-card text-left p-4 rounded-xl border ${idx === 0 ? 'border-ink bg-white shadow-xs' : 'border-hairline bg-white/70 hover:bg-white'} transition-all">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full ${m.dot}"></span>
+            <span class="text-sm font-semibold text-ink">${m.name}</span>
+          </div>
+          <p class="mt-1 text-xs text-muted">${m.status}</p>
+        </button>
+      `).join('');
+
+      moodGrid.querySelectorAll('.mood-card').forEach(card => {
+        card.addEventListener('click', () => setGlobalMood(card.dataset.mood));
+      });
+
+      /* =====================================================================
+         5. USE CASES INTERACTIVE SPLIT SECTION
+         ===================================================================== */
+      const USE_CASES = [
+        {
+          title: 'Create a Word report', app: 'Word',
+          prompt: '"Create a short report with findings and next steps"', steps: 4,
+          body: `<div class="space-y-3"><div class="text-xs font-semibold">Word · Report</div>
+            <div class="rounded-xl border border-hairline bg-stoneSoft p-4 text-sm">
+              <strong>Findings and next steps</strong><p class="mt-2 text-xs text-muted">Editable report with a summary, findings and action items.</p>
+            </div></div>`
+        },
+        {
+          title: 'Summarize a spreadsheet', app: 'Excel',
+          prompt: '"Check this workbook for missing values and make a summary"', steps: 4,
+          body: `<div class="space-y-3"><div class="text-xs font-semibold">Excel · Selected workbook</div>
+            <div class="rounded-xl border border-hairline bg-stoneSoft p-4 text-sm">Check columns, flag missing values and prepare a summary table.</div></div>`
+        },
+        {
+          title: 'Review meeting notes', app: 'Meet / Teams',
+          prompt: '"Draft action items from this available meeting transcript"', steps: 4,
+          body: `<div class="space-y-3"><div class="text-xs font-semibold">Meeting notes</div>
+            <div class="rounded-xl border border-hairline bg-stoneSoft p-4 text-sm">Draft a summary, decisions and action items for review. An accessible transcript and connected account may be required.</div></div>`
+        },
+        {
+          title: 'Record a workflow', app: 'Scold',
+          prompt: '"Record this browser workflow for later"', steps: 4,
+          body: `<div class="space-y-3"><div class="text-xs font-semibold">Workflow learning</div>
+            <div class="rounded-xl border border-hairline bg-stoneSoft p-4 text-sm">Demonstrate steps, review the recording and save a reusable skill with parameters.</div></div>`
+        },
+        {
+          title: 'Answer email',
+          app: 'Gmail',
+          prompt: '"Reply to Theo that dinner Saturday at 7 sounds great"',
+          steps: 5,
+          body: `
+            <div class="space-y-3">
+              <div class="text-xs font-semibold text-ink">Theo Ramos · Dinner Saturday?</div>
+              <p class="text-xs text-muted bg-stoneSoft p-3 rounded-lg">Hey! Are you still free for dinner this Saturday around 7pm?</p>
+              <div class="p-3 rounded-lg border border-accent/40 bg-orange-50/30 text-xs text-ink">
+                <strong>Draft:</strong> Saturday at 7 sounds great! See you at the corner bistro.
+              </div>
+              <div class="text-[11px] text-emeraldOk font-medium">✓ Paused for your confirmation before sending</div>
+            </div>
+          `
+        },
+        {
+          title: 'Find a lecture or video',
+          app: 'YouTube',
+          prompt: '"Play the latest lecture on spinal cord rehab"',
+          steps: 4,
+          body: `
+            <div class="space-y-3">
+              <div class="text-xs font-semibold text-ink">YouTube · Search Results</div>
+              <div class="p-3.5 rounded-xl border border-hairline bg-stoneSoft/60 flex items-center gap-3">
+                <div class="w-16 h-12 rounded-lg bg-ink text-white flex items-center justify-center text-sm">▶</div>
+                <div>
+                  <div class="text-xs font-semibold text-ink">Spinal Cord Rehab: 2026 Clinical Lecture</div>
+                  <div class="text-[11px] text-muted">NeuroRehab Institute · 48:12 · Captions on</div>
+                </div>
+              </div>
+              <div class="text-[11px] text-emeraldOk font-medium">✓ Opened in full-screen with captions enabled</div>
+            </div>
+          `
+        },
+        {
+          title: 'Book appointments',
+          app: 'Elm Physio',
+          prompt: '"Book my physio for Thursday afternoon"',
+          steps: 5,
+          body: `
+            <div class="space-y-3">
+              <div class="text-xs font-semibold text-ink">Elm Physio · Online Booking</div>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <div class="p-2.5 rounded-lg border border-hairline text-muted">Thu 14:00 · Taken</div>
+                <div class="p-2.5 rounded-lg border border-accent bg-orange-50/50 text-ink font-medium">Thu 15:30 · Selected</div>
+              </div>
+              <div class="text-[11px] text-amberWarm font-medium">❚❚ Waiting for you to confirm booking</div>
+            </div>
+          `
+        },
+        {
+          title: 'Add it to your calendar',
+          app: 'Calendar',
+          prompt: '"Add physio on Thursday at 3:30"',
+          steps: 4,
+          body: `
+            <div class="space-y-3">
+              <div class="text-xs font-semibold text-ink">Calendar · New Event</div>
+              <div class="p-3.5 rounded-xl border border-hairline bg-stoneSoft/60 space-y-1 text-xs">
+                <div class="font-semibold text-ink">Elm Physio Appointment</div>
+                <div class="text-muted">Thursday · 15:30 – 16:15</div>
+                <div class="text-muted">Reminder: 30 minutes before</div>
+              </div>
+              <div class="text-[11px] text-emeraldOk font-medium">✓ Saved to your calendar</div>
+            </div>
+          `
+        },
+        {
+          title: 'Organise files',
+          app: 'Windows File Explorer',
+          prompt: '"Move the receipts into Taxes 2026"',
+          steps: 4,
+          body: `
+            <div class="space-y-3">
+              <div class="text-xs font-semibold text-ink">File Explorer · Documents / Taxes 2026</div>
+              <div class="space-y-1.5 font-mono text-[11px]">
+                <div class="px-3 py-1.5 rounded bg-stoneSoft flex justify-between"><span>receipt_pharmacy_mar.pdf</span><span class="text-emeraldOk">Moved</span></div>
+                <div class="px-3 py-1.5 rounded bg-stoneSoft flex justify-between"><span>receipt_clinic_apr.pdf</span><span class="text-emeraldOk">Moved</span></div>
+                <div class="px-3 py-1.5 rounded bg-stoneSoft flex justify-between"><span>receipt_supplies_may.pdf</span><span class="text-emeraldOk">Moved</span></div>
+              </div>
+            </div>
+          `
+        },
+        {
+          title: 'Learn where things are',
+          app: 'Windows Settings · Guide Mode',
+          prompt: '"How do I make the pointer bigger?"',
+          steps: 3,
+          body: `
+            <div class="space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-ink">Settings → Accessibility → Mouse pointer</span>
+                    <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-orange-50 text-accent border border-orange-200">Plan only · Preview</span>
+              </div>
+              <div class="p-4 rounded-xl border border-hairline bg-stoneSoft/50 space-y-2">
+                <div class="text-xs text-ink font-medium">Pointer size</div>
+                <div class="relative h-2 rounded-full bg-neutral-200">
+                  <div class="w-1/2 h-2 rounded-full bg-ink"></div>
+                </div>
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-ink text-white text-[11px]">
+                  <span>↗ Drag this to the right</span>
+                </div>
+              </div>
+            </div>
+          `
+        },
+        {
+          title: 'Message the people you love',
+          app: 'Messages',
+          prompt: '"Tell Mum I\'ll call at 6"',
+          steps: 4,
+          body: `
+            <div class="space-y-3">
+              <div class="text-xs font-semibold text-ink">Messages · Mum</div>
+              <div class="p-3 rounded-xl bg-stoneSoft text-xs text-ink max-w-[80%]">Let me know when you're free for a quick chat today!</div>
+              <div class="ml-auto p-3 rounded-xl bg-ink text-white text-xs max-w-[80%]">I'll call at 6!</div>
+              <div class="text-[11px] text-emeraldOk font-medium text-right">✓ Sent after your confirmation</div>
+            </div>
+          `
+        }
+      ];
+
+      const ucListEl = document.getElementById('use-case-list');
+      const ucPromptEl = document.getElementById('uc-voice-prompt');
+      const ucCounterEl = document.getElementById('uc-step-counter');
+      const ucBodyEl = document.getElementById('uc-mockup-body');
+      let activeUcIdx = 0;
+
+      function renderUseCase(idx) {
+        activeUcIdx = idx;
+        const uc = USE_CASES[idx];
+        ucPromptEl.textContent = uc.prompt;
+        ucCounterEl.textContent = `Done · ${uc.steps} of ${uc.steps}`;
+        ucBodyEl.innerHTML = uc.body;
+
+        ucListEl.querySelectorAll('button').forEach((btn, i) => {
+          btn.className = i === idx
+            ? 'w-full text-left px-4 py-3 rounded-xl bg-stoneSoft border border-ink/20 transition-all flex items-center justify-between'
+            : 'w-full text-left px-4 py-3 rounded-xl hover:bg-stoneSoft/60 border border-transparent transition-all flex items-center justify-between';
+        });
+      }
+
+      ucListEl.innerHTML = USE_CASES.map((uc, idx) => `
+        <button type="button" data-uc="${idx}">
+          <span class="text-sm font-medium text-ink">${uc.title}</span>
+          <span class="text-xs text-muted">${uc.app}</span>
+        </button>
+      `).join('');
+
+      ucListEl.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => renderUseCase(Number(btn.dataset.uc)));
+      });
+
+      document.getElementById('uc-replay-btn').addEventListener('click', () => {
+        const uc = USE_CASES[activeUcIdx];
+        let step = 1;
+        ucCounterEl.textContent = `Listening · 1 of ${uc.steps}`;
+        const iv = setInterval(() => {
+          step += 1;
+          if (step < uc.steps) {
+            ucCounterEl.textContent = `Working · ${step} of ${uc.steps}`;
+          } else {
+            clearInterval(iv);
+            ucCounterEl.textContent = `Done · ${uc.steps} of ${uc.steps}`;
+          }
+        }, 450);
+      });
+
+      renderUseCase(0);
+
+      /* =====================================================================
+         6. WHO IT'S FOR (6 INTERACTIVE SCENARIOS)
+         ===================================================================== */
+      const SCENARIOS = [
+        {
+          tab: 'Scenario 1',
+          headline: 'Answer email without using your hands',
+          story: 'Read your inbox, dictate a natural reply, and review every word before Fluffy Scold presses Send—all without touching the keyboard.',
+          quote: '"I cleared twelve emails over morning coffee without reaching for the mouse once."',
+          chips: ['Voice input', 'Asks before sending', 'Background mode']
+        },
+        {
+          tab: 'Scenario 2',
+          headline: 'Browse with no hands on the keyboard',
+          story: 'Open tabs, scroll long articles, search YouTube, and jump between Windows apps using plain spoken commands.',
+          quote: '"It feels like having a calm assistant sitting right beside my browser."',
+          chips: ['Instant commands', 'Voice input']
+        },
+        {
+          tab: 'Scenario 3',
+          headline: 'Book appointments by voice',
+          story: 'Navigate clinic portals, pick an afternoon slot, and hear Fluffy Scold read back the confirmation details before you approve.',
+          quote: '"No more fighting tiny date pickers on clinic websites."',
+          chips: ['Voice input', 'Spoken replies']
+        },
+        {
+          tab: 'Scenario 4',
+          headline: "Fill in forms when your hands can't",
+          story: 'Preview every field in Dry-run mode first so you can verify names, dates, and addresses before anything is submitted.',
+          quote: '"Dry-run lets me trust every single field before it touches Submit."',
+          chips: ['Voice input', 'Dry-run']
+        },
+        {
+          tab: 'Scenario 5',
+          headline: 'Use it with a head pointer',
+          story: 'Pair your assistive pointer with voice commands so complex multi-click workflows collapse into a single sentence.',
+          quote: '"My pointer handles the quick taps; Fluffy handles the tiring sequences."',
+          chips: ['Assistive pointer', 'Voice input']
+        },
+        {
+          tab: 'Scenario 6',
+          headline: 'Talk without holding a key',
+          story: 'Start voice conversation for hands-free listening and spoken replies. Say "stop" or use Ctrl+Shift+Backspace to stop a task.',
+          quote: '"I never have to hold down a shortcut key to get things done."',
+          chips: ['Voice conversation', 'Spoken replies']
+        }
+      ];
+
+      const scenarioTabsEl = document.getElementById('scenario-tabs');
+      const scenarioPanelEl = document.getElementById('scenario-panel');
+
+      function renderScenario(idx) {
+        const sc = SCENARIOS[idx];
+        scenarioTabsEl.querySelectorAll('button').forEach((btn, i) => {
+          btn.className = i === idx
+            ? 'px-3.5 py-2 rounded-full bg-ink text-white text-xs font-medium transition-colors'
+            : 'px-3.5 py-2 rounded-full bg-white border border-hairline text-muted hover:text-ink text-xs font-medium transition-colors';
+        });
+
+        scenarioPanelEl.innerHTML = `
+          <div class="lg:col-span-5 rounded-xl bg-stoneSoft border border-hairline p-6 flex flex-col justify-between min-h-[210px]">
+            <div class="flex items-center justify-between text-xs text-muted font-mono">
+              <span>${sc.tab}</span>
+              <span class="text-accent">Fluffy Scold</span>
+            </div>
+            <blockquote class="my-5 text-base font-medium text-ink leading-snug">
+              ${sc.quote}
+            </blockquote>
+            <div class="flex flex-wrap gap-1.5">
+              ${sc.chips.map(c => `<span class="px-2.5 py-1 rounded-full bg-white border border-hairline text-[11px] font-medium text-ink">${c}</span>`).join('')}
+            </div>
+          </div>
+          <div class="lg:col-span-7 space-y-3">
+            <h3 class="display-tight text-2xl sm:text-3xl font-bold text-ink">${sc.headline}</h3>
+            <p class="text-base text-muted leading-relaxed">${sc.story}</p>
+          </div>
+        `;
+      }
+
+      scenarioTabsEl.innerHTML = SCENARIOS.map((sc, i) => `<button type="button" data-sc="${i}">${sc.tab}</button>`).join('');
+      scenarioTabsEl.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => renderScenario(Number(btn.dataset.sc)));
+      });
+      renderScenario(0);
+
+      /* =====================================================================
+         7. FAQ ACCORDION
+         ===================================================================== */
+      const FAQS = [
+        { q: 'Is Scold free?', a: 'Scold is open source under the MIT license. AI providers may charge for API usage.' },
+        { q: 'What leaves my PC?', a: 'Task text and selected screen or file content may be sent to your configured provider. Groq voice mode sends microphone audio to Groq. Windows speech recognition runs locally.' },
+        { q: 'How do I stop a task?', a: 'Use the stop control or press Ctrl+Shift+Backspace.' },
+        { q: 'What are the Windows requirements?', a: 'Use the Windows desktop release. Building from source also requires Node.js and the Windows native build tools.' },
+        { q: 'Which AI providers can I use?', a: 'Scold supports Gemini, Groq, OpenAI, Anthropic and compatible endpoints. Configure your provider in Settings.' },
+        { q: 'What is Plan only?', a: 'Plan only prepares a proposed task without executing actions.' }
+      ];
+
+      const faqEl = document.getElementById('faq-accordion');
+      faqEl.innerHTML = FAQS.map((item, idx) => `
+        <div class="py-4">
+          <button type="button" class="faq-btn w-full flex items-center justify-between gap-4 text-left" aria-expanded="${idx === 0 ? 'true' : 'false'}">
+            <span class="text-sm sm:text-base font-semibold text-ink">${item.q}</span>
+            <span class="faq-icon font-mono text-lg text-muted">${idx === 0 ? '−' : '+'}</span>
+          </button>
+          <div class="faq-body ${idx === 0 ? '' : 'hidden'} mt-2.5 text-sm text-muted leading-relaxed pr-8">
+            ${item.a}
+          </div>
+        </div>
+      `).join('');
+
+      faqEl.querySelectorAll('.faq-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const body = btn.nextElementSibling;
+          const icon = btn.querySelector('.faq-icon');
+          const isOpen = !body.classList.contains('hidden');
+          body.classList.toggle('hidden');
+          btn.setAttribute('aria-expanded', String(!isOpen));
+          icon.textContent = isOpen ? '+' : '−';
+        });
+      });
+
+      /* =====================================================================
+         8. INSTALL TABS & CLIPBOARD COPY (document.execCommand fallback)
+         ===================================================================== */
+      const INSTALL_SNIPPETS = {
+        clone: { caption: 'PowerShell / Windows Terminal', code: 'git clone https://github.com/realahmad07/Scold.git\ncd Scold\nnpm ci\nnpm start' },
+        byok: { caption: 'Configure your provider', code: 'Open Scold → Settings → Providers\nSelect a provider and save your API key.' },
+        dryrun: { caption: 'Preview a task', code: 'Open task settings → Plan only\nType a request to review the proposed plan.' }
+      };
+
+      const installCodeEl = document.getElementById('install-code');
+      const installCaptionEl = document.getElementById('install-caption');
+      const installCopyBtn = document.getElementById('install-copy-btn');
+      let currentInstallTab = 'clone';
+
+      function renderInstallTab(key) {
+        currentInstallTab = key;
+        installCaptionEl.textContent = INSTALL_SNIPPETS[key].caption;
+        installCodeEl.textContent = INSTALL_SNIPPETS[key].code;
+        document.querySelectorAll('.install-tab').forEach(btn => {
+          const active = btn.dataset.installTab === key;
+          btn.className = active
+            ? 'install-tab flex-1 py-3 px-4 text-ink bg-white border-r border-hairline last:border-r-0'
+            : 'install-tab flex-1 py-3 px-4 text-muted hover:text-ink border-r border-hairline last:border-r-0';
+        });
+      }
+
+      document.querySelectorAll('.install-tab').forEach(btn => {
+        btn.addEventListener('click', () => renderInstallTab(btn.dataset.installTab));
+      });
+      renderInstallTab('clone');
+
+      installCopyBtn.addEventListener('click', () => {
+        const text = INSTALL_SNIPPETS[currentInstallTab].code;
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          installCopyBtn.textContent = 'Copied ✓';
+          setTimeout(() => { installCopyBtn.textContent = 'Copy'; }, 1800);
+        } catch (e) {
+          installCopyBtn.textContent = 'Select to copy';
+        }
+        document.body.removeChild(ta);
+      });
+
+      /* =====================================================================
+         9. FLOATING COMPANION WIDGET (DRAG, HIDE/RESTORE, QUICK CHAT)
+         ===================================================================== */
+      const openBtn = document.getElementById('open');
+      const chatPopover = document.getElementById('companion-chat');
+      const closeChatBtn = document.getElementById('close-chat');
+      const chatLog = document.getElementById('chat-log');
+      const chatForm = document.getElementById('chat-form');
+      const chatInput = document.getElementById('chat-input');
+
+      // Toggle Quick Chat
+      function positionChat() {
+        if (chatPopover.classList.contains('hidden')) return;
+        const rect = companionEl.getBoundingClientRect();
+        const width = chatPopover.offsetWidth, height = chatPopover.offsetHeight;
+        chatPopover.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + 'px';
+        chatPopover.style.right = 'auto';
+        chatPopover.style.top = Math.max(8, Math.min(rect.bottom + 8, window.innerHeight - height - 8)) + 'px';
+        chatPopover.style.bottom = 'auto';
+      }
+      openBtn.addEventListener('click', () => {
+        chatPopover.classList.toggle('hidden');
+        openBtn.setAttribute('aria-expanded', String(!chatPopover.classList.contains('hidden')));
+        if (!chatPopover.classList.contains('hidden')) {
+          positionChat();
+          chatInput.focus();
+        }
+      });
+      window.addEventListener('resize', positionChat);
+
+      closeChatBtn.addEventListener('click', () => {
+        chatPopover.classList.add('hidden');
+        openBtn.setAttribute('aria-expanded', 'false');
+        openBtn.focus();
+      });
+
+      // Quick Chat Command Runner
+      let chatTimers = [];
+      function appendChatMsg(html, isUser) {
+        const div = document.createElement('div');
+        div.className = isUser
+          ? 'p-2.5 rounded-xl bg-ink text-white ml-8'
+          : 'p-2.5 rounded-xl bg-stoneSoft text-ink mr-4 border border-hairline';
+        if (isUser) div.textContent = html; else div.innerHTML = html;
+        chatLog.appendChild(div);
+        chatLog.scrollTop = chatLog.scrollHeight;
+      }
+
+      function runCompanionCommand(cmd) {
+        chatTimers.forEach(t => clearTimeout(t));
+        chatTimers = [];
+        appendChatMsg(cmd, true);
+
+        if (cmd.toLowerCase().includes('error')) {
+          setGlobalMood('mood-listening', 'Listening...');
+          chatTimers.push(setTimeout(() => {
+            setGlobalMood('mood-error', 'Could not find target window');
+            appendChatMsg('<span class="text-dangerRed font-medium">! Error:</span> Target window not open. Open the target window or try again.', false);
+          }, 700));
+          return;
+        }
+
+        setGlobalMood('mood-listening', 'Listening...');
+        chatTimers.push(setTimeout(() => {
+          setGlobalMood('mood-thinking', 'Planning steps...');
+        }, 650));
+        chatTimers.push(setTimeout(() => {
+          setGlobalMood('mood-working', 'Acting in app...');
+        }, 1400));
+        chatTimers.push(setTimeout(() => {
+          setGlobalMood('mood-done', 'Landed and checked');
+          appendChatMsg(`<span class="text-emeraldOk font-semibold">✓ Done:</span> Example completed. This website does not control your computer.`, false);
+        }, 2400));
+      }
+
+      chatForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const val = chatInput.value.trim();
+        if (!val) return;
+        chatInput.value = '';
+        runCompanionCommand(val);
+      });
+
+      document.querySelectorAll('.quick-cmd').forEach(btn => {
+        btn.addEventListener('click', () => runCompanionCommand(btn.dataset.quickCmd));
+      });
+
+      // Start initial hero demo on load
+      window.addEventListener('load', () => {
+        runDemo('gmail');
+      });
+    })();
+  </script>
+</body>
+</html>

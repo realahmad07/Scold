@@ -1,0 +1,133 @@
+/* Synced from companion.css by scripts/sync-site-companion.js */
+#companion{
+  position:relative;display:flex;width:100%;height:100%;flex-direction:column;align-items:center;justify-content:center;
+  padding:4px 4px 7px;background:transparent
+}
+.cloud-button{
+  position:relative;display:block;width:calc(100% - 8px);height:calc(100% - 28px);
+  padding:0;border:0;border-radius:50%;background:transparent;cursor:pointer;
+  filter:drop-shadow(0 7px 11px rgba(69,48,128,.2));transition:filter .2s ease,transform .2s ease;
+  -webkit-app-region:no-drag
+}
+.cloud-button img{position:relative;z-index:2;display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.cloud-button canvas{position:relative;z-index:2;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.cloud-button:hover{filter:drop-shadow(0 8px 16px rgba(94,66,180,.37));transform:translateY(-2px) scale(1.025)}
+.cloud-button:focus-visible{outline:2px solid #9c84e6;outline-offset:2px}
+.cloud-button:before{
+  position:absolute;inset:9%;z-index:0;border-radius:50%;
+  background:radial-gradient(circle,rgba(187,163,255,.3),rgba(224,214,255,.06) 62%,transparent 72%);
+  content:"";filter:blur(4px)
+}
+.orbit{
+  position:absolute;z-index:1;inset:6%;border:1px solid rgba(151,124,222,.25);
+  border-radius:44% 56% 52% 48%;pointer-events:none;opacity:.55
+}
+.orbit-one{transform:rotate(28deg);animation:orbit-pulse 4.5s ease-in-out infinite}
+.orbit-two{inset:0 13%;transform:rotate(-31deg);border-color:rgba(190,169,239,.26);animation:orbit-pulse 5.5s ease-in-out infinite reverse}
+.emotion{
+  position:absolute;top:9px;right:4px;z-index:4;display:grid;place-items:center;width:24px;height:24px;
+  border:2px solid rgba(255,255,255,.95);border-radius:50%;background:linear-gradient(145deg,#8a72e5,#6046c3);
+  color:#fff;font:700 14px "Segoe UI",sans-serif;opacity:0;transform:scale(.65);
+  transition:opacity .2s,transform .2s;box-shadow:0 4px 12px rgba(64,43,130,.22);pointer-events:none
+}
+.status{
+  position:relative;z-index:5;max-width:150px;overflow:hidden;padding:4px 9px;
+  border:1px solid rgba(227,220,245,.92);border-radius:12px;background:rgba(255,255,255,.95);
+  box-shadow:0 4px 12px rgba(45,36,84,.12);color:#62587d;font-size:9px;font-weight:650;
+  text-overflow:ellipsis;white-space:nowrap;pointer-events:none;opacity:0;transform:translateY(4px);
+  transition:opacity .18s,transform .18s
+}
+#companion:hover .status,#companion:not(.mood-idle) .status{opacity:1;transform:translateY(0)}
+#companion[data-label=off] .status{display:none}
+.hide{
+  position:absolute;top:2px;right:1px;z-index:8;display:grid;place-items:center;width:21px;height:21px;
+  padding:0;border:1px solid #e8e2f2;border-radius:50%;background:rgba(255,255,255,.96);
+  color:#817995;font-size:15px;line-height:1;opacity:0;transition:opacity .16s;cursor:pointer
+}
+#companion:hover .hide{opacity:1}
+.drag-handle{
+  position:absolute;bottom:0;left:50%;z-index:9;transform:translateX(-50%);
+  padding:0 13px;color:rgba(134,122,165,.72);font-size:10px;line-height:10px;opacity:.35;
+  -webkit-app-region:drag;cursor:move
+}
+.mood-idle .cloud-button{animation:float-idle 5s ease-in-out infinite}
+.mood-idle .orbit-one{opacity:.35}
+.mood-thinking .cloud-button{animation:float-thinking 1.8s ease-in-out infinite}
+.mood-thinking .emotion,.mood-working .emotion,.mood-analyzing .emotion,.mood-planning .emotion,
+.mood-happy .emotion,.mood-sad .emotion,.mood-listening .emotion{opacity:1;transform:scale(1)}
+.mood-thinking .emotion:after{content:"…"}
+.mood-working .cloud-button{animation:work 1s ease-in-out infinite}
+.mood-working .emotion:after{content:"✦"}
+.mood-analyzing .cloud-button{animation:scan 1.4s ease-in-out infinite}
+.mood-analyzing .emotion:after{content:"⌕"}
+.mood-planning .cloud-button{animation:plan 2s ease-in-out infinite}
+.mood-planning .emotion:after{content:"✧"}
+.mood-happy .cloud-button{animation:cheer .8s ease-in-out 3}
+.mood-happy .emotion{background:linear-gradient(145deg,#f19ab7,#d66d9c)}
+.mood-happy .emotion:after{content:"♥"}
+.mood-sad .cloud-button{animation:down 1.5s ease-in-out 2;filter:grayscale(.16) drop-shadow(0 5px 7px rgba(52,40,100,.15))}
+.mood-sad .emotion{background:#8c8caa}
+.mood-sad .emotion:after{content:"…"}
+.mood-listening .cloud-button{animation:listen .9s ease-in-out infinite}
+.mood-listening .emotion:after{content:"♪"}
+@keyframes float-idle{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-4px) rotate(1deg)}}
+@keyframes float-thinking{0%,100%{transform:rotate(-3deg) translateY(0)}50%{transform:rotate(4deg) translateY(-4px)}}
+@keyframes work{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-4px) scale(1.035)}}
+@keyframes scan{0%,100%{transform:translateX(-3px) rotate(-2deg)}50%{transform:translateX(3px) rotate(2deg)}}
+@keyframes plan{0%,100%{transform:translateY(2px)}50%{transform:translateY(-5px)}}
+@keyframes cheer{0%,100%{transform:translateY(0) rotate(0)}35%{transform:translateY(-8px) rotate(-6deg)}70%{transform:translateY(-3px) rotate(6deg)}}
+@keyframes down{0%,100%{transform:translateY(0)}50%{transform:translateY(5px) rotate(-2deg)}}
+@keyframes listen{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+@keyframes orbit-pulse{0%,100%{opacity:.22;scale:.96}50%{opacity:.65;scale:1.04}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+#companion[data-motion=off] .cloud-button,#companion[data-motion=off] .orbit{animation:none!important;transition:none!important}
+#companion[data-motion=off] .orbit{opacity:.2}
+[hidden]{display:none!important}
+
+/* Task-state animation language: the cloud remains the focus; motion stays subtle. */
+.mood-researching .cloud-button{animation:research-scan 1.25s ease-in-out infinite}
+.mood-researching .emotion{opacity:1;transform:scale(1)}
+.mood-researching .emotion:after{content:"⌕"}
+.mood-reading .cloud-button{animation:read-lean 2.2s ease-in-out infinite}
+.mood-reading .emotion{opacity:1;transform:scale(1)}
+.mood-reading .emotion:after{content:"◌"}
+.mood-writing .cloud-button{animation:write-bob .85s ease-in-out infinite}
+.mood-writing .emotion{opacity:1;transform:scale(1)}
+.mood-writing .emotion:after{content:"✎"}
+.mood-waiting .cloud-button{animation:wait-breathe 2.4s ease-in-out infinite}
+.mood-waiting .emotion{opacity:1;transform:scale(1)}
+.mood-waiting .emotion:after{content:"…"}
+.mood-paused .cloud-button{animation:none;filter:drop-shadow(0 5px 12px rgba(85,69,139,.22))}
+.mood-paused .emotion{opacity:1;transform:scale(1);background:linear-gradient(145deg,#8b83a8,#68617e)}
+.mood-paused .emotion:after{content:"Ⅱ"}
+.mood-researching .orbit-one,.mood-reading .orbit-one,.mood-writing .orbit-one{animation:orbit-pulse 1.2s ease-in-out infinite}
+@keyframes research-scan{0%,100%{transform:translateX(-3px) rotate(-2deg) scale(1)}50%{transform:translateX(3px) rotate(2deg) scale(1.025)}}
+@keyframes read-lean{0%,100%{transform:rotate(-1deg) translateY(0)}50%{transform:rotate(2deg) translateY(-3px)}}
+@keyframes write-bob{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-4px) scale(1.025)}}
+@keyframes wait-breathe{0%,100%{transform:scale(1);filter:drop-shadow(0 5px 10px rgba(69,48,128,.16))}50%{transform:scale(1.035);filter:drop-shadow(0 8px 15px rgba(115,87,194,.32))}}
+
+
+/* Header companion and website cards */
+#companion {
+  position: relative; inset: auto; flex: 0 0 auto;
+  width: 40px; height: 40px; padding: 0; z-index: auto;
+  background: transparent; border: 0; box-shadow: none; backdrop-filter: none;
+}
+#companion .cloud-button {
+  display: block; width: 40px; height: 40px; padding: 0;
+  border: 0; background: transparent; border-radius: 50%;
+}
+#companion .cloud-button img { width: 100%; height: 100%; animation: none; }
+#companion .emotion { top: 0; right: 0; bottom: auto; width: 14px; height: 14px; font-size: 9px; border-width: 1px; }
+#companion .status { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#companion-chat { top: 80px; bottom: auto; left: 8px; right: auto; z-index: 61; width: min(330px, calc(100vw - 16px)); }
+#companion-chat.hidden { display: none; }
+.feature-link {
+  display: flex; flex-direction: column; gap: 9px; padding: 20px;
+  border: 1px solid #e6e6e4; background: #fff; border-radius: 16px;
+}
+.feature-link:hover { border-color: #a895e9; }
+.feature-link strong { font-size: 16px; color: #111113; }
+.feature-link span { font-size: 14px; color: #5e5e63; line-height: 1.55; }
+.feature-link small { color: #5f43c1; font-weight: 600; margin-top: auto; }
+.creator-tag { border: 1px solid #e1d9f6; background: #fff; color: #514575; padding: 6px 12px; border-radius: 20px; }
