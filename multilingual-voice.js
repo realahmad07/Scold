@@ -43,7 +43,7 @@ async function startGroqVoice({ id, language, engine = 'groq' }) {
     if (id.startsWith('conversation-')) receiveConversationVoice({ ...event, id });
     else receiveLocalVoice({ ...event, id });
   };
-  const session = { stopped: false, queue: Promise.resolve(), pending: 0 };
+  const session = { stopped: false, queue: Promise.resolve(), pending: 0, failures: 0 };
   onlineVoiceSessions.set(id, session);
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -72,8 +72,7 @@ async function startGroqVoice({ id, language, engine = 'groq' }) {
       recorder.onstop = () => {
         if (session.stopped || !heard || voiced < 200 || !chunks.length) return;
         if (session.pending >= 3) {
-          emit({ type: 'error', message: 'Voice transcription is falling behind. Restart voice to continue.' });
-          void stopSelectedVoice(id);
+          emit({ type: 'notice', message: 'transcription is slow, so the last phrase was missed. Please say it again.' });
           return;
         }
         const spokeUntil = lastSpeech;
@@ -85,10 +84,17 @@ async function startGroqVoice({ id, language, engine = 'groq' }) {
           if (local) audio = await toWav(audio);
           if (session.stopped) return;
           const result = await window.fluffy.transcribeVoice(audio, language || 'auto', id, engine);
+          session.failures = 0;
           if (!session.stopped && result.text) emit({ type: 'final', ...result, quietMs: Date.now() - spokeUntil });
         }).catch(error => {
           if (session.stopped) return;
-          emit({ type: 'error', message: error.message || 'Voice transcription failed.' });
+          const message = String(error.message || 'Voice transcription failed.').replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '');
+          // One dropped request should not end the conversation. A wrong key or missing server should.
+          if (++session.failures < 3 && !/API key|No Whisper server|setting/i.test(message)) {
+            emit({ type: 'notice', message: 'that phrase was not transcribed. Please say it again.' });
+            return;
+          }
+          emit({ type: 'error', message });
           void stopSelectedVoice(id);
         }).finally(() => { session.pending--; });
       };

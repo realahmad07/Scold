@@ -63,5 +63,22 @@ function createBargeInDetector({ minimum = 0.02, calibrationMs = 450, sustainMs 
     }
   };
 }
-return { isFiller, turnDelay, remainingDelay, wakeCommand, pickVoice, approvalAnswer, createBargeInDetector };
+// The microphone often mishears Scold's own voice, so compare how similar the
+// letters are to any part of the spoken text instead of requiring the same words.
+function soundsLike(heard, spoken) {
+  const wanted = key(heard), words = key(spoken).split(' ').filter(Boolean), count = wanted.split(' ').length;
+  if (wanted.length < 8 || !words.length) return false;
+  const pairs = value => { const map = new Map(); for (let i = 0; i < value.length - 1; i++) { const pair = value.slice(i, i + 2); map.set(pair, (map.get(pair) || 0) + 1); } return map; };
+  const target = pairs(wanted.replace(/ /g, ''));
+  for (let size = Math.max(1, count - 1); size <= count + 1; size++) {
+    for (let start = 0; start === 0 || start + size <= words.length; start++) {
+      const part = words.slice(start, start + size).join(''), other = pairs(part);
+      let shared = 0;
+      for (const [pair, total] of target) shared += Math.min(total, other.get(pair) || 0);
+      if (2 * shared / Math.max(1, wanted.replace(/ /g, '').length + part.length - 2) >= 0.6) return true;
+    }
+  }
+  return false;
+}
+return { soundsLike, isFiller, turnDelay, remainingDelay, wakeCommand, pickVoice, approvalAnswer, createBargeInDetector };
 });
