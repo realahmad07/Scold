@@ -15,6 +15,11 @@ const MAX_PAGE_TEXT = 10000;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const SENSITIVE_LABEL = /\b(send|submit|purchase|buy|checkout|pay|delete|remove|confirm|publish|post|book|place order|transfer|save changes|apply changes)\b/i;
 
+// Raised only before any input reaches the page, so the task runner can tell a
+// rejected action from one that may have partially completed.
+const NOT_RUN = ' No action was run.';
+const notRun = message => new Error(String(message).replace(/\s+$/, '') + NOT_RUN);
+
 function validateWebUrl(value) {
   let url;
   try { url = new URL(String(value || '').trim()); }
@@ -202,6 +207,72 @@ function installDemoRecorder() {
   window.__scoldDemoHandlers = { click, change };
 }
 
+// Runs inside the managed page. Reads, inspection and actions share one matcher so
+// the control the model saw, the one reviewed and the one clicked are the same.
+function pageTools() {
+  const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length)) &&
+    getComputedStyle(el).visibility !== 'hidden';
+  const clean = (value, max) => String(value || '').trim().replace(/\s+/g, ' ').slice(0, max);
+  const FIELD = 'input:not([type=hidden]),textarea,select,[contenteditable=""],[contenteditable=true],[role=textbox],[role=combobox]';
+  const CLICK = 'a[href],button,summary,label,input[type=checkbox],input[type=radio],input[type=submit],input[type=button],input[type=reset],input[type=image],' +
+    '[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=option],[role=checkbox],[role=radio],[role=switch]';
+  const textOf = el => clean(el.innerText || el.getAttribute('aria-label') || el.title ||
+    (/^(submit|button|reset)$/.test(el.type || '') ? el.value : '') || el.getAttribute('alt') || '', 160);
+  const byIds = ids => clean(String(ids || '').split(/\s+/).map(id => (id && document.getElementById(id)?.innerText) || '').join(' '), 160);
+  const fieldLabel = el => clean(el.getAttribute('aria-label') || byIds(el.getAttribute('aria-labelledby')) ||
+    [...(el.labels || [])].map(label => label.innerText).join(' ') || el.getAttribute('placeholder') || el.title || el.name || el.id, 160);
+  const labelOf = el => /^(checkbox|radio)$/.test(el.type || '') ? fieldLabel(el) : textOf(el);
+  const sensitive = el => el.type === 'password' || /password|passwd|cc-|card|cvv|cvc|csc|security.?code|one.?time.?code|otp|bank.?account|routing.?number|iban/i
+    .test([el.type, el.name, el.autocomplete, el.id, el.placeholder, fieldLabel(el)].join(' '));
+  const isButton = el => el.tagName === 'BUTTON' || /^(submit|button|reset|image|checkbox|radio|file)$/.test(el.type || '');
+  // Prefer an exact name, then a prefix, then a partial match, so "Sign in" never
+  // resolves to "Sign in with Google" when both are present.
+  const best = (nodes, name, wanted) => {
+    const target = clean(wanted, 200).toLowerCase();
+    if (!target) return null;
+    const rows = nodes.map(el => ({ el, label: name(el).toLowerCase() })).filter(row => row.label);
+    return (rows.find(row => row.label === target) || rows.find(row => row.label.startsWith(target)) ||
+      rows.find(row => row.label.includes(target)))?.el || null;
+  };
+  const clickables = () => [...document.querySelectorAll(CLICK)].filter(visible);
+  const links = () => [...document.querySelectorAll('a[href]')].filter(visible).filter(a => /^https?:/i.test(a.href) && textOf(a));
+  const fields = () => [...document.querySelectorAll(FIELD)].filter(visible).filter(el => !isButton(el));
+  const query = selector => { try { return [...document.querySelectorAll(selector)]; } catch { return []; } };
+  const findClick = ({ text, index, selector }) => {
+    if (selector) {
+      const nodes = query(selector).filter(visible);
+      return text ? best(nodes, labelOf, text) : nodes[0] || null;
+    }
+    if (index >= 0) return links()[index] || null;
+    // A label mirrors the control it names. Use it only when nothing else matches.
+    const nodes = clickables(), direct = nodes.filter(el => el.tagName !== 'LABEL');
+    const wanted = clean(text, 200).toLowerCase();
+    return direct.find(el => labelOf(el).toLowerCase() === wanted) || best(direct, labelOf, text) || best(nodes, labelOf, text);
+  };
+  const findField = ({ selector, label }) => selector ? query(selector)[0] || null
+    : label ? best(fields(), fieldLabel, label) : document.activeElement;
+  const isField = el => !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !isButton(el) || el.isContentEditable);
+  const valueOf = el => el.isContentEditable ? el.innerText : el.value;
+  // Values are reported as filled/empty only: page contents may be private.
+  const describeField = el => ({ label: fieldLabel(el), type: el.tagName === 'SELECT' ? 'select' : el.type || 'text',
+    ...(el.tagName === 'SELECT' ? { selected: clean(el.selectedOptions?.[0]?.text, 80), options: [...el.options].slice(0, 15).map(o => clean(o.text, 60)) }
+      : { filled: !!String(valueOf(el) || '').trim() }),
+    ...(el.disabled || el.readOnly ? { disabled: true } : {}), ...(sensitive(el) ? { blocked: true } : {}) });
+  // Changes in this fingerprint are how an action proves that it had an effect.
+  const state = () => {
+    const parts = [location.href, document.title, document.body?.innerText || '', Math.round(scrollY),
+      [...document.querySelectorAll('input,select,textarea')].slice(0, 200).map(el => (el.checked ? 1 : 0) + ':' + String(el.value || '').length +
+        ':' + (el.selectedIndex ?? '')).join(','), [...document.querySelectorAll('*')].indexOf(document.activeElement),
+      [...document.querySelectorAll('[aria-expanded],[aria-selected],[aria-checked],[aria-pressed]')].slice(0, 200)
+        .map(el => ['expanded', 'selected', 'checked', 'pressed'].map(name => el.getAttribute('aria-' + name)).join('')).join(',')].join('|');
+    let hash = 5381;
+    for (let i = 0; i < parts.length; i++) hash = Math.imul(hash, 33) ^ parts.charCodeAt(i);
+    return parts.length + ':' + (hash >>> 0).toString(16);
+  };
+  return { visible, clean, textOf, labelOf, fieldLabel, sensitive, clickables, links, fields, findClick, findField, isField, valueOf, describeField, state };
+}
+const PAGE_TOOLS = '(' + pageTools.toString() + ')()';
+
 class BrowserController {
   constructor(options = {}) {
     this.userDataPath = options.userDataPath || path.join(process.cwd(), '.scold-data');
@@ -219,6 +290,27 @@ class BrowserController {
     this.selectMediaResult = options.selectMediaResult;
     this.lastProbe = 0;
     this.pageCache = null;
+    this.dialogs = [];
+    this.popups = [];
+  }
+
+  // An unanswered alert, confirm or prompt freezes every later page command.
+  // Alerts are acknowledged; questions are declined and reported to the task.
+  watchPage(connection) {
+    connection.onEvent(message => {
+      if (message.method === 'Page.javascriptDialogOpening') {
+        const { type = 'alert', message: text = '' } = message.params || {};
+        const accept = type === 'alert' || type === 'beforeunload';
+        this.dialogs.push({ type, message: String(text).slice(0, 500), response: accept ? 'accepted' : 'dismissed' });
+        this.dialogs = this.dialogs.slice(-5);
+        connection.send('Page.handleJavaScriptDialog', { accept }, message.sessionId).catch(() => {});
+      }
+      if (message.method === 'Target.targetCreated') {
+        const info = message.params?.targetInfo;
+        if (info?.type === 'page' && info.openerId) this.popups.push({ targetId: info.targetId, openerId: info.openerId });
+        this.popups = this.popups.slice(-20);
+      }
+    });
   }
 
   async connectToPort(port) {
@@ -232,6 +324,8 @@ class BrowserController {
     }
     this.connection = await new CdpConnection(ws.toString(), this.WebSocketImpl).connect();
     this.port = Number(port);
+    this.watchPage(this.connection);
+    await this.connection.send('Target.setDiscoverTargets', { discover: true }).catch(() => {});
     const targets = await this.connection.send('Target.getTargets');
     let target = (targets.targetInfos || []).find(item => item.type === 'page' && item.url === 'about:blank');
     if (!target) target = (targets.targetInfos || []).find(item => item.type === 'page');
@@ -290,10 +384,14 @@ class BrowserController {
       ...(this.background ? ['--headless=new', '--disable-background-timer-throttling'] : ['--new-window']),
       'about:blank'
     ], { detached: true, windowsHide: this.background, stdio: 'ignore' });
+    // A failed launch emits an error event, which would otherwise end the main process.
+    let launchError = null;
+    this.process.once?.('error', error => { launchError = error; });
     this.process.unref?.();
 
     let ready = false;
     for (let attempt = 0; attempt < 80; attempt++) {
+      if (launchError) throw new Error('The browser could not be started: ' + String(launchError.message || launchError).slice(0, 300));
       try {
         await this.connectToPort(this.port);
         ready = true;
@@ -321,7 +419,8 @@ class BrowserController {
       returnByValue: true,
       userGesture: true
     }, this.sessionId);
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.text || 'The page operation failed.');
+    if (result.exceptionDetails) throw new Error(String(result.exceptionDetails.exception?.description ||
+      result.exceptionDetails.text || 'The page operation failed.').split('\n')[0].slice(0, 300));
     return result.result?.value;
   }
 
@@ -344,6 +443,71 @@ class BrowserController {
     if (expected) throw new Error('The requested page did not finish opening. Check the browser for a sign-in or consent prompt.');
   }
 
+  // Wait for a click or key press to take effect. A navigation is followed to
+  // whatever address it settles on; otherwise wait briefly for the page to react.
+  async settle(before, timeoutMs = 8000, reactMs = 1200) {
+    const started = Date.now();
+    let changed = false, changedAt = 0, last = null, stable = 0;
+    while (Date.now() - started < timeoutMs) {
+      await sleep(100);
+      let now = null;
+      try { now = await this.evaluate('({ready:document.readyState,state:' + PAGE_TOOLS + '.state()})'); }
+      catch (error) {
+        // The old document is being replaced. A lost browser is a real failure.
+        if (!this.connection || this.connection.socket && this.connection.socket.readyState !== 1) throw error;
+        changed = true; last = null; continue;
+      }
+      if (now?.state !== before) changed = true;
+      if (changed) changedAt ||= Date.now();
+      stable = now?.state === last ? stable + 1 : 0;
+      last = now?.state;
+      // Clocks and animations never become still, so do not wait for them forever.
+      if (changed && now?.ready !== 'loading' && (stable >= 1 || Date.now() - changedAt > 1500)) return { changed: now.state !== before };
+      if (!changed && now?.ready === 'complete' && Date.now() - started >= reactMs) return { changed: false };
+    }
+    return { changed };
+  }
+
+  // Move to a tab the last action opened, so the task continues on the page it asked for.
+  async followPopup(openerId) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const popup = this.popups.filter(item => item.openerId === openerId).at(-1);
+      if (popup) {
+        this.popups = [];
+        try { await this.attach(popup.targetId); await this.waitForLoaded(); return true; }
+        catch { await this.attach(openerId); return false; }
+      }
+      await sleep(50);
+    }
+    return false;
+  }
+  async waitForLoaded(timeoutMs = 8000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      try {
+        const page = await this.evaluate('({state:document.readyState,url:location.href})');
+        if (page?.state !== 'loading' && page?.url !== 'about:blank') return;
+      } catch {}
+      await sleep(100);
+    }
+  }
+
+  // Pages rendered by scripts are often still empty when the document is ready.
+  async waitForContent(timeoutMs = 3000) {
+    const deadline = Date.now() + timeoutMs;
+    let last = -1;
+    while (Date.now() < deadline) {
+      try {
+        const now = await this.evaluate('({ready:document.readyState,length:(document.body?.innerText||"").trim().length})');
+        if (now?.length > 200 || now?.ready === 'complete' && now.length > 0 && now.length === last) return;
+        last = now?.length ?? -1;
+      } catch {}
+      await sleep(120);
+    }
+  }
+
+  takeDialogs() { const seen = this.dialogs || []; this.dialogs = []; return seen.length ? { dialogs: seen } : {}; }
+
   async navigate(value, browser = this.browserName, options = {}) {
     await this.ensure(browser);
     const url = validateWebUrl(value);
@@ -352,7 +516,9 @@ class BrowserController {
     const target = new URL(url);
     const youtube = /^(?:www\.|m\.)?youtube\.com$/i.test(target.hostname);
     await this.waitForPage(youtube ? 5000 : 12000, youtube ? url : null);
-    return options.readPage === false ? {} : this.readPage();
+    if (options.readPage === false) return {};
+    await this.waitForContent();
+    return { ...await this.readPage(), ...this.takeDialogs() };
   }
 
   async search(query, site = 'web', browser = this.browserName, options = {}) {
@@ -371,15 +537,15 @@ class BrowserController {
   async readPage() {
     await this.ensure();
     if (this.pageCache && Date.now() - this.pageCache.at < 250) return this.pageCache.page;
-    const page = await this.evaluate('(() => {' +
-      'const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));' +
-      'const links = [...document.querySelectorAll("a[href]")].filter(visible).map(a => ({' +
-      'text: (a.innerText || a.getAttribute("aria-label") || a.title || "").trim().replace(/\\s+/g, " ").slice(0, 160),' +
-      'url: a.href' +
-      '})).filter(x => x.text && /^https?:/.test(x.url)).slice(0, 35);' +
-      'const headings = [...document.querySelectorAll("h1,h2,h3,h4,h5,h6")].filter(visible)' +
-      '.map(h => (h.innerText || "").trim().replace(/\\s+/g, " ").slice(0, 300)).filter(Boolean).slice(0, 30);' +
-      'return {title: document.title || "", url: location.href, readyState: document.readyState, headings,' +
+    const page = await this.evaluate('(() => { const tools = ' + PAGE_TOOLS + ';' +
+      'const links = tools.links().map(a => ({ text: tools.textOf(a), url: a.href })).slice(0, 35);' +
+      'const headings = [...document.querySelectorAll("h1,h2,h3,h4,h5,h6")].filter(tools.visible)' +
+      '.map(h => tools.clean(h.innerText, 300)).filter(Boolean).slice(0, 30);' +
+      'const fields = tools.fields().map(tools.describeField).filter(x => x.label).slice(0, 25);' +
+      'const buttons = [...new Set(tools.clickables().filter(el => el.tagName !== "A" && el.tagName !== "LABEL")' +
+      '.map(el => tools.labelOf(el).slice(0, 80) + (/^(checkbox|radio)$/.test(el.type || "") ? (el.checked ? " [checked]" : " [unchecked]") : "")).filter(x => x && !x.startsWith(" [")))].slice(0, 40);' +
+      // Controls come before the long text so shortened observations keep them.
+      'return {title: document.title || "", url: location.href, readyState: document.readyState, headings, fields, buttons,' +
       'text: (document.body?.innerText || "").slice(0, ' + MAX_PAGE_TEXT + '), links};' +
       '})()');
     const result = page || { title: '', url: '', text: '', links: [] };
@@ -392,21 +558,17 @@ class BrowserController {
     const text = String(args.text || '').trim().slice(0, 200);
     const index = Number.isInteger(args.index) ? args.index : -1;
     const selector = String(args.selector || '').slice(0, 300);
-    if (!text && index < 0 && !selector) throw new Error('Provide visible link or button text, or a link index.');
-    const script = '(() => {' +
-      'const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));' +
-      'const nodes = [...document.querySelectorAll("a[href],button,[role=button]")].filter(visible);' +
-      'const links = [...document.querySelectorAll("a[href]")].filter(visible).filter(a => /^https?:/i.test(a.href) && (a.innerText || a.getAttribute("aria-label") || a.title || "").trim());' +
-      'const index = ' + index + '; const wanted = ' + JSON.stringify(text.toLowerCase()) + ';' +
-      'const selector = ' + JSON.stringify(selector) + ';' +
-      'const el = selector ? nodes.find(node => node.matches(selector) && (!wanted || (node.innerText||node.getAttribute("aria-label")||node.title||"").trim().toLowerCase().includes(wanted))) : index >= 0 ? links[index] : nodes.find(node => ((node.innerText || node.getAttribute("aria-label") || node.title || "").trim().toLowerCase()).includes(wanted));' +
-      'if (!el) return {ok:false, message:"No matching visible link or button was found."};' +
-      'const label = (el.innerText || el.getAttribute("aria-label") || el.title || "").trim().slice(0,160);' +
-      'const form = el.closest("form"); const submit = el.type === "submit" || (form && /submit/i.test(el.getAttribute("type")||""));' +
-      'return {ok:true,label,href:el.href||"",submit};' +
+    if (!text && index < 0 && !selector) throw notRun('Provide visible link or button text, or a link index.');
+    const script = '(() => { const tools = ' + PAGE_TOOLS + ';' +
+      'const el = tools.findClick(' + JSON.stringify({ text, index, selector }) + ');' +
+      'if (!el) return {ok:false, message:"No matching visible link or button was found. Available: " +' +
+      '([...new Set(tools.clickables().map(tools.labelOf).filter(Boolean))].slice(0, 12).map(x => x.slice(0, 40)).join(" | ") || "none") + "."};' +
+      'if (el.disabled || el.getAttribute("aria-disabled") === "true") return {ok:false, message:"That control is disabled: " + tools.labelOf(el)};' +
+      // A button outside a form also reports type "submit", but submits nothing.
+      'return {ok:true, label:tools.labelOf(el), href:el.href||"", submit:!!el.form && /^(submit|image)$/.test(el.type || "")};' +
       '})()';
     const result = await this.evaluate(script);
-    if (!result?.ok) throw new Error(result?.message || 'Could not inspect that browser control.');
+    if (!result?.ok) throw notRun(result?.message || 'Could not inspect that browser control.');
     return { ...result, requiresApproval: !!result.submit || SENSITIVE_LABEL.test(result.label + ' ' + result.href) };
   }
 
@@ -415,70 +577,90 @@ class BrowserController {
     const target = await this.inspectClick(args);
     // Bind the user's approval to the exact visible control inspected above.
     if (args.expectedLabel && args.expectedLabel !== target.label) {
-      throw new Error("The browser target changed after review. Inspect it again before clicking.");
+      throw notRun("The browser target changed after review. Inspect it again before clicking.");
     }
     if (args.expectedHref && args.expectedHref !== target.href) {
-      throw new Error("The browser link changed after review. Inspect it again before clicking.");
+      throw notRun("The browser link changed after review. Inspect it again before clicking.");
     }
     if (target.requiresApproval && args.allowSensitive !== true) {
-      throw new Error("This browser action requires explicit user approval before it can run.");
+      throw notRun("This browser action requires explicit user approval before it can run.");
     }
     const text = String(args.text || '').trim().slice(0, 200);
     const index = Number.isInteger(args.index) ? args.index : -1;
     const selector = String(args.selector || '').slice(0, 300);
-    const script = '(() => {' +
-      'const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));' +
-      'const nodes = [...document.querySelectorAll("a[href],button,[role=button]")].filter(visible);' +
-      'const links = [...document.querySelectorAll("a[href]")].filter(visible).filter(a => /^https?:/i.test(a.href) && (a.innerText || a.getAttribute("aria-label") || a.title || "").trim());' +
-      'const index = ' + index + '; const wanted = ' + JSON.stringify(text.toLowerCase()) + ';' +
-      'const selector = ' + JSON.stringify(selector) + ';' +
-      'const el = selector ? nodes.find(node => node.matches(selector) && (!wanted || (node.innerText||node.getAttribute("aria-label")||node.title||"").trim().toLowerCase().includes(wanted))) : index >= 0 ? links[index] : nodes.find(node => ((node.innerText || node.getAttribute("aria-label") || node.title || "").trim().toLowerCase()).includes(wanted));' +
-      'if (!el) return {ok:false,message:"The browser control disappeared before the click."};' +
-      'const href = el.href || ""; if (href && !/^https?:/i.test(href)) return {ok:false,message:"This link uses a non-web protocol and was not opened."}; if (href) { location.href = href; return {ok:true}; } el.click(); return {ok:true};' +
+    // Dispatch a real click so page handlers, client-side routing and link targets
+    // behave as they do for a person. The label is matched once more in the page.
+    const script = '(() => { const tools = ' + PAGE_TOOLS + ';' +
+      'const el = tools.findClick(' + JSON.stringify({ text, index, selector }) + ');' +
+      'if (!el || tools.labelOf(el) !== ' + JSON.stringify(target.label) + ' || (el.href || "") !== ' + JSON.stringify(target.href || '') + ')' +
+      ' return {ok:false,message:"The browser control changed before the click."};' +
+      'if (el.href && !/^https?:/i.test(el.href)) return {ok:false,message:"This link uses a non-web protocol and was not opened."};' +
+      'const before = tools.state(); el.scrollIntoView?.({block:"center",inline:"nearest"});' +
+      // Return before the click so a dialog or navigation cannot lose the result.
+      // Menus and custom widgets often listen for the press rather than the click.
+      'setTimeout(() => { const box = el.getBoundingClientRect(), at = {bubbles:true,cancelable:true,composed:true,view:window,button:0,' +
+      'clientX:box.x + box.width / 2,clientY:box.y + box.height / 2};' +
+      'el.dispatchEvent(new PointerEvent("pointerdown", {...at,pointerType:"mouse",isPrimary:true,buttons:1}));' +
+      'el.dispatchEvent(new MouseEvent("mousedown", {...at,buttons:1})); el.focus?.({preventScroll:true});' +
+      'el.dispatchEvent(new PointerEvent("pointerup", {...at,pointerType:"mouse",isPrimary:true}));' +
+      'el.dispatchEvent(new MouseEvent("mouseup", at)); el.click(); }, 0); return {ok:true,before};' +
       '})()';
+    const opener = this.targetId;
+    this.popups = []; this.dialogs = [];
     const result = await this.evaluate(script);
-    if (!result?.ok) throw new Error(result?.message || 'The browser could not click that control.');
+    if (!result?.ok) throw notRun(result?.message || 'The browser could not click that control.');
+    const settled = await this.settle(result.before);
+    const newTab = await this.followPopup(opener);
     this.pageCache = null;
-    if (target.href) await this.waitForPage(5000, target.href);
-    else await sleep(50);
     const page = await this.readPage();
-    return { clicked: target.label, url: page.url, page };
+    return { clicked: target.label, url: page.url, changed: newTab || settled.changed, ...(newTab ? { newTab } : {}),
+      ...this.takeDialogs(), page };
   }
 
   async inspectKey(value) {
+    let key;
+    try { key = normalizeKey(value); } catch (error) { throw notRun(error.message); }
     await this.ensure();
-    const key = normalizeKey(value);
     const state = await this.evaluate('(() => {' +
       'const el = document.activeElement; const form = el?.closest("form");' +
-      'return {activeTag:el?.tagName||"",inForm:!!form,hasSubmit:!!form?.querySelector("button[type=submit],input[type=submit]")};' +
+      'return {activeTag:el?.tagName||"",inForm:!!form,hasSubmit:!!form && (el.tagName !== "TEXTAREA" || el.type === "submit")};' +
       '})()');
-    return { ...state, requiresApproval: key.key === 'Enter' && state?.inForm && state?.hasSubmit };
+    // Browsers submit single-field forms on Enter even without a submit button.
+    return { ...state, requiresApproval: key.key === 'Enter' && !key.modifiers && !!state?.inForm && !!state?.hasSubmit };
   }
 
   async type(args = {}) {
     await this.ensure();
     this.pageCache = null;
     const text = String(args.text || '');
-    if (!text || text.length > 4000 || text.includes('\0')) throw new Error('Enter up to 4,000 characters of ordinary text.');
-    const selector = String(args.selector || '').trim().slice(0, 300);
-    const script = '(() => {' +
-      'const el = ' + (selector ? 'document.querySelector(' + JSON.stringify(selector) + ')' : 'document.activeElement') + ';' +
-      'if (!el || !/^(INPUT|TEXTAREA)$/.test(el.tagName) && !el.isContentEditable) return {ok:false,message:"Focus a text field first or provide a field selector."};' +
-      'const sensitive = [el.type,el.name,el.autocomplete,el.id,el.placeholder,el.getAttribute("aria-label")].join(" ");' +
-      'if (el.type === "password" || /password|passwd|cc-|card|cvv|cvc|csc|security.?code|one.?time.?code|otp|bank.?account|routing.?number|iban/i.test(sensitive)) return {ok:false,message:"Scold will not type passwords, payment details, security codes or bank account details into a browser page."};' +
-      'el.focus(); return {ok:true};' +
-      '})()';
-    const focused = await this.evaluate(script);
-    if (!focused?.ok) throw new Error(focused?.message || 'Could not focus a safe text field.');
-    if (args.replace === true) {
-      await this.connection.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Control', code: 'ControlLeft', modifiers: 2 }, this.sessionId);
-      await this.connection.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 }, this.sessionId);
-      await this.connection.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 }, this.sessionId);
-      await this.connection.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Control', code: 'ControlLeft' }, this.sessionId);
-    }
+    if (!text || text.length > 4000 || text.includes('\0')) throw notRun('Enter up to 4,000 characters of ordinary text.');
+    const selector = String(args.selector || '').trim().slice(0, 300), label = String(args.label || '').trim().slice(0, 200);
+    const locate = JSON.stringify({ selector, label });
+    const focused = await this.evaluate('(() => { const tools = ' + PAGE_TOOLS + ';' +
+      'const el = tools.findField(' + locate + ');' +
+      'if (!tools.isField(el)) return {ok:false,message:"No matching text field. Use the label of a visible field: " +' +
+      '(tools.fields().map(tools.fieldLabel).filter(Boolean).slice(0, 12).join(" | ") || "none found")};' +
+      'if (tools.sensitive(el)) return {ok:false,message:"Scold will not type passwords, payment details, security codes or bank account details into a browser page."};' +
+      'if (el.disabled || el.readOnly) return {ok:false,message:"That field is read-only: " + tools.fieldLabel(el)};' +
+      'if (el.tagName === "SELECT") {' +
+      'const wanted = ' + JSON.stringify(text.trim().toLowerCase()) + ', options = [...el.options].filter(o => !o.disabled);' +
+      'const pick = options.find(o => o.text.trim().toLowerCase() === wanted) || options.find(o => o.value.toLowerCase() === wanted) || options.find(o => o.text.trim().toLowerCase().includes(wanted));' +
+      'if (!pick) return {ok:false,message:"That list has no such option. Available: " + options.slice(0, 15).map(o => o.text.trim()).join(" | ")};' +
+      'el.focus(); el.value = pick.value; el.dispatchEvent(new Event("input", {bubbles:true})); el.dispatchEvent(new Event("change", {bubbles:true}));' +
+      'return {ok:true,selected:pick.text.trim(),field:tools.fieldLabel(el),verified:el.selectedOptions[0] === pick}; }' +
+      // Selecting existing text here avoids platform-specific select-all shortcuts.
+      'el.focus();' + (args.replace === true ? 'if (el.select) el.select(); else getSelection().selectAllChildren(el);' : '') +
+      'return {ok:true,field:tools.fieldLabel(el)};' +
+      '})()');
+    if (!focused?.ok) throw notRun(focused?.message || 'Could not focus a safe text field.');
+    if (focused.selected != null) return { selected: focused.selected, field: focused.field, verified: focused.verified, changed: true };
     await this.connection.send('Input.insertText', { text }, this.sessionId);
     this.pageCache = null;
-    return { typedCharacters: text.length };
+    // Read the focused field back locally. Only whether it matched leaves the page.
+    const verified = await this.evaluate('(() => { const tools = ' + PAGE_TOOLS + '; const el = document.activeElement;' +
+      'const squash = value => String(value || "").replace(/\\s+/g, " ").trim();' +
+      'return tools.isField(el) && squash(tools.valueOf(el)).includes(squash(' + JSON.stringify(text) + ')); })()').catch(() => false);
+    return { typedCharacters: text.length, field: focused.field || '', verified: verified === true };
   }
 
   async pressKey(value, allowSubmit = false) {
@@ -487,17 +669,34 @@ class BrowserController {
     const safety = await this.inspectKey(value);
     if (safety.requiresApproval && !allowSubmit) return { ...safety, blocked: true, message: 'This Enter key would submit a form. Ask for confirmation before submitting.' };
     const key = normalizeKey(value);
-    await this.connection.send('Input.dispatchKeyEvent', {
-      type: 'rawKeyDown', key: key.key, code: key.code,
-      windowsVirtualKeyCode: key.windowsVirtualKeyCode, modifiers: key.modifiers
-    }, this.sessionId);
-    await this.connection.send('Input.dispatchKeyEvent', {
-      type: 'keyUp', key: key.key, code: key.code,
-      windowsVirtualKeyCode: key.windowsVirtualKeyCode, modifiers: key.modifiers
-    }, this.sessionId);
-    await sleep(250);
+    // Enter and Space act on the character event, so they need their text.
+    const text = key.modifiers & ~8 ? '' : key.key === 'Enter' ? '\r' : key.key === ' ' ? ' '
+      : /^[A-Z0-9]$/.test(key.key) ? (key.modifiers & 8 ? key.key : key.key.toLowerCase()) : '';
+    const before = await this.evaluate(PAGE_TOOLS + '.state()');
+    const opener = this.targetId;
+    this.popups = []; this.dialogs = [];
+    const base = { key: key.key, code: key.code, windowsVirtualKeyCode: key.windowsVirtualKeyCode, modifiers: key.modifiers };
+    await this.connection.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...base, ...(text ? { text } : {}) }, this.sessionId);
+    await this.connection.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base }, this.sessionId);
+    const settled = await this.settle(before, 8000, key.key === 'Enter' ? 1200 : 300);
+    const newTab = await this.followPopup(opener);
     this.pageCache = null;
-    return { pressed: key.key };
+    return { pressed: key.key, changed: newTab || settled.changed, ...this.takeDialogs() };
+  }
+
+  async scroll(direction = 'down') {
+    if (!['up', 'down', 'top', 'bottom'].includes(direction)) throw notRun('Scroll up, down, top or bottom.');
+    await this.ensure();
+    this.pageCache = null;
+    const result = await this.evaluate('(async () => { const direction = ' + JSON.stringify(direction) + ', before = scrollY;' +
+      'const step = Math.round(innerHeight * .85), max = document.documentElement.scrollHeight;' +
+      'scrollTo({ top: direction === "top" ? 0 : direction === "bottom" ? max : scrollY + (direction === "up" ? -step : step), behavior: "instant" });' +
+      'await new Promise(resolve => setTimeout(resolve, 350));' +
+      'return { changed: scrollY !== before, atTop: scrollY <= 1, atBottom: scrollY + innerHeight >= document.documentElement.scrollHeight - 2,' +
+      'visibleText: [...document.querySelectorAll("h1,h2,h3,h4,p,li,td,a,button,span")].filter(el => { const r = el.getBoundingClientRect();' +
+      'return r.height && r.bottom > 0 && r.top < innerHeight && ![...el.children].some(child => child.innerText?.trim()); })' +
+      '.map(el => el.innerText.trim()).filter(Boolean).join("\\n").slice(0, 4000) }; })()');
+    return { scrolled: direction, ...result };
   }
 
   async media(action) {
@@ -623,6 +822,7 @@ class BrowserController {
     if (type === 'click') return this.click(payload);
     if (type === 'inspect_key') return this.inspectKey(payload.key);
     if (type === 'type') return this.type(payload);
+    if (type === 'scroll') return this.scroll(payload.direction);
     if (type === 'key') return this.pressKey(payload.key, payload.allowSubmit === true);
     if (type === 'media') return this.media(payload.action);
     if (type === 'youtube_play') return this.youtubePlay(payload.query, payload.browser, payload.request);
@@ -696,10 +896,18 @@ function registerBrowser(options = {}) {
     }
     return controller.run(payload);
   });
-  return async () => { await Promise.all([...controllers.values()].map(controller => controller.close())); controllers.clear(); };
+  // Close the invisible browser with Scold. A visible window may hold the user's work,
+  // so only disconnect from it; the next launch reconnects to the same profile.
+  // Returns null when nothing needs to be waited for.
+  return () => {
+    const background = controllers.get('background');
+    controllers.get('visible')?.controller.connection?.close();
+    controllers.clear();
+    return background ? background.close() : null;
+  };
 }
 
 module.exports = {
-  BrowserController, CdpConnection, validateWebUrl,
+  BrowserController, CdpConnection, pageTools, validateWebUrl,
   browserCandidates, normalizeKey, scoreYouTubeResult, normalizeYouTubeCandidates, installDemoRecorder, registerBrowser
 };

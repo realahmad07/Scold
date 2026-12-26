@@ -21,10 +21,32 @@ class AgentState {
     this.file = file;
     this.data = { memory: [], jobs: [], metrics: [], taskMetrics: [], mcpTasks: [], skills: [], skillRuns: [], meetingNotes: [], schedules: [], preferences: {}, suggestions: [] };
     this.metricTimer = null; this.metricsDirty = false;
-    try { Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (error) {
-      if (error.code !== 'ENOENT') throw new Error('Could not read agent state. The existing file was preserved.');
-    }
+    this.damagedCopy = '';
+    this.load();
     this.pruneMemory();
+  }
+  load() {
+    let raw;
+    try { raw = fs.readFileSync(this.file, 'utf8'); } catch (error) {
+      if (error.code === 'ENOENT') return;
+      // The file may be intact but locked. Never replace what could not be read.
+      throw new Error('Could not read agent state. The existing file was preserved.');
+    }
+    let saved = null;
+    try { saved = JSON.parse(raw.replace(/^\uFEFF/, '')); } catch {}
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+      // A power loss can leave a truncated file. Keep it aside so Scold still opens.
+      const copy = this.file + '.damaged-' + Date.now();
+      try { renameSyncWithRetry(this.file, copy); }
+      catch { throw new Error('Could not read agent state. The existing file was preserved.'); }
+      this.damagedCopy = copy;
+      return;
+    }
+    for (const [name, value] of Object.entries(saved)) {
+      const expected = this.data[name];
+      if (expected !== undefined && (Array.isArray(expected) !== Array.isArray(value) || !value || typeof value !== 'object')) continue;
+      this.data[name] = value;
+    }
   }
   pruneMemory() {
     const days = retentionDays(this.data.preferences.memoryRetentionDays);

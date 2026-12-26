@@ -17,7 +17,7 @@ function setFallbackKeyProvider(provider) { fallbackKeyProvider = provider; }
 
 const MAX_RETRIES = 2;
 const REQUEST_TIMEOUT_MS = 90000;
-const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504, 529]);
 const RATE_LIMIT_HEADERS = {
   retryAfter: 'retry-after',
   requestLimit: 'x-ratelimit-limit-requests',
@@ -87,8 +87,8 @@ function formatProviderError(provider, status, data = {}) {
   const detail = message || 'The provider did not return an explanation.';
   const normalized = detail.toLowerCase();
   const name = provider === 'gemini' ? 'Gemini' : String(provider || 'AI provider');
-  if (status === 503 || /currently experiencing high demand|model is overloaded|temporarily overloaded/.test(normalized)) {
-    return name + ' is temporarily at capacity (HTTP 503). The request did not complete. Check the current task progress before retrying with a fresh preview or choosing another provider in Settings.';
+  if (status === 503 || status === 529 || /currently experiencing high demand|model is overloaded|temporarily overloaded/.test(normalized)) {
+    return name + ' is temporarily at capacity (HTTP ' + status + '). The request did not complete. Check the current task progress before retrying with a fresh preview or choosing another provider in Settings.';
   }
   if (status === 429) {
     return name + ' returned HTTP 429 (rate or quota limit). Check the current task progress and provider usage before retrying. Provider message: ' + detail;
@@ -266,8 +266,8 @@ async function requestModelCore(settings, key, instructions, messages, image = n
     }
     catch (error) {
       // Streaming is an optional display optimization. Retry once without it
-      // before any plan is executed, while honoring cancellation and deadlines.
-      if (provider === 'groq' && error.code === 'MODEL_STREAM_ERROR' && !signal?.aborted) {
+      // (some compatible and local servers do not stream) before any plan is executed, while honoring cancellation and deadlines.
+      if (error.code === 'MODEL_STREAM_ERROR' && !signal?.aborted) {
         const retryOptions = { ...options, onDelta: undefined };
         try { return await requestModelCore(settings, key, instructions, messages, image, signal, retryOptions); }
         finally { options._attemptCount = retryOptions._attemptCount; }

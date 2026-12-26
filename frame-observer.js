@@ -89,7 +89,9 @@ function watchSelectedFrame(initial, read, onChange, intervalMs = 650, changeThr
   schedule();
   return () => { stopped = true; clearTimeout(timer); clearTimeout(readTimer); activeRead?.abort(); };
 }
-// Renderer previews use a small local sample to detect changes after input.
+// Renderer previews use a local sample to detect changes after input. It must be fine
+// enough that one typed character or a ticked checkbox still counts as a change.
+const PREVIEW_WIDTH = 256, PREVIEW_HEIGHT = 160;
 async function previewSignature(dataUrl) {
   if (typeof Image === 'undefined' || !dataUrl) return null;
   try {
@@ -97,11 +99,11 @@ async function previewSignature(dataUrl) {
     image.src = dataUrl;
     await image.decode();
     const canvas = document.createElement('canvas');
-    canvas.width = 64; canvas.height = 40;
+    canvas.width = PREVIEW_WIDTH; canvas.height = PREVIEW_HEIGHT;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(image, 0, 0, 64, 40);
-    const bytes = ctx.getImageData(0, 0, 64, 40).data;
-    return Array.from({ length: 2560 }, (_, i) => Math.round((bytes[i * 4] + bytes[i * 4 + 1] + bytes[i * 4 + 2]) / 3));
+    ctx.drawImage(image, 0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT);
+    const bytes = ctx.getImageData(0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT).data;
+    return Array.from({ length: PREVIEW_WIDTH * PREVIEW_HEIGHT }, (_, i) => Math.round((bytes[i * 4] + bytes[i * 4 + 1] + bytes[i * 4 + 2]) / 3));
   } catch { return null; }
 }
 const frameTools = { frameSignature, frameDifference, meaningfulFrameChange, maskFrameSignature, watchSelectedFrame, previewSignature };

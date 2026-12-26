@@ -41,7 +41,18 @@ class BrowserSessions {
       this.sessions.set(id, session);
     }
     session.lastUsed = Date.now();
-    if (this.controller.targetId !== session.targetId) await this.controller.attach(session.targetId);
+    if (this.controller.targetId !== session.targetId) {
+      try { await this.controller.attach(session.targetId); }
+      catch {
+        // The user closed this tab. Continue in another tab of the same task.
+        session.tabs.delete(session.targetId);
+        const open = new Set((await this.controller.tabs('list')).map(tab => tab.id));
+        for (const id of session.tabs) if (!open.has(id)) session.tabs.delete(id);
+        if (!session.tabs.size) session.tabs.add((await this.controller.connection.send('Target.createTarget', { url: 'about:blank' })).targetId);
+        session.targetId = session.tabs.values().next().value;
+        await this.controller.attach(session.targetId);
+      }
+    }
     if (payload.type === 'record_start') return this.controller.startRecording();
     if (payload.type === 'record_stop') return this.controller.stopRecording();
     if (payload.type === 'tabs') {
@@ -50,6 +61,10 @@ class BrowserSessions {
         const target = await this.controller.connection.send('Target.createTarget', { url: 'about:blank' });
         session.tabs.add(target.targetId); session.targetId = target.targetId;
         await this.controller.attach(target.targetId);
+      } else if (payload.action === 'switch') {
+        if (!session.tabs.has(payload.targetId)) throw new Error('That tab belongs to another task or is closed. No action was run.');
+        session.targetId = payload.targetId;
+        await this.controller.attach(payload.targetId);
       } else if (payload.action === 'close') {
         const targetId = payload.targetId || session.targetId;
         if (!session.tabs.has(targetId)) throw new Error('That tab belongs to another task.');

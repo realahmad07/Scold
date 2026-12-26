@@ -18,6 +18,6 @@ class ProviderHealth {
   }
 }
 function isTemporaryFailure(error) {
-  return /HTTP (?:408|429|500|502|503|504)|could not reach the model provider|provider timed out|model did not respond within/i.test(error?.message || '');
+  return /HTTP (?:408|429|500|502|503|504|529)|could not reach the model provider|provider timed out|model did not respond within/i.test(error?.message || '');
 }
 module.exports = { ProviderHealth, isTemporaryFailure };

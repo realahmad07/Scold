@@ -7,7 +7,7 @@ const tools = new Set(['create_artifact', 'pick_file', 'pick_folder', 'read_fold
   'create_folder_artifact', 'read_clipboard', 'write_clipboard', 'pick_office_document', 'read_office_document',
   'edit_office_document', 'save_office_document', 'open_app', 'open_url', 'browser_search', 'browser_navigate',
   'browser_read_page', 'browser_click', 'browser_type', 'browser_press_key', 'browser_media',
-  'browser_youtube_play', 'browser_tabs', 'browser_start']);
+  'browser_youtube_play', 'browser_tabs', 'browser_start', 'browser_scroll', 'open_meeting']);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = value => typeof value === 'string' && value.trim().length > 0;
 const oneOf = (value, choices) => choices.includes(value);
@@ -66,10 +66,13 @@ function validStep(step) {
     case 'open_url': case 'browser_navigate': return webUrl(a.url);
     case 'browser_search': case 'browser_youtube_play': return text(a.query);
     case 'browser_click': return text(a.text) || (Number.isInteger(a.index) && a.index >= 0);
-    case 'browser_type': case 'write_clipboard': return text(a.text);
+    case 'browser_type': return text(a.text) && (a.label == null || typeof a.label === 'string') && (a.selector == null || typeof a.selector === 'string');
+    case 'write_clipboard': return text(a.text);
+    case 'browser_scroll': return oneOf(a.direction, ['up', 'down', 'top', 'bottom']);
+    case 'open_meeting': return a.provider == null || oneOf(a.provider, ['zoom', 'teams', 'google-meet']);
     case 'browser_press_key': return text(a.key);
     case 'browser_media': return oneOf(a.action, ['play', 'pause', 'next', 'previous', 'mute', 'unmute', 'status']);
-    case 'browser_tabs': return oneOf(a.action, ['list', 'new', 'close']);
+    case 'browser_tabs': return oneOf(a.action, ['list', 'new', 'close']) || a.action === 'switch' && text(a.targetId);
     case 'browser_start': return a.browser == null || oneOf(a.browser, ['chrome', 'edge']);
     case 'create_artifact': return oneOf(a.kind, ['document', 'presentation', 'spreadsheet']) && text(a.title) &&
       (a.kind === 'document' ? text(a.body) : a.kind === 'presentation' ? Array.isArray(a.slides) && a.slides.length > 0 &&
@@ -113,6 +116,9 @@ function stepIssue(step) {
     case 'browser_click': return 'browser_click needs nonempty text or a nonnegative integer index';
     case 'browser_type': case 'write_clipboard': return step.tool + ' needs nonempty text';
     case 'browser_press_key': return 'browser_press_key needs a key name';
+    case 'browser_scroll': return 'browser_scroll needs a direction: up, down, top, or bottom';
+    case 'browser_tabs': return 'browser_tabs needs an action: list, new, close, or switch with an observed targetId';
+    case 'open_meeting': return 'open_meeting accepts an optional provider: zoom, teams, or google-meet';
     case 'create_artifact': return 'create_artifact needs a supported kind, nonempty title, and complete body, rows, or slides for that kind';
     case 'open_app': return 'open_app needs a nonempty app name and an optional observed appId';
     case 'find_apps': return 'find_apps needs a string query no longer than 120 characters';
