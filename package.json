@@ -27,6 +27,7 @@
     "smoke:fresh-profile": "node scripts/smoke-fresh-profile.js",
     "smoke:installed-win": "node scripts/smoke-installed-package.js",
     "benchmark:decisions": "node scripts/benchmark-decisions.js",
+    "benchmark:interactions": "node scripts/benchmark-interactions.js",
     "compare:windows": "node scripts/compare-windows-benchmarks.js"
   },
   "dependencies": {
