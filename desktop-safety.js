@@ -32,8 +32,9 @@ function inspectDesktopActions(actions, elements = []) {
   actions.forEach((action, index) => {
     const target = targetFor(action, elements);
     const label = String(target?.name || action?.expectedName || '').trim().slice(0, 160);
-    const credentialField = (action?.type === 'uia_type' || action?.type === 'type') && credentialControl.test(label);
-    const credentialValue = (action?.type === 'uia_type' || action?.type === 'type') && secretValue.test(String(action?.text || ''));
+    const textAction = ['uia_type', 'type', 'uia_select_text'].includes(action?.type);
+    const credentialField = textAction && credentialControl.test(label);
+    const credentialValue = textAction && secretValue.test(String(action?.text || ''));
     if (credentialField || credentialValue) {
       reviews.push({ index, kind: 'blocked', target, targetName: label,
         reason: credentialField ? 'Scold will not enter passwords, access codes, payment details or secret keys.' : 'Scold will not type content that looks like a password or secret key.' });

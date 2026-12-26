@@ -42,3 +42,11 @@ test('accessibility actions accept grounded preview points and reject incomplete
     { type: 'uia_type', elementId: 3, expectedName: 'Search', text: 'local sample', x: 20 }
   ], 1600, 900), /unsupported or out-of-window/);
 });
+
+test('text selection requires a named control and foreground input', () => {
+  const action = { type: 'uia_select_text', elementId: 2, expectedName: 'Document', text: 'Unique phrase', x: 80, y: 90 };
+  assert.deepEqual(DesktopActions.validateActions([action], 1600, 900), [action]);
+  assert.match(DesktopActions.strictBackgroundIssue([action], [{ id: 2, name: 'Document', strictBackgroundSupported: true }]), /foreground/);
+  for (const invalid of [{ ...action, text: '' }, { ...action, text: 'x'.repeat(501) }, { ...action, expectedName: '' }, { ...action, x: 1600 }])
+    assert.throws(() => DesktopActions.validateActions([invalid], 1600, 900));
+});

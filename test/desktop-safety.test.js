@@ -20,6 +20,8 @@ test('desktop safety identifies sensitive controls from exact UI Automation targ
   assert.equal(reviews[0].targetName, 'Send message');
   assert.equal(inspectDesktopActions([{ type: 'uia_type', elementId: 2, expectedName: 'Password', x: 110, y: 110, text: 'example' }], controls)[0].kind, 'blocked');
   assert.equal(inspectDesktopActions([{ type: 'type', text: 'gsk_123456789012345678901234567890' }], []).at(0).kind, 'blocked');
+  assert.equal(inspectDesktopActions([{ type: 'uia_select_text', elementId: 2, expectedName: 'Password', text: 'example' }], controls)[0].kind, 'blocked');
+  assert.equal(inspectDesktopActions([{ type: 'uia_select_text', elementId: 1, expectedName: 'Search', text: 'gsk_123456789012345678901234567890' }], controls)[0].kind, 'blocked');
 });
 
 test('desktop action review binds approval to one target and executes in order', async () => {

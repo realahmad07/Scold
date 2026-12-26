@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Automation;
+using System.Windows.Automation.Text;
 
 public sealed class DesktopJob
 {
@@ -352,9 +353,12 @@ internal static class FluffyDesktop
         if (strictBackground && (action.type == "uia_click" || action.type == "uia_type")) { RunBackgroundAccessible(action); return; }
         if (strictBackground && action.type != "uia_click" && action.type != "uia_type")
             throw new InvalidOperationException("This action needs foreground input. Turn off strict background control to continue.");
+        if (action.type == "uia_select_text") { Focus(); SelectAccessibleText(action); return; }
         if (backgroundControl && action.type == "uia_click") { InvokeAccessible(action); return; }
         if (backgroundControl && action.type == "uia_type") { SetAccessibleValue(action); return; }
         Focus();
+        if (action.type == "uia_click") { InvokeAccessible(action); return; }
+        if (action.type == "uia_type") { SetAccessibleValue(action); return; }
         if (action.type == "click" || action.type == "double_click" || action.type == "right_click")
         {
             MoveAnimated(Position(action.x, action.y));
@@ -403,7 +407,7 @@ internal static class FluffyDesktop
     }
     private static AutomationElement FindAccessible(DesktopAction action)
     {
-        AutomationElement root = AutomationElement.FromHandle(target);
+        AutomationElement root = AutomationElement.FromHandle(fullDesktop ? GetForegroundWindow() : target);
         if (root == null) throw new InvalidOperationException("The selected app has no accessibility tree.");
         CacheRequest cache = new CacheRequest();
         cache.TreeScope = TreeScope.Element;
@@ -566,6 +570,31 @@ internal static class FluffyDesktop
         PressKey("CTRL+A");
         TypeText(action.text);
         Thread.Sleep(35);
+    }
+    private static void SelectAccessibleText(DesktopAction action)
+    {
+        if (String.IsNullOrEmpty(action.text) || action.text.Length > 500 || action.text.IndexOf('\0') >= 0)
+            throw new InvalidOperationException("Provide up to 500 characters of exact text to select.");
+        AutomationElement element = FindAccessible(action);
+        object pattern;
+        if (!element.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
+            throw new InvalidOperationException("This control does not expose text selection. Use a keyboard shortcut or select it manually.");
+        TextPattern text = (TextPattern)pattern;
+        if (text.SupportedTextSelection == SupportedTextSelection.None)
+            throw new InvalidOperationException("This control does not support text selection.");
+        TextPatternRange document = text.DocumentRange;
+        TextPatternRange match = document.FindText(action.text, false, false);
+        if (match == null) throw new InvalidOperationException("The exact text was not found in this control. Capture a fresh preview.");
+        TextPatternRange remaining = document.Clone();
+        remaining.MoveEndpointByRange(TextPatternRangeEndpoint.Start, match, TextPatternRangeEndpoint.Start);
+        remaining.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, 1);
+        if (remaining.FindText(action.text, false, false) != null)
+            throw new InvalidOperationException("The text occurs more than once. Select a longer unique phrase.");
+        CheckCancelled();
+        match.Select();
+        TextPatternRange[] selected = text.GetSelection();
+        if (selected == null || selected.Length != 1 || selected[0].GetText(501) != action.text)
+            throw new InvalidOperationException("The text selection could not be verified. Inspect the app before continuing.");
     }
     private static bool HasDetail(Bitmap image)
     {

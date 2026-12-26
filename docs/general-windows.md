@@ -20,6 +20,8 @@ For example, ask Scold to open a document, summarize it, then put the summary in
 
 Supported desktop actions include clicks, dragging, scrolling, text entry, common application shortcuts and accessibility controls when Windows exposes them. The shortcut set includes letter and number keys, F1–F12, navigation keys, and supported Ctrl, Shift and Alt combinations. The app can also operate a user-selected full display. Each new window requires a fresh sharing decision.
 
+In foreground control, Scold can select a unique exact phrase in a text control that exposes Windows TextPattern. It checks the selection after applying it. Repeated phrases and controls without selection support require a longer phrase or manual selection. Strict background control does not support text selection. To run the disposable Windows selection check after building the native helper, use `node scripts/smoke-text-selection.js --live`.
+
 When a visible operation is still loading, Scold can wait and capture a fresh view after 1, 2 and 4 seconds. Stop and redirect remain available during the wait. If loading persists, Scold pauses for inspection. Automatic sharing follows the existing selection for the current window.
 
 For requests such as “the second result,” Scold can suggest a visible control using its position and label. The suggestion is a hint for the planner. It does not establish that the control is the intended result when the page has ambiguous labels or a complex layout.
