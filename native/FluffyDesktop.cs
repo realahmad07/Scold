@@ -391,7 +391,18 @@ internal static class FluffyDesktop
             finally { Mouse(4, 0); }
         }
         else if (action.type == "type") TypeText(action.text);
-        else if (action.type == "key") PressKey(action.key);
+        else if (action.type == "key")
+        {
+            // Activation keys can bypass the exact-control review used for clicks.
+            if (action.key == "ENTER")
+            {
+                AutomationElement focused = AutomationElement.FocusedElement;
+                string name = focused == null ? "" : (focused.Current.Name ?? "");
+                if (Regex.IsMatch(name, @"\b(send|submit|purchase|buy|checkout|pay|payment|transfer|delete|remove|publish|post|book|booking|share|grant access|revoke access|invite|change password|security setting|permission change|confirm order)\b", RegexOptions.IgnoreCase))
+                    throw new InvalidOperationException("This focused control requires exact-action review. Use its named accessibility control for activation.");
+            }
+            PressKey(action.key);
+        }
         else if (action.type == "scroll")
         {
             if (action.amount < 1 || action.amount > 4) throw new InvalidOperationException("Unsupported scroll amount.");

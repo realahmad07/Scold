@@ -34,8 +34,13 @@ class Fixture { [STAThread] static void Main(string[] args) {
   var form = new Form { Text="Scold scroll fixture", Width=460, Height=220, ShowInTaskbar=false };
   var list = new ListBox { AccessibleName="Scold scroll list", Dock=DockStyle.Fill };
   for (int i=0; i<100; i++) list.Items.Add("Item " + i);
-  form.Controls.Add(list);
-  var timer = new Timer { Interval=100 }; timer.Tick += delegate { File.WriteAllText(args[0], list.TopIndex.ToString()); }; timer.Start();
+  var send = new Button { Text="Send message", AccessibleName="Send message", Dock=DockStyle.Bottom };
+  send.Click += delegate { File.WriteAllText(args[0] + ".clicked", "clicked"); };
+  form.Controls.Add(list); form.Controls.Add(send);
+  var timer = new Timer { Interval=100 }; timer.Tick += delegate {
+    if (File.Exists(args[0] + ".focus")) { send.Focus(); if (send.Focused) File.WriteAllText(args[0] + ".focused", "focused"); }
+    File.WriteAllText(args[0], list.TopIndex.ToString());
+  }; timer.Start();
   form.Shown += delegate { Console.WriteLine("HANDLE=" + form.Handle.ToInt64()); Console.Out.Flush(); };
   Application.Run(form);
 } }`);
@@ -55,7 +60,13 @@ class Fixture { [STAThread] static void Main(string[] args) {
     let rejected = false;
     try { await runHelper({ ...job, backgroundControl: true, strictBackground: true }); } catch (error) { rejected = /foreground/.test(error.message); }
     if (!rejected) throw Error('Strict background scrolling was not rejected.');
-    console.log(JSON.stringify({ passed: true, scrollVerified: true, strictBackgroundRejected: true }));
+    fs.writeFileSync(position + '.focus', 'focus');
+    await waitFor(() => fs.existsSync(position + '.focused'), 'focused sensitive button');
+    let guarded = false;
+    try { await runHelper({ windowHandle: handle, width: 1000, height: 600, actions: [{ type: 'key', key: 'ENTER' }] }); }
+    catch (error) { guarded = /exact-action review/.test(error.message); }
+    if (!guarded || fs.existsSync(position + '.clicked')) throw Error('Sensitive keyboard activation was not blocked.');
+    console.log(JSON.stringify({ passed: true, scrollVerified: true, strictBackgroundRejected: true, sensitiveEnterBlocked: true }));
   } finally {
     if (fixture && fixture.exitCode === null) { const closed = once(fixture, 'close'); fixture.kill(); await closed; }
     if (path.dirname(path.resolve(dir)) === path.resolve(work)) fs.rmSync(dir, { recursive: true, force: true });

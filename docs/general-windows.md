@@ -39,3 +39,5 @@ For app-window tasks, **Use background app controls when supported** is on by de
 The catalog covers registered Start apps and Start Menu shortcuts. Portable apps can be selected with the executable chooser. Window titles may be ambiguous, so the user may need to select the correct window. Some applications expose limited accessibility information and require visual interaction. Elevated or protected Windows screens, disconnected remote sessions and apps without a usable visible interface may require manual control. External services require their configured connectors or a visible app session. Scold cannot guarantee every application or task will work.
 
 The existing review rules still apply to sensitive actions. Window handoffs are bounded to eight per task, and desktop execution uses checkpoints. Use Take control if an app needs a manual step.
+
+When Enter would activate a focused control with a recognized sensitive label, the native helper stops and asks Scold to use the named control so the exact-action review can run. Label recognition is limited and does not establish the behavior of every app or default button.

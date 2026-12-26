@@ -597,7 +597,9 @@ module.exports = function registerDesktop({ readSettings, modelKey, getWindows =
           type: 'warning', title: 'Confirm this desktop action',
           message: 'Allow this exact action once?',
           detail: 'App: ' + capture.name + '\nControl: ' + review.targetName + '\nAction: ' +
-            (review.actionType === 'uia_type' || review.actionType === 'type' ? 'enter text in this control' : 'activate this control') +
+            (review.actionType === 'uia_type' || review.actionType === 'type' ? 'enter text in this control' :
+              review.actionType === 'uia_select_text' ? 'select text in this control' :
+              review.actionType === 'uia_scroll' ? 'scroll this control ' + review.action.direction : 'activate this control') +
             '\nThis approval applies to this one action only.',
           buttons: ['Allow this action once', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true
         });
