@@ -137,13 +137,13 @@ function conversation({ wake = false, talking = () => false } = {}) {
   const sent = [], plans = [], timers = [], status = {};
   const context = vm.createContext({ console, Date, Math, Promise, ScoldVoiceTurns: turns, ScoldLocalCommands: require('../local-commands'),
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: id => { if (timers[id - 1]) timers[id - 1].fn = null; },
-    document: { querySelector: id => id === '#voice-wake' ? { checked: wake } : null }, $: () => status, $$: () => [], onlineVoiceSessions: new Map([['c', { talking: () => talking() }]]),
-    window: { fluffy: { warmModel() {}, cancelAgentTask() {}, planTask: async payload => { plans.push(payload.prompt); return {}; } } },
+    document: { querySelector: id => id === '#voice-wake' ? { checked: wake } : id === '#voice-conversation-status' ? status : null }, $: () => status, $$: () => [], onlineVoiceSessions: new Map([['c', { talking: () => talking() }]]),
+    window: { fluffy: { warmModel() {}, cancelAgentTask() {}, stopVoice: async () => {}, planTask: async payload => { plans.push(payload.prompt); return {}; } } },
     uncertainVoice: event => event.confidence < .7, reviewVoiceTranscript: async () => { sent.push('REVIEW'); }, activeAgentRun: null, activeScreenTask: null, isSubmittingTask: false,
-    nativeSpeaking: false, getActiveSpaceContext: () => '', sendTask: (text, prepared) => sent.push([text, !!prepared]), toast() {} });
+    nativeSpeaking: false, stopNativeSpeech() {}, getActiveSpaceContext: () => '', sendTask: (text, prepared) => sent.push([text, !!prepared]), toast() {} });
   vm.runInContext(read('voice-conversation.js') + "\nconversationVoice={id:'c',parts:[],previewId:'',preview:null};", context);
   const flush = async () => { for (const timer of timers.splice(0).sort((a, b) => a.ms - b.ms)) { timer.fn?.(); await 0; await 0; } };
-  return { sent, plans, timers, status, flush, say: (text, extra) => context.receiveConversationVoice({ id: 'c', type: 'final', text, ...extra }) };
+  return { sent, plans, timers, status, flush, run: code => vm.runInContext(code, context), say: (text, extra) => context.receiveConversationVoice({ id: 'c', type: 'final', text, ...extra }) };
 }
 test('planning starts in the pause after speech and that plan is reused', async () => {
   const voice = conversation();
@@ -167,4 +167,34 @@ test('with the wake phrase on, background talk starts nothing', async () => {
   await voice.flush(); assert.equal(voice.sent[0][0], 'summarise the notes from my last meeting');
   voice.say('Now email that summary to nobody yet');
   await voice.flush(); assert.equal(voice.sent.length, 2, 'follow-ups need no wake phrase');
+});
+
+test('Scold ignores its own voice even when the microphone mishears it', async () => {
+  const { soundsLike } = turns;
+  for (const heard of ['voice conversation is on', 'voice conversion is own', 'boys conversation is on', 'voice conversations'])
+    assert.equal(soundsLike(heard, 'Voice conversation is on.'), true, heard);
+  for (const heard of ['open the calculator', 'send it to Ali', 'what is on my calendar', 'yes'])
+    assert.equal(soundsLike(heard, 'Voice conversation is on.'), false, heard);
+  const voice = conversation();
+  voice.run("nativeSpeaking = true; var spoken = { text: 'I found three files in your folder.' }; trackSpokenText(spoken)");
+  voice.say('I found tree files in you folder'); voice.say('mumble', { confidence: .2 });
+  voice.run('nativeSpeaking = false; spoken.onend()');
+  voice.say('found three piles in your folder', { quietMs: 300 });
+  await voice.flush();
+  assert.deepEqual(voice.sent, []);
+  voice.say('Open the second one in Word'); await voice.flush();
+  assert.deepEqual(voice.sent.map(item => item[0]), ['Open the second one in Word']);
+});
+
+test('starting voice says nothing aloud, and a stop reason stays on screen', () => {
+  const voice = conversation();
+  voice.run("var spokenAloud = []; speakAgentReply = text => spokenAloud.push(text)");
+  voice.run("receiveConversationVoice({ id: 'c', type: 'ready' })");
+  assert.equal(voice.run('spokenAloud.length'), 0);
+  voice.run("receiveConversationVoice({ id: 'c', type: 'notice', message: 'say it again.' })");
+  assert.equal(voice.run('!!conversationVoice'), true);
+  voice.run("receiveConversationVoice({ id: 'c', type: 'error', message: 'Microphone disconnected.' })");
+  assert.equal(voice.run('conversationVoice'), null);
+  assert.match(voice.status.textContent, /Microphone disconnected/);
+  assert.equal(voice.status.hidden, false);
 });

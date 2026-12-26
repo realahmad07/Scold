@@ -265,6 +265,8 @@ function receiveLocalVoice(event) {
       target.dispatchEvent(new Event('input', { bubbles: true }));
     }
     session.indicator.textContent = 'Listening locally · Click the mic to stop';
+  } else if (event.type === 'notice') {
+    session.indicator.textContent = `Listening · ${event.message}`;
   } else if (event.type === 'error') {
     finishLocalDictation(false);
     setAgentMood('sad', 'Voice typing needs attention');

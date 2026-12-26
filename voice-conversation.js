@@ -6,6 +6,7 @@ let queuedVoiceCheckpoint = null;
 let spokenVoiceText = '';
 let spokenVoiceGeneration = 0;
 let lastVoiceProgress = 0;
+let spokenHistory = [];
 let voiceListenerInstalled = false;
 const voiceTextKey = text => String(text || '').toLowerCase().replace(/[\s.,!?]+/g, ' ').trim();
 function isVoiceStopCommand(text) {
@@ -15,14 +16,30 @@ function voiceConversationActive() { return !!conversationVoice; }
 function trackSpokenText(utterance) {
   const generation = ++spokenVoiceGeneration;
   spokenVoiceText = voiceTextKey(utterance.text);
+  const entry = { text: utterance.text, endedAt: null };
+  spokenHistory = [...spokenHistory, entry].slice(-12);
   utterance.onstart = () => {
     utterance.__scoldSpeechGeneration = ++spokenVoiceGeneration;
     spokenVoiceText = voiceTextKey(utterance.text);
   };
-  utterance.onend = utterance.onerror = () => { setTimeout(() => {
+  utterance.onend = utterance.onerror = () => { entry.endedAt ??= Date.now(); setTimeout(() => {
     const activeGeneration = utterance.__scoldSpeechGeneration || generation;
     if (activeGeneration === spokenVoiceGeneration) spokenVoiceText = '';
   }, 600); };
+}
+// What Scold was saying when this speech reached the microphone. Online
+// recognition answers later, so it reports how long ago the speech ended.
+function spokenAround(event) {
+  const speaking = nativeSpeaking || !!window.speechSynthesis?.speaking;
+  const timed = Number.isFinite(event.quietMs), heardAt = Date.now() - (timed ? event.quietMs : 0);
+  return spokenHistory.filter(entry => entry.endedAt === null ? speaking : heardAt <= entry.endedAt + (timed ? 700 : 1500));
+}
+function ownVoice(event, text) {
+  const spoken = spokenAround(event);
+  if (!spoken.length || globalThis.ScoldVoiceTurns?.approvalAnswer(text)) return false;
+  if (spoken.some(entry => globalThis.ScoldVoiceTurns?.soundsLike(text, entry.text))) return true;
+  // Unclear words heard over Scold's own voice are not worth a question.
+  return event.type === 'final' && !conversationVoice?.heldSpeech && typeof uncertainVoice === 'function' && uncertainVoice(event);
 }
 function voiceProgress(text) {
   if (!conversationVoice || nativeSpeaking || window.speechSynthesis?.speaking || Date.now() - lastVoiceProgress < 15000) return;
@@ -44,7 +61,7 @@ function cancelVoicePreview(session) {
   if (session.previewId) window.fluffy.cancelAgentTask(session.previewId);
   session.previewId = ''; session.preview = null;
 }
-function stopVoiceConversation() {
+function stopVoiceConversation(reason = '') {
   const session = conversationVoice;
   if (!session) return;
   conversationVoice = null;
@@ -60,7 +77,8 @@ function stopVoiceConversation() {
   document.querySelector('#mic')?.classList.remove('listening');
   const status = document.querySelector('#voice-conversation-status');
   if (button) { button.textContent = 'Start voice conversation'; button.setAttribute('aria-pressed', 'false'); }
-  if (status) { status.hidden = true; status.textContent = ''; }
+  // Keep the reason on screen when voice stops by itself.
+  if (status) { status.hidden = !reason; status.textContent = reason; }
 }
 function prepareVoicePreview(session, text, delay = 700) {
   const key = voiceTextKey(text);
@@ -132,7 +150,6 @@ function receiveConversationVoice(event) {
   const status = $('#voice-conversation-status');
   if (event.type === 'ready') {
     status.textContent = 'Listening · speak or type at any time';
-    if (!session.greeted) { session.greeted = true; speakAgentReply('Voice conversation is on.', true); }
     return;
   }
   if (event.type === 'recovering') {
@@ -140,9 +157,11 @@ function receiveConversationVoice(event) {
     status.textContent = 'Reconnecting microphone · attempt ' + event.attempt + ' of 3';
     return;
   }
+  if (event.type === 'notice') { status.textContent = 'Listening · ' + event.message; return; }
   if (event.type === 'error' || event.type === 'ended') {
-    stopVoiceConversation();
-    if (event.type === 'error') toast(event.message || 'Voice recognition stopped.');
+    const reason = event.message || 'Voice recognition stopped.';
+    stopVoiceConversation('Voice stopped · ' + reason);
+    if (event.type === 'error') toast(reason);
     return;
   }
   if (!['partial', 'final'].includes(event.type)) return;
@@ -152,6 +171,7 @@ function receiveConversationVoice(event) {
   const stoppingActiveTask = isVoiceStopCommand(text) && (activeAgentRun || activeScreenTask || isSubmittingTask);
   if (stoppingActiveTask && session.pendingReview && typeof voiceReviewFinish === 'function') voiceReviewFinish(null);
   if (!key || (!stoppingActiveTask && spokenVoiceText && (spokenVoiceText.includes(key) || key.includes(spokenVoiceText)))) return;
+  if (!stoppingActiveTask && ownVoice(event, text)) return;
   if (session.pendingReview && !stoppingActiveTask) return;
   if (!stoppingActiveTask && document.querySelector('#voice-wake')?.checked) {
     // Background talk must not start, redirect or question anything.
@@ -281,6 +301,7 @@ function toggleVoiceConversation() {
   const options = { id, language: typeof speechLanguage === 'function' ? speechLanguage() : navigator.language || 'en-US', continuous: true };
   (typeof startSelectedVoice === 'function' ? startSelectedVoice(options) : window.fluffy.startVoice(options)).catch(error => {
     if (conversationVoice?.id !== id) return;
-    stopVoiceConversation(); toast(error.message || 'Voice conversation could not start.');
+    const reason = error.message || 'Voice conversation could not start.';
+    stopVoiceConversation('Voice stopped · ' + reason); toast(reason);
   });
 }
