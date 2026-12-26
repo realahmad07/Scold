@@ -236,6 +236,17 @@
     await refresh(); renderMeetings(await window.fluffy.meetings('status')); status(''); el('agent-tools-dialog').showModal();
   });
   el('agent-tools-close').onclick = () => el('agent-tools-dialog').close();
+  async function openConnectors() {
+    if (el('agent-tools-dialog').open) el('agent-tools-dialog').close();
+    el('connectors-dialog').showModal();
+    el('connector-status').textContent = 'Checking saved connections…';
+    try { configuredConnectors = await window.fluffy.connectors('list'); showConnectorStatus(); }
+    catch (error) { el('connector-status').textContent = error.message || 'Could not load connections.'; }
+  }
+  el('connectors-open').onclick = openConnectors;
+  el('connectors-open-tools').onclick = openConnectors;
+  el('connectors-close').onclick = () => el('connectors-dialog').close();
+  el('connectors-dialog').addEventListener('close', () => { el('connector-token').value = ''; });
   el('memory-form').onsubmit = handle(async () => {
     await api('save', 'memory', { id: editingMemory, text: el('memory-text').value, kind: el('memory-kind').value,
       scope: el('memory-scope').value, label: el('memory-label').value, enabled: editingMemoryEnabled });

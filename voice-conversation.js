@@ -25,7 +25,7 @@ function trackSpokenText(utterance) {
   }, 600); };
 }
 function voiceProgress(text) {
-  if (!conversationVoice || window.speechSynthesis?.speaking || Date.now() - lastVoiceProgress < 15000) return;
+  if (!conversationVoice || nativeSpeaking || window.speechSynthesis?.speaking || Date.now() - lastVoiceProgress < 15000) return;
   lastVoiceProgress = Date.now();
   speakAgentReply(String(text).slice(0, 160), true);
 }
@@ -43,6 +43,8 @@ function stopVoiceConversation() {
   if (typeof cancelStreamingAgentReply === 'function') cancelStreamingAgentReply();
   else window.speechSynthesis?.cancel();
   const button = document.querySelector('#voice-conversation');
+  document.querySelector('#mic')?.setAttribute('aria-pressed', 'false');
+  document.querySelector('#mic')?.classList.remove('listening');
   const status = document.querySelector('#voice-conversation-status');
   if (button) { button.textContent = 'Start voice conversation'; button.setAttribute('aria-pressed', 'false'); }
   if (status) { status.hidden = true; status.textContent = ''; }
@@ -113,7 +115,11 @@ function receiveConversationVoice(event) {
   const session = conversationVoice;
   if (!session || event.id !== session.id) return;
   const status = $('#voice-conversation-status');
-  if (event.type === 'ready') { status.textContent = 'Listening · speak or type at any time'; return; }
+  if (event.type === 'ready') {
+    status.textContent = 'Listening · speak or type at any time';
+    if (!session.greeted) { session.greeted = true; speakAgentReply('Voice conversation is on.', true); }
+    return;
+  }
   if (event.type === 'recovering') {
     clearTimeout(session.finalTimer); cancelVoicePreview(session); session.parts = [];
     status.textContent = 'Reconnecting microphone · attempt ' + event.attempt + ' of 3';
@@ -140,13 +146,13 @@ function receiveConversationVoice(event) {
       routeVoiceDirection(text); return;
     }
   } else session.lastPartialStop = '';
-  if (window.speechSynthesis?.speaking) {
+  if (nativeSpeaking || window.speechSynthesis?.speaking) {
     // A stable partial can interrupt speech before the final transcript arrives.
     // Task directions still wait for the final transcript.
     const stable = event.type === 'final' || isVoiceStopCommand(text) ||
       (key.length >= 4 && session.lastBargeIn === key);
     session.lastBargeIn = key;
-    if (stable) { window.speechSynthesis.cancel(); status.textContent = 'Listening · Speech interrupted'; }
+    if (stable) { window.speechSynthesis?.cancel(); stopNativeSpeech(); status.textContent = 'Listening · Speech interrupted'; }
   } else session.lastBargeIn = '';
   // A final stop command should interrupt work without waiting for the normal
   // sentence-completion delay. Partial recognition can still change.
@@ -191,6 +197,7 @@ function toggleVoiceConversation() {
   const id = 'conversation-' + Date.now() + '-' + Math.random().toString(36).slice(2);
   conversationVoice = { id, parts: [], previewId: '', preview: null };
   const button = $('#voice-conversation'), status = $('#voice-conversation-status');
+  $('#mic').setAttribute('aria-pressed', 'true'); $('#mic').classList.add('listening');
   button.textContent = 'Stop voice conversation'; button.setAttribute('aria-pressed', 'true');
   status.hidden = false; status.textContent = 'Starting continuous voice…';
   window.fluffy.startVoice({ id, language: navigator.language || 'en-US', continuous: true }).catch(error => {

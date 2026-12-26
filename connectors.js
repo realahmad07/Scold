@@ -171,14 +171,14 @@ function registerConnectors(directory, openExternal = async () => {}, meetingSet
   });
   ipcMain.handle('fluffy:connectors:list', () => names.filter(name => keys.configured(name)));
   ipcMain.handle('fluffy:connectors:save', async (_event, name, token) => { await keys.save(name, token); return true; });
-  ipcMain.handle('fluffy:connectors:run', async (event, name, action, args, taskId) => {
+  ipcMain.handle('fluffy:connectors:run', async (event, name, action, args, taskId, mode) => {
     const request = connectorRequest(name, action, args);
     const key = action === 'write' ? writeKey(event, taskId) : '';
     const controller = key ? new AbortController() : null;
     if (key && pendingWrites.has(key)) throw new Error('A connector action is already pending for this task.');
     if (key) pendingWrites.set(key, controller);
     try {
-    if (action === 'write') {
+    if (action === 'write' && !(key && mode === 'act')) {
       const preview = connectorWritePreview(name, args);
       const options = { type: 'warning', title: 'Confirm connector action', message: preview.action + ' using ' + name + '?',
         detail: preview.fields, buttons: ['Cancel', 'Confirm action'], defaultId: 0, cancelId: 0, noLink: true };

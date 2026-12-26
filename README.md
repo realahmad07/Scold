@@ -23,6 +23,25 @@ Scold is an open-source, local-first Windows desktop agent with a floating cloud
 | Open apps and work in a selected window or display | Search, read pages, use tabs, and play media | Read files and create or edit Office documents | Dictate, talk continuously, stop, and redirect |
 
 > **Download Scold for Windows:** [Get the latest installer](https://github.com/realahmad07/Scold/releases/latest/download/Scold-Setup.exe)
+## Scold at a glance
+
+Scold is a Windows desktop AI agent with a floating cloud companion. Type or speak a task, choose a control mode, and follow progress in the chat.
+
+| Work | What Scold can do |
+| --- | --- |
+| **Windows** | Operate a selected app window or display using accessibility labels, screenshots, mouse and keyboard actions. |
+| **Browser** | Search, navigate, read pages, manage tabs and verify media playback in managed Chrome or Edge sessions. |
+| **Files & Office** | Read supported files, create editable documents, slides and spreadsheets, and edit open Word, Excel and PowerPoint files. |
+| **Voice** | Start a spoken conversation from the microphone, hear replies, interrupt or redirect work, or dictate into the composer. |
+| **Connectors** | Connect Gmail, Calendar, Drive, Outlook, OneDrive, Teams, Slack, Notion, Dropbox and Meet transcript access using service tokens. |
+| **Workflows** | Save reusable skills, manage local Spaces and memory, resume checkpoints and inspect task results. |
+| **Research & planning** | Gather sources, plan multi-step tasks, verify outcomes and recover from failed steps. |
+| **Cloud & extensions** | Optionally configure scheduled Google Apps Script tasks, parallel read workers, hosted browser workers and the local MCP bridge. |
+
+**Act and report** runs requested steps without repeated in-app approval prompts. **Ask first** requests reviews and **Plan only** prepares a plan. Desktop access still needs a selected target. Windows permissions, unavailable access and blocked credential entry can require intervention.
+
+Start with [Windows installation](#install-on-windows), [Try a task](#try-a-task), or the detailed [capability guide](#what-it-does). See [privacy](docs/privacy.md) for data handling.
+
 ## Install on Windows
 
 Download and run the NSIS installer from [Releases](https://github.com/realahmad07/Scold/releases/latest). For a newer commit, open its [Windows build workflow](https://github.com/realahmad07/Scold/actions/workflows/windows-release.yml) and download the `Scold-Windows-<commit>` artifact from a successful run. Artifacts expire after 14 days and require a GitHub sign-in. The installer may be unsigned. See [Windows releases](docs/releases.md) for details.
@@ -37,8 +56,8 @@ See [performance and decision quality](docs/performance.md) for measured benchma
 - Keep up to 20 local Spaces with separate conversations and user-authored project instructions/context.
 - Revisit a recent-activity rail and local conversation archives. Stop active work with the in-chat control, tray menu, or Ctrl+Shift+Backspace.
 - Customize the floating companion with a local PNG, GIF, or WebP image, choose its size, and control motion and status labels in Settings.
-- Dictate locally with an installed Windows speech recognizer and optionally hear replies through a local voice.
-- Start **Voice conversation** from the task settings menu for continuous listening, spoken progress, and sentence-by-sentence replies when the provider streams text. Type in the same conversation at any time. Stable interim transcripts may be sent to the configured model for planning. Actions wait for the final utterance.
+- Dictate locally with an installed Windows speech recognizer and hear replies through a local voice or Windows speech output.
+- Click the microphone or start **Voice conversation** from task settings for continuous listening, spoken progress, and sentence-by-sentence replies when the provider streams text. Type in the same conversation at any time. Stable interim transcripts may be sent to the configured model for planning. Actions wait for the final utterance.
 - Choose Groq, OpenAI, Anthropic, Gemini, an OpenAI-compatible endpoint, or a local model. New installations default to Groq Qwen 3.8 27B. API keys are stored separately using Windows secure storage. Transient provider errors use bounded backoff.
 - Scold plans with the main model by default. In Settings, optionally choose fast, complex-task and vision models. Desktop completion is checked in a separate request against the current observation. Tool workflows check recorded results before accepting a final reply. See [Agent decisions and verification](docs/agent-execution.md).
 - Run longer adaptive workflows in resumable planning sessions. The model selects the next tool or desktop interaction based on the goal and observed results. Long tasks continue through saved checkpoints; desktop tasks save the goal, target display/window, progress, and pending directions locally. They can resume after an app restart. Voice redirects keep the original goal and task mode, carry forward saved observations and the action ledger, and inspect interrupted work before continuing.
@@ -56,13 +75,13 @@ See [performance and decision quality](docs/performance.md) for measured benchma
 - Ask the agent to choose a local file or folder, read supported documents, open an app or web page, and work through a multi-step plan.
 - Create editable documents, presentations, and spreadsheets in the conversation. Save them as Word, PDF, text, Markdown, PowerPoint, or Excel files as appropriate.
 - Choose a working folder and ask the agent to create files there. It can also propose replacements for text, Markdown, CSV, and JSON files for your approval.
-- Connect to an open Word, Excel, or PowerPoint file. Preview text, approve edits in the conversation, and save the file when ready.
+- Connect to an open Word, Excel, or PowerPoint file. Select the file and choose the task mode to control whether edits require review.
 - Create a chart in an open Excel workbook from a selected range. Preview the source range and chart details; Scold checks that the source data has not changed before it applies the chart, then verifies the chart title and series.
 - Create an Excel PivotTable from a bounded source range using one row field and up to four sum, count, average, minimum, or maximum values. Scold checks source headers, numeric values, and a blank reserved output area before applying and verifying it.
 - Copy text to the Windows clipboard or use clipboard text as the starting point for a task.
-- Choose Ask first, Act and report, or Plan only. The configured model makes a fresh decision for every request: answer in chat, use connected tools, or operate the Windows desktop. Screen previews require approval before sharing by default. You can allow fresh previews of the same selected target for one task and revoke that permission while it runs. Scold can be stopped, redirected, paused for manual takeover, and resumed. In Act and report mode, detected high-impact controls such as Send or Delete get a one-action confirmation. Detected password, access-code, and secret-key fields are blocked. If a sensitive target cannot be identified or has changed, Scold pauses for you to handle it.
+- Choose Ask first, Act and report, or Plan only. The configured model makes a fresh decision for every request: answer in chat, use connected tools, or operate the Windows desktop. Act and report shares fresh previews of the selected target automatically for the task. Ask first offers preview review and optional task-scoped sharing. Scold can be stopped, redirected, paused for manual takeover, and resumed. Act and report skips repeated in-app action confirmations for requested work. Detected password, access-code, and secret-key fields are blocked. If a sensitive target cannot be identified or has changed, Scold pauses for you to handle it.
 - Save local preferences and reusable skills, export or import skills as JSON, resume task checkpoints, and inspect bounded provider request measurements from **Agent memory and tasks**.
-- Connect Codex, Claude Code, Cursor, or another MCP client to Scold's authenticated local stdio host. Submit and track tasks, cancel work, run saved workflows, search installed apps, and list open windows. Actions run in Scold's visible task runner and retain its approval and screen-sharing checks. See [MCP setup](docs/mcp.md).
+- Connect Codex, Claude Code, Cursor, or another MCP client to Scold's authenticated local stdio host. Submit and track tasks, cancel work, run saved workflows, search installed apps, and list open windows. Actions run in Scold's visible task runner and follow the selected task mode and target scope. See [MCP setup](docs/mcp.md).
 - Use Gmail, Google Calendar, Google Meet transcripts, Google Drive, Outlook, OneDrive, Teams, Slack, Notion and Dropbox from the connector panel. Google connectors can read data, create drafts, events and text files. Bring a service access token with the required permissions and use the connection test. Expired tokens need to be replaced.
 - Monitor upcoming Teams, Zoom and Meet links from connected calendars. Choose which Google Calendar or Outlook calendars Scold checks, then select **Open meeting** during its join window to launch the link. Scold does not yet join or speak as an AI participant. See [Meeting assistant](docs/meeting-assistant.md).
 - Look up a Google Meet space by meeting code, check whether a conference is active, and list participant metadata for an active conference. Scold also retrieves available conference records and transcript entries when your token has the required Meet scope. Transcript text is shown for review before it is shared with the configured model. Meet REST metadata does not provide live audio.
@@ -99,9 +118,9 @@ The optional fast decision and vision verifier model names must be available thr
 
 Open **Settings** and expand **Corner companion appearance** to choose an image or restore the built-in cloud. Drag the handle beneath the cloud to move it. The app remembers its position and appearance on this PC.
 
-Use **Ctrl+Shift+Space** to open the chat, **Ctrl+Shift+D** to start or stop dictation, **Ctrl+Shift+Backspace** to stop the current task, and **Ctrl+K** to start a new chat. Click the microphone to toggle it too. If Windows speech recognition is unavailable, use **Win+H** in the text field.
+Use **Ctrl+Shift+Space** to open the chat, **Ctrl+Shift+D** to start or stop dictation, **Ctrl+Shift+Backspace** to stop the current task, and **Ctrl+K** to start a new chat. Click the microphone to start or stop voice conversation. If Windows speech recognition is unavailable, use **Win+H** in the text field.
 
-For continuous conversation, open the composer settings and select **Start voice conversation**. Say “stop” to stop work or give a new direction while a task runs. Select **Stop voice conversation** to turn off listening. Windows speech recognition and a matching local speech voice are required. Interim planning can use model quota, and speaker echo may affect recognition. A preview plan never runs before the final transcript matches it.
+For continuous conversation, click the microphone or select **Start voice conversation** in task settings. Say “stop” to stop work or give a new direction while a task runs. Select **Stop voice conversation** to turn off listening. Windows speech recognition and a matching local speech voice are required. Interim planning can use model quota, and speaker echo may affect recognition. A preview plan never runs before the final transcript matches it.
 
 If the Windows recognizer stops unexpectedly, continuous voice tries to reconnect to the default microphone up to three times. The voice status shows each attempt. Unfinished speech is discarded during reconnection.
 
@@ -240,13 +259,13 @@ The [workflow guide](docs/workflows.md) covers task modes, file selection, expor
 
 The included adapters support OpenAI, Anthropic, Google Gemini, Groq, OpenRouter and other OpenAI-compatible endpoints, plus local OpenAI-compatible servers such as Ollama. Choose **Groq** in Settings to save a Groq API key (stored separately and encrypted by Windows secure storage). Its default model is `qwen/qwen3.8-27b`, which supports text, images and tool use; model access and limits depend on your Groq account. Leave the key field blank to keep the saved key.
 
-Conversation text is sent to the configured provider when planning. Selected file or folder content is shown before it is sent. On-screen control can capture the chosen app window or entire display for local preview and sends each fresh preview only after you approve it. Scold hides its own chat and corner companion during full-display capture/actions so they do not obstruct the target app. Speech recognition runs locally, and its resulting text becomes part of the conversation when you send it. Conversations and archives are stored in the local `chats.sqlite` database. Existing chat history migrates from renderer storage on first launch. Editable artifacts remain local to the app.
+Conversation text is sent to the configured provider when planning. In Ask first mode, selected file or folder content is shown before it is sent. On-screen control can capture the chosen app window or entire display for local preview and sends fresh previews automatically in Act and report or after review in Ask first. Scold hides its own chat and corner companion during full-display capture/actions so they do not obstruct the target app. Speech recognition runs locally, and its resulting text becomes part of the conversation when you send it. Conversations and archives are stored in the local `chats.sqlite` database. Existing chat history migrates from renderer storage on first launch. Editable artifacts remain local to the app.
 
 The local connector reads text, Markdown, CSV, JSON, Word, text-based PDF, and Excel files up to 15 MB. Scanned PDFs need OCR outside the app. Browser automation reads pages from a dedicated Chrome or Edge profile and can interact with visible links, buttons and safe text fields. Page content is shown for local review before it is sent to the configured model. Passwords, payment details and one-time codes are not entered by browser automation. The optional cloud runner includes Google Drive and Calendar connectors. The Windows connector hub supports Outlook, OneDrive, Teams, Slack, Notion and Dropbox using user supplied account tokens.
 
-Folder output supports new DOCX, PDF, TXT, Markdown, PPTX, and XLSX artifacts. Text, Markdown, CSV, and JSON files can be created or replaced after reviewing the proposed content. Replacing an existing file always requires approval. Clipboard text is shown for approval before it is sent to the model.
+Folder output supports new DOCX, PDF, TXT, Markdown, PPTX, and XLSX artifacts. Text, Markdown, CSV, and JSON files can be created or replaced after reviewing the proposed content. File replacement and clipboard sharing follow the selected task mode.
 
-The Office connector uses locally running desktop Office applications. Choose an open file and review its text before sending it to a model. Word supports appending and replacing unique text, Excel supports updating cells, formulas, charts, and PivotTables from bounded ranges, and PowerPoint supports appending slides. Edits require approval and stay in the open application until you explicitly save. See [Office workflows](docs/workflows.md#work-with-open-office-files) for local commands and limits.
+The Office connector uses locally running desktop Office applications. Choose an open file and review its text before sending it to a model. Word supports appending and replacing unique text, Excel supports updating cells, formulas, charts, and PivotTables from bounded ranges, and PowerPoint supports appending slides. Edits follow the selected task mode and stay in the open application until saved. See [Office workflows](docs/workflows.md#work-with-open-office-files) for local commands and limits.
 
 ## Build for Windows
 

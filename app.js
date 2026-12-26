@@ -11,7 +11,19 @@ function toast(message) {
   const element = $('#toast'); element.textContent = message; element.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => element.classList.remove('show'), 3000);
 }
-function setAgentMood(mood, label) { window.fluffy.setMascotState(mood, label); }
+function setAgentMood(mood, label) {
+  const status = $('#workspace-status');
+  if (status) {
+    const names = { idle: 'Ready', happy: 'Ready', thinking: 'Thinking', planning: 'Planning',
+      waiting: 'Waiting', working: 'Working', analyzing: 'Analyzing', reading: 'Reading',
+      researching: 'Researching', writing: 'Writing', listening: 'Listening', paused: 'Paused', sad: 'Needs attention' };
+    const name = names[mood] || 'Working';
+    if (status.querySelector('b').textContent !== name) status.querySelector('b').textContent = name;
+    status.title = label || name;
+    status.dataset.mood = mood;
+  }
+  window.fluffy.setMascotState(mood, label);
+}
 function addMessage(role, text) {
   if (role === 'user') $('#welcome-panel')?.classList.add('hidden');
   const node = document.createElement('div');
@@ -290,7 +302,9 @@ function initializeWindowControls() {
   const agent = $('.agent');
   const sidebar = $('#sidebar');
   const toggle = $('#sidebar-toggle');
-  setSidebarOpen(!agent.classList.contains('sidebar-collapsed'));
+  const wideWorkspace = window.matchMedia('(min-width: 851px)');
+  setSidebarOpen(wideWorkspace.matches);
+  wideWorkspace.addEventListener('change', event => setSidebarOpen(event.matches));
 
   toggle.addEventListener('click', event => {
     event.preventDefault();
@@ -393,6 +407,10 @@ async function sendTask(text, voicePlan = null, resumeCheckpoint = null) {
 
 async function startDesktopRoute(text, answer, mode, decisionSummary = '', options = {}) {
   const method = $('#task-method'), panel = $('#screen-panel'), select = $('#screen-window-select');
+  const chosenTarget = options.resumeTask ? '' : selectedDesktopTargetByUser;
+  selectedDesktopTargetByUser = '';
+  desktopScope = null;
+  updateScopeButtons();
   method.value = 'screen'; panel.hidden = false;
   await refreshWindows();
   if (isSubmittingTask && submissionCancelled) {
@@ -402,11 +420,14 @@ async function startDesktopRoute(text, answer, mode, decisionSummary = '', optio
   if (options.mcpTaskId) void window.fluffy.updateMcpTask({ taskId: options.mcpTaskId,
     status: 'waiting_for_approval', result: 'Waiting for you to choose an app window or display in Scold.' }).catch(() => {});
   const choices = [...select.options].map(option => ({ id: option.value, name: option.textContent }));
-  select.value = globalThis.ScoldWindowTargets?.suggestWindow(choices, targetApp) || '';
+  const validChosenTarget = chosenTarget && choices.some(choice => choice.id === chosenTarget);
+  select.value = validChosenTarget ? chosenTarget
+    : globalThis.ScoldWindowTargets?.suggestWindow(choices, targetApp) || '';
+  if (mode === 'act' && !validChosenTarget) select.value = '';
   answer.replaceChildren();
   const note = document.createElement('p');
   note.textContent = (decisionSummary ? decisionSummary + ' ' : '') +
-    (targetApp ? 'Select the window for ' + targetApp + ' and start the desktop task.' :
+    (targetApp ? 'Select the window for ' + targetApp + (mode === 'act' ? ' to start automatically.' : ' and start the desktop task.') :
       'Choose the display or app window Scold should control.');
   const refresh = document.createElement('button'); refresh.type = 'button'; refresh.className = 'secondary-button';
   refresh.textContent = 'Refresh desktop targets';
@@ -416,6 +437,7 @@ async function startDesktopRoute(text, answer, mode, decisionSummary = '', optio
   let contextChoice = null;
   start.onclick = async () => {
     if (!select.value) { toast('Choose a display or app window first.'); select.focus(); return; }
+    select.onchange = null;
     start.disabled = true;
     if (options.resumeTask) {
       if (contextChoice && !contextChoice.checked) {
@@ -451,7 +473,7 @@ async function startDesktopRoute(text, answer, mode, decisionSummary = '', optio
           await new Promise(resolve => setTimeout(resolve, 750)); await refreshWindows();
           const items = [...select.options].map(option => ({id:option.value,name:option.textContent}));
           const suggested = globalThis.ScoldWindowTargets?.suggestWindow(items,targetApp);
-          if (suggested) { select.value = suggested; break; }
+          if (suggested) { if (mode !== 'act') select.value = suggested; break; }
         }
       } catch (error) { note.textContent = error.message || 'The application could not be opened.'; }
       finally { open.disabled = false; }
@@ -463,20 +485,51 @@ async function startDesktopRoute(text, answer, mode, decisionSummary = '', optio
     stop.onclick = () => { options.resumeTask.stopped = true; finishScreenTask(options.resumeTask, 'Task stopped at the window handoff.'); };
     answer.append(stop);
   }
-  answer.append(start); select.focus();
+  if (mode === 'act') {
+    select.onchange = () => { if (select.value) void start.onclick(); };
+    if (validChosenTarget && select.value) queueMicrotask(() => { void start.onclick(); });
+  } else answer.append(start);
+  select.focus();
 }
+let desktopScope = null;
+let desktopRefreshSequence = 0;
+let selectedDesktopTargetByUser = '';
+$('#screen-window-select').addEventListener('change', event => { selectedDesktopTargetByUser = event.target.value; });
+function updateScopeButtons() {
+  $('#scope-window').setAttribute('aria-pressed', String(desktopScope === 'window'));
+  $('#scope-display').setAttribute('aria-pressed', String(desktopScope === 'display'));
+}
+function chooseDesktopScope(scope) {
+  selectedDesktopTargetByUser = '';
+  desktopScope = scope;
+  updateScopeButtons();
+  $('#task-method').value = 'screen';
+  $('#screen-panel').hidden = false;
+  void refreshWindows();
+}
+$('#scope-window').onclick = () => chooseDesktopScope('window');
+$('#scope-display').onclick = () => chooseDesktopScope('display');
+$('#screen-panel-close').onclick = () => {
+  if (activeScreenTask) { toast('Stop the desktop task before closing these controls.'); return; }
+  $('#task-method').value = 'tools';
+  $('#task-method').dispatchEvent(new Event('change'));
+};
 async function refreshWindows() {
+  const sequence = ++desktopRefreshSequence;
   const select = $('#screen-window-select'), previous = select.value;
   const status = $('#screen-target-status');
   try {
     const targets = await window.fluffy.listDesktopTargets();
-    const options = [new Option('Choose an entire display (full screen) or one app window…', '')];
-    if (targets.displays?.length) {
+    if (sequence !== desktopRefreshSequence) return;
+    const prompt = desktopScope === 'window' ? 'Choose an open app window…'
+      : desktopScope === 'display' ? 'Choose an entire display…' : 'Choose an entire display (full screen) or one app window…';
+    const options = [new Option(prompt, '')];
+    if (desktopScope !== 'window' && targets.displays?.length) {
       const group = document.createElement('optgroup'); group.label = 'Full screen · entire display';
       targets.displays.forEach(item => group.append(new Option(item.name, 'screen:' + item.displayId)));
       options.push(group);
     }
-    if (targets.windows?.length) {
+    if (desktopScope !== 'display' && targets.windows?.length) {
       const group = document.createElement('optgroup'); group.label = 'App window · one app';
       targets.windows.forEach(item => group.append(new Option(item.name, item.id)));
       options.push(group);
@@ -488,7 +541,11 @@ async function refreshWindows() {
     const windowCount = targets.windows?.length || 0;
     const unmappedCount = targets.unmappedDisplays || 0;
     if (status) {
-      if (displayCount) {
+      if (desktopScope === 'window') {
+        status.textContent = windowCount ? 'Choose the app window Scold may view and control.' : 'No app windows found. Open an app and refresh.';
+      } else if (desktopScope === 'display') {
+        status.textContent = displayCount ? 'Choose the display Scold may view and control across apps.' : 'No display could be safely matched. Refresh or choose a window.';
+      } else if (displayCount) {
         status.textContent = 'Full-screen control is available for ' + displayCount +
           ' display' + (displayCount === 1 ? '' : 's') + '. Choose an entire display to work across apps.' +
           (unmappedCount ? ' ' + unmappedCount + ' additional screen source(s) could not be matched safely.' : '');
@@ -502,11 +559,15 @@ async function refreshWindows() {
     }
     if (!displayCount && !windowCount && !unmappedCount) toast('No displays or app windows were found.');
   } catch (error) {
+    if (sequence !== desktopRefreshSequence) return;
     if (status) status.textContent = error.message || 'Desktop targets could not be refreshed.';
     toast(error.message);
   }
 }
 $('#task-method').onchange = () => {
+  selectedDesktopTargetByUser = '';
+  desktopScope = null;
+  updateScopeButtons();
   const screen = $('#task-method').value === 'screen';
   $('#screen-panel').hidden = !screen;
   if (screen) refreshWindows(); else stopScreenTaskOnNavigation();
@@ -530,7 +591,8 @@ $('#agent-form').addEventListener('submit', event => {
   input.style.height = '';
   saveComposerDraft('');
 });
-$('#mic').onclick = event => toggleLocalDictation(event.currentTarget, $('#agent-input'));
+$('#mic').onclick = () => activeLocalDictation ? finishLocalDictation() : toggleVoiceConversation();
+$('#voice-dictation').onclick = () => toggleLocalDictation($('#mic'), $('#agent-input'));
 $('#voice-conversation').onclick = toggleVoiceConversation;
 $('#read-reply').onclick = readLastAgentReply;
 // The frameless chat controls are wired in initializeChatChrome().

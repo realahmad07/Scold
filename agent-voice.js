@@ -1,5 +1,27 @@
 let speakReplies = false;
 let streamedReply = null;
+let nativeSpeaking = false;
+let nativeSpeechGeneration = 0;
+
+function stopNativeSpeech() {
+  if (!nativeSpeaking) return;
+  nativeSpeaking = false;
+  nativeSpeechGeneration++;
+  window.fluffy?.stopSpeech?.().catch(() => {});
+}
+function speakNativeReply(text) {
+  if (!window.fluffy?.speakText) { toast('Windows speech output is unavailable.'); return; }
+  const generation = ++nativeSpeechGeneration;
+  const utterance = { text: String(text).slice(0, 8000) };
+  if (typeof trackSpokenText === 'function') trackSpokenText(utterance);
+  nativeSpeaking = true;
+  window.fluffy.speakText(utterance.text).catch(() => {
+    if (generation === nativeSpeechGeneration) toast('Windows speech output could not start. Check your default audio device.');
+  }).finally(() => {
+    if (generation === nativeSpeechGeneration) nativeSpeaking = false;
+    utterance.onend?.();
+  });
+}
 
 async function loadVoicePreferences() {
   if (!window.fluffy) return;
@@ -11,7 +33,12 @@ function speakAgentReply(text, force = false) {
   if ((!speakReplies && !force) || !text) return;
   const synthesis = window.speechSynthesis;
   const voice = synthesis?.getVoices().find(item => item.localService && item.lang.toLowerCase().startsWith((navigator.language || 'en').slice(0, 2).toLowerCase()));
-  if (!voice) { if (force) toast('No matching local voice is available on this PC.'); return; }
+  if (!voice || typeof SpeechSynthesisUtterance !== 'function') {
+    synthesis?.cancel();
+    speakNativeReply(text);
+    return;
+  }
+  stopNativeSpeech();
   synthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(String(text).slice(0, 8000));
   utterance.voice = voice;
@@ -88,9 +115,11 @@ function deliverAgentReply(taskId, text) {
 function cancelStreamingAgentReply(taskId = '') {
   if (streamedReply && (!taskId || streamedReply.taskId === String(taskId))) streamedReply = null;
   window.speechSynthesis?.cancel();
+  stopNativeSpeech();
 }
 
 function readLastAgentReply() {
+  if (nativeSpeaking) { stopNativeSpeech(); return; }
   if (window.speechSynthesis?.speaking) { window.speechSynthesis.cancel(); return; }
   const messages = $$('#agent-thread .assistant-message');
   speakAgentReply(messages.at(-1)?.textContent, true);

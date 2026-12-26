@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="agent.css">
   <link rel="stylesheet" href="workspace-refresh.css">
+  <link rel="stylesheet" href="workspace-layout.css">
 </head>
 <body class="app-body">
   <main class="agent sidebar-collapsed" aria-label="Fluffy Scold chat">
@@ -32,6 +33,7 @@
 
         <div class="sidebar-footer">
           <button id="history-open" type="button"><span>◷</span> Conversation history</button>
+          <button id="connectors-open" type="button"><span>↗</span> Connectors</button>
           <button id="settings-open" type="button"><span>⚙</span> Settings</button>
           <button id="agent-tools-open" type="button"><span>◷</span> Agent memory and tasks</button>
           <div class="sidebar-identity">
@@ -52,16 +54,15 @@
               <img src="assets/fluffy-icon.png" alt="">
               <div><strong>Scold</strong><small id="header-space-label">Personal space</small></div>
             </div>
-            <span class="connection-pill"><span></span> Ready</span>
+            <span class="connection-pill" id="workspace-status" role="status"><span></span><b>Ready</b></span>
           </div>
         </header>
 
         <div class="thread-stage">
           <div class="welcome-panel" id="welcome-panel">
             <div class="welcome-orb"><img src="assets/fluffy-icon.png" alt=""></div>
-            <p class="eyebrow">SCOLD DESKTOP WORKSPACE</p>
-            <h1>What would you like to work on?</h1>
-            <p class="welcome-copy">Ask a question or hand off work across your apps. You stay in control of important actions.</p>
+            <h1>What can I help you with?</h1>
+            <p class="welcome-copy">Ask a question, work with a file, or let Scold help on your screen.</p>
             <div id="setup-hint" hidden><button type="button" id="setup-open">Set up your AI provider</button>
               <small>Choose a provider, paste its API key, save settings, then test the provider.</small></div>
             <div class="suggestion-grid">
@@ -89,7 +90,7 @@
           </div>
 
           <div id="screen-panel" class="screen-panel" hidden>
-            <label for="screen-window-select">Control scope · entire display or one app</label>
+            <div class="scope-heading"><label for="screen-window-select">Choose what Scold can see</label><button type="button" id="screen-panel-close" aria-label="Close desktop controls">×</button></div>
             <div><select id="screen-window-select" aria-label="Choose entire display full-screen control or one app window"><option value="">Choose full screen or app window — Choose an entire display (full screen) or one app window…</option></select><button type="button" id="refresh-screen">Refresh</button></div>
             <small><strong>Entire display (full screen)</strong> controls the selected monitor across all visible apps. <strong>App window</strong> limits control to one selected app. Every preview is shown for review before any sharing or action.</small>
             <label class="settings-check"><input type="checkbox" id="background-window-control" checked> Use background app controls when supported</label>
@@ -98,15 +99,34 @@
             <small id="screen-target-status" aria-live="polite">Refresh to find available displays and open app windows.</small>
           </div>
 
-          <label class="sr-only" for="agent-input">Message Fluffy</label>
-          <textarea id="agent-input" rows="1" placeholder="Message Fluffy…" autocomplete="off"></textarea>
+          <div class="composer-input-row">
+            <button type="button" class="composer-tool" id="mic" title="Start or stop voice conversation" aria-label="Voice conversation">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="2" width="6" height="11" rx="3"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v3M7 18h6"/></svg>
+            </button>
+            <label class="sr-only" for="agent-input">Message Scold</label>
+            <textarea id="agent-input" rows="1" placeholder="Ask Scold…" autocomplete="off"></textarea>
+            <button class="send-button" id="send-button" type="submit" aria-label="Send message" title="Send message">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5"/></svg>
+            </button>
+          </div>
           <div id="voice-conversation-status" class="voice-transcript" role="status" hidden></div>
           <div class="composer-bottom">
+            <div class="scope-buttons" role="group" aria-label="Desktop control scope">
+              <button type="button" class="scope-button" id="scope-window" aria-pressed="false" aria-controls="screen-panel">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M3 7h14"/></svg> Window
+              </button>
+              <button type="button" class="scope-button" id="scope-display" aria-pressed="false" aria-controls="screen-panel">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="15" height="11" rx="1.5"/><path d="M10 14v3M7 17h6"/></svg> Screen
+              </button>
+            </div>
             <div class="composer-tools">
-              <button type="button" class="composer-tool" id="mic" title="Voice input" aria-label="Voice input">⌁</button>
-              <button type="button" class="composer-tool" id="office-open" title="Choose an open Office file" aria-label="Choose Office file">▤</button>
+              <button type="button" class="composer-tool" id="office-open" title="Choose an open Office file" aria-label="Choose Office file">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5h7l3.5 3.5v11.5H5zM12 2.5V6h3.5M7.5 10h5M7.5 13h5"/></svg>
+              </button>
               <details class="task-settings">
-                <summary title="Task settings" aria-label="Task settings">⚙</summary>
+                <summary title="Task settings and voice options" aria-label="Task settings and voice options">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/><circle cx="7" cy="5" r="2"/><circle cx="13" cy="10" r="2"/><circle cx="8" cy="15" r="2"/></svg>
+                </summary>
                 <div class="task-settings-popover">
                   <label>Work method
                     <select id="task-method"><option value="tools">Connected tools and browser</option><option value="screen">Full desktop & app control</option></select>
@@ -115,19 +135,16 @@
                   <label>Approval mode
                     <select id="task-mode"><option value="act">Act and report</option><option value="ask">Ask before actions</option><option value="plan">Plan only</option></select>
                   </label>
-                  <p>Screen sharing, file changes and sensitive actions keep their own approval checks.</p>
+                  <p>Act and report runs requested steps automatically. Choose a window or display when desktop access is needed. Ask before actions shows reviews.</p>
                   <button type="button" id="voice-conversation" aria-pressed="false">Start voice conversation</button>
+                  <button type="button" id="voice-dictation">Dictate into message</button>
                   <p>Continuous voice sends stable interim transcripts to your configured model for planning. Stop the session at any time.</p>
                   <button type="button" id="read-reply">Read last reply aloud</button>
                 </div>
               </details>
             </div>
-            <div class="composer-right">
-              <span class="composer-hint">Enter to send · Shift + Enter for a new line</span>
-              <button class="send-button" id="send-button" type="submit" aria-label="Send message" title="Send message">↑</button>
-            </div>
           </div>
-          <footer class="composer-footer"><span>Fluffy may make mistakes. Review important actions.</span><span>Ctrl + Shift + Space · Open &nbsp; Ctrl + Shift + Backspace · Stop</span></footer>
+          <footer class="composer-footer"><span>Scold can make mistakes. Review important actions.</span><span>Ctrl + Shift + Space · Open &nbsp; Ctrl + Shift + Backspace · Stop</span></footer>
         </form>
       </section>
     </div>
@@ -290,11 +307,8 @@
     <h3>Model measurements</h3><div id="metric-list"></div>
     <p id="agent-tools-status" role="status"></p>
     <h3>Connected services</h3>
-    <p>Choose a service and provide an access token issued for that service. Save it, then test the saved connection. Each service is configured separately. Google Meet transcript access is read-only and needs the meetings.space.readonly scope. Teams transcript follow-up is read-only and needs Microsoft Graph OnlineMeetings.Read and OnlineMeetingTranscript.Read.All consent; transcripts are available only when the meeting and tenant settings allow them.</p>
-    <form id="connector-form"><label>Service<select id="connector-name">
-      <option value="gmail">Gmail</option><option value="gcalendar">Google Calendar</option><option value="gmeet">Google Meet transcripts</option><option value="gdrive">Google Drive</option><option value="outlook">Outlook</option><option value="onedrive">OneDrive</option><option value="teams">Microsoft Teams</option><option value="slack">Slack</option><option value="notion">Notion</option><option value="dropbox">Dropbox</option>
-    </select></label><label>Access token<input id="connector-token" type="password" autocomplete="off" required></label>
-    <button id="connector-save" type="submit">Save connector token</button><button id="connector-test" type="button">Test saved connection</button></form><p id="connector-status" role="status"></p>
+    <p>Manage your connected accounts in Connectors.</p>
+    <button id="connectors-open-tools" type="button">Open Connectors</button>
     <h3>Meeting calendar monitor</h3>
     <p>Check selected Google Calendar and Outlook calendars every minute while Scold is open. By default, all calendars available to the connected accounts are included. Choose specific calendars to limit monitoring. During a meeting's join window, open its validated Teams, Zoom or Meet link from this list. Scold does not yet join as an AI participant or handle meeting audio.</p>
     <button id="meeting-select-calendars" type="button">Choose calendars</button><div id="meeting-calendar-choices"></div>
@@ -321,6 +335,20 @@
       <button id="note-save" type="button">Save reviewed notes locally</button><button id="note-new" type="button">New notes</button>
       <p id="note-status" role="status"></p>
       <label>Search saved notes<input id="note-search" type="search" maxlength="200"></label><div id="note-list"></div>
+    </details>
+  </dialog>
+  <dialog id="connectors-dialog" class="app-dialog connectors-dialog" aria-labelledby="connectors-title">
+    <div class="dialog-heading">
+      <div><h2 id="connectors-title">Connectors</h2><p>Connect a service for Scold to use.</p></div>
+      <button id="connectors-close" type="button" class="dialog-close" aria-label="Close connectors">×</button>
+    </div>
+    <form id="connector-form"><label>Service<select id="connector-name">
+      <option value="gmail">Gmail</option><option value="gcalendar">Google Calendar</option><option value="gmeet">Google Meet transcripts</option><option value="gdrive">Google Drive</option><option value="outlook">Outlook</option><option value="onedrive">OneDrive</option><option value="teams">Microsoft Teams</option><option value="slack">Slack</option><option value="notion">Notion</option><option value="dropbox">Dropbox</option>
+    </select></label><label>Access token<input id="connector-token" type="password" autocomplete="off" required></label>
+    <div class="connector-actions"><button id="connector-save" type="submit" class="primary">Save token</button><button id="connector-test" type="button">Test connection</button></div></form>
+    <p id="connector-status" role="status"></p>
+    <details class="connector-help"><summary>Token and permission help</summary>
+      <p>Use an access token issued for the selected service. Google Meet transcripts need meetings.space.readonly. Teams transcripts need OnlineMeetings.Read and OnlineMeetingTranscript.Read.All. Availability depends on your organization’s settings.</p>
     </details>
   </dialog>
   <div class="toast" id="toast" role="status"></div>

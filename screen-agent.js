@@ -181,7 +181,7 @@ async function executeInterruptibleScreenActions(task, payload, actions) {
     if (event?.executionId === executionId) recordCompleted(event.completed);
   });
   try {
-    await window.fluffy.executeDesktopActions({ ...payload, executionId, reportActionProgress: true, actions });
+    await window.fluffy.executeDesktopActions({ ...payload, taskId: task.taskId, taskMode: task.mode, goal: task.text, executionId, reportActionProgress: true, actions });
     // Keep compatibility with a helper that completed successfully but did not
     // deliver progress events (for example, an older packaged native helper).
     recordCompleted(actions.length);
@@ -232,13 +232,13 @@ function describeScreenAction(action) {
   return DesktopActions.describe(action);
 }
 
-function requiresHumanReview(plan, capture = null) {
+function requiresHumanReview(plan, capture = null, mode = 'ask') {
   const summary = String(plan?.summary || '').toLowerCase();
   const highImpact = /\b(send|submit|purchase|buy|pay|payment|transfer|delete|remove|publish|post|book|booking|checkout|install|uninstall|share|grant access|change password|security setting|permission change)\b|\bconfirm\s+(?:the\s+)?(?:purchase|payment|booking|submission|transfer|order)\b/i;
   const credentialHandling = /\b(password|passcode|one.?time code|otp|recovery code|private key|secret key|cvv|card number|bank login)\b/i;
   const desktopReviews = globalThis.DesktopSafety?.inspectDesktopActions?.(plan?.actions || [], capture?.elements || []) || [];
   return credentialHandling.test(summary) || desktopReviews.some(item => item.kind === 'blocked') ||
-    (highImpact.test(summary) && !desktopReviews.some(item => item.kind === 'confirm'));
+    (mode !== 'act' && highImpact.test(summary) && !desktopReviews.some(item => item.kind === 'confirm'));
 }
 
 function addScreenSteeringControls(answer, task) {
@@ -525,10 +525,14 @@ async function previewScreenRound(task) {
     }
     if (!localActions && task.shareSession) notice.textContent =
       'Sharing fresh previews of ' + capture.name + ' for this task with ' + capture.provider + '.';
-    answer.append(notice, image, controls);
+    if (task.mode === 'act') {
+      task.shareSession = true;
+      notice.textContent = 'Working in ' + capture.name + '. Stop or redirect the task at any time.';
+      answer.append(notice);
+    } else answer.append(notice, image, controls);
     if (task.mcpTaskId && !localActions) void window.fluffy.updateMcpTask({ taskId: task.mcpTaskId,
       status: 'waiting_for_approval', result: 'Preview ready; Scold is waiting for permission to share it with the configured provider.' }).catch(() => {});
-    if (capture.elements?.length && !localActions) {
+    if (capture.elements?.length && !localActions && task.mode !== 'act') {
       const labels = document.createElement('details');
       const heading = document.createElement('summary'); heading.textContent = 'Accessibility labels included with preview';
       const content = document.createElement('pre'); content.textContent = capture.elements.map(item => `${item.id}: ${item.role} · ${item.name}`).join('\n');
@@ -581,7 +585,7 @@ async function previewScreenRound(task) {
       try {
         const directions = task.pendingDirections.slice(0, 8);
         const result = await window.fluffy.analyzeDesktopWindow({
-          captureId: capture.captureId, taskId: task.taskId, prompt: task.text, progress: task.progress, handoffContext: task.handoffContext || '',
+          captureId: capture.captureId, taskId: task.taskId, taskMode: task.mode, prompt: task.text, progress: task.progress, handoffContext: task.handoffContext || '',
           directions, backgroundControl: task.backgroundControl, strictBackground: task.strictBackground,
           recovery: !!task.unchanged || !!task.recoveryAttempts || directions.length > 0,
           workspaceContext: typeof getActiveSpaceContext === 'function' ? getActiveSpaceContext() : ''
@@ -652,7 +656,7 @@ async function previewScreenRound(task) {
           task.busy = false;
           return previewScreenRound(task);
         }
-        if (plan.status === 'needs_user' || requiresHumanReview(plan, capture)) {
+        if (plan.status === 'needs_user' || requiresHumanReview(plan, capture, task.mode)) {
           task.progress.push('Human action required: ' + summary.textContent);
           return pauseForManualControl(task, 'Fluffy stopped before a potentially sensitive action. Review and complete the action yourself if appropriate. ' + summary.textContent);
         }
@@ -792,7 +796,7 @@ async function previewScreenRound(task) {
         }
       }
     };
-    if (task.shareSession && !localActions) setTimeout(() => {
+    if (task.mode === 'act' || (task.shareSession && !localActions)) setTimeout(() => {
       if (isCurrentScreenRound(task, roundSequence) && !task.stopped && !task.paused && task.shareSession) share.click();
     }, 0);
     task.body.scrollTop = task.body.scrollHeight;

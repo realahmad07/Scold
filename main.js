@@ -21,7 +21,7 @@ if (process.env.SCOLD_APP_USER_DATA) {
   app.setPath('userData', path.resolve(process.env.SCOLD_APP_USER_DATA));
 }
 const { presets, providerConfig } = require('./model-client');
-const { stopWindowsVoice } = require('./voice');
+const { stopWindowsVoice, stopSpeech } = require('./voice');
 const registerDesktop = require('./desktop');
 const { registerBrowser } = require('./browser');
 const { registerDocuments, getChosenFolder, warmAppCatalog, searchInstalledApps } = require('./documents');
@@ -470,7 +470,7 @@ else {
     app.quit();
   });
   app.on('before-quit', () => { quitting = true; try { agentState.flushMetrics(); } catch {} });
-  app.on('will-quit', () => { stopWindowsVoice(); globalShortcut.unregisterAll(); tray?.destroy(); chatStore?.close(); closeManagedBrowsers?.(); mcpBridge?.close().catch(() => {}); });
+  app.on('will-quit', () => { stopWindowsVoice(); stopSpeech(); globalShortcut.unregisterAll(); tray?.destroy(); chatStore?.close(); closeManagedBrowsers?.(); mcpBridge?.close().catch(() => {}); });
   app.on('window-all-closed', () => {});
 }
 

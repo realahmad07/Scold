@@ -41,6 +41,8 @@ test('screen picker exposes explicit entire-display and single-app scopes', asyn
   function Option(label, value) { this.label = label; this.text = label; this.value = value; }
   const status = { textContent: '' };
   const context = {
+    desktopScope: null,
+    desktopRefreshSequence: 0,
     $: selector => selector === '#screen-window-select' ? select : selector === '#screen-target-status' ? status : null,
     window: { fluffy: { listDesktopTargets: async () => ({
       displays: [{ displayId: 'display-7', name: 'Entire display (full screen) · 1920 × 1080' }],
@@ -59,6 +61,14 @@ test('screen picker exposes explicit entire-display and single-app scopes', asyn
   assert.equal(select.children.find(item => item.kind === 'optgroup' && item.label.startsWith('Full screen')).children.length, 1);
   assert.match(status.textContent, /Full-screen control is available for 1 display/);
   assert.equal(select.children.find(item => item.kind === 'optgroup' && item.label.startsWith('App window')).children.length, 1);
+  context.desktopScope = 'window';
+  await vm.runInContext('refreshWindows();', context);
+  assert.ok(select.options.some(option => option.value === 'window:123:0'));
+  assert.ok(!select.options.some(option => option.value.startsWith('screen:')));
+  context.desktopScope = 'display';
+  await vm.runInContext('refreshWindows();', context);
+  assert.ok(select.options.some(option => option.value === 'screen:display-7'));
+  assert.ok(!select.options.some(option => option.value.startsWith('window:')));
 });
 
 test('monitor resolution prefers display_id and never mistakes a screen ordinal for a monitor ID', () => {

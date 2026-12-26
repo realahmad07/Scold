@@ -112,6 +112,7 @@ function completedPageHeading(prompt, steps, index, page) {
 
 function chooseRunAction(container, label, run) {
   if (run.stopped) return Promise.resolve(false);
+  if (run.mode === 'act') return Promise.resolve(true);
   run.transitionPhase?.('waiting_for_approval', 'Waiting for approval: ' + label);
   const actions = document.createElement('div'); actions.className = 'artifact-controls'; actions.dataset.private = 'true';
   const go = document.createElement('button'), stop = document.createElement('button');
@@ -134,6 +135,7 @@ function chooseRunAction(container, label, run) {
 }
 
 function chooseSuggestedSkill(container, suggestion, run) {
+  if (run.mode === 'act') return Promise.resolve(false);
   const panel = document.createElement('div'), note = document.createElement('p');
   panel.className = 'observation-preview'; panel.dataset.private = 'true';
   note.textContent = 'A saved workflow may match this request. It runs only its saved steps.'; panel.append(note);
@@ -265,6 +267,8 @@ function stopAgentRun() {
   return checkpoint;
 }
 async function reviewObservation(answer, value, provider, run) {
+  if (run.stopped) return false;
+  if (run.mode === 'act') return true;
   const panel = document.createElement('div'); panel.className = 'observation-preview'; panel.dataset.private = 'true';
   const label = document.createElement('p'); label.textContent = 'Review the selected content before sending it to ' + provider + '.';
   const details = document.createElement('pre'); details.textContent = value.slice(0, 24000);
@@ -560,7 +564,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
         run.resultText = summary.textContent + ' Select the target and continue in Scold’s desktop task panel.';
         activeAgentRun = null;
         stop.remove();
-        await window.fluffy.updateMcpTask?.({ taskId: run.mcpTask?.taskId, status: 'waiting_for_approval',
+        if (run.mcpTask) await window.fluffy.updateMcpTask?.({ taskId: run.mcpTask.taskId, status: 'waiting_for_approval',
           result: 'Waiting for you to choose the app window or display in Scold.' }).catch(() => {});
         await startDesktopRoute(text, answer, mode, summary.textContent, { targetApp: plan.targetApp,
           observations: run.observations.slice(-20), mcpTaskId: run.mcpTask?.taskId || '' });
@@ -675,7 +679,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           const details = { ...step.args }; delete details.name;
           if (run.stopped) break;
           let content;
-          try { content = await window.fluffy.connectors('run', service, operation, details, run.taskId); }
+          try { content = await window.fluffy.connectors('run', service, operation, details, run.taskId, run.mode); }
           catch (error) {
             if (operation === 'write' && String(error.message || error).includes('The connector action was cancelled.')) {
               run.ledger.pop(); run.currentStep = ''; run.stopped = true; break;

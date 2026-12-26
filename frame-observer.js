@@ -44,10 +44,14 @@ function maskFrameSignature(signature, windows, display) {
     return windows.some(w => x >= w.x && y >= w.y && x < w.x + w.width && y < w.y + w.height) ? null : value;
   });
 }
-function watchSelectedFrame(initial, read, onChange, intervalMs = 650, changeThreshold = 0.035) {
+function watchSelectedFrame(initial, read, onChange, intervalMs = 650, changeThreshold = 0.035, readTimeoutMs = 4000) {
   if (!initial) return () => {};
   const threshold = Number.isFinite(Number(changeThreshold)) ? Math.max(0, Number(changeThreshold)) : 0.035;
-  let stopped = false, changes = 0, missing = 0, idle = 0, timer;
+  let stopped = false, changes = 0, missing = 0, idle = 0, timer, readTimer, activeRead;
+  const finish = reason => {
+    if (stopped) return;
+    stopped = true; clearTimeout(timer); clearTimeout(readTimer); activeRead?.abort(); onChange(reason);
+  };
   const schedule = () => {
     // Back off stable screens. Confirm a potential change promptly.
     const delay = intervalMs < 100 ? intervalMs : changes || missing ? Math.min(intervalMs, 250)
@@ -56,21 +60,34 @@ function watchSelectedFrame(initial, read, onChange, intervalMs = 650, changeThr
   };
   async function sample() {
     if (stopped) return;
+    const controller = new AbortController(); activeRead = controller;
+    const timeout = Symbol('timeout');
     try {
-      const frame = await read();
+      const frame = await Promise.race([
+        Promise.resolve().then(() => read(controller.signal)),
+        new Promise(resolve => { readTimer = setTimeout(() => resolve(timeout), Math.max(1, readTimeoutMs)); })
+      ]);
       if (stopped) return;
+      if (frame === timeout) { finish('unavailable'); return; }
       const changed = meaningfulFrameChange(initial, frame, threshold);
-      missing = frame == null ? missing + 1 : 0;
+      missing = changed == null ? missing + 1 : 0;
       changes = changed === true ? changes + 1 : 0;
       idle = changes || missing ? 0 : Math.min(30, idle + 1);
       if (changes >= 2 || missing >= 2) {
-        stopped = true; onChange(missing >= 2 ? 'unavailable' : 'changed'); return;
+        finish(missing >= 2 ? 'unavailable' : 'changed'); return;
       }
-    } catch {}
+    } catch {
+      if (stopped) return;
+      changes = 0; idle = 0;
+      if (++missing >= 2) { finish('unavailable'); return; }
+    } finally {
+      clearTimeout(readTimer);
+      if (activeRead === controller) activeRead = null;
+    }
     if (!stopped) schedule();
   }
   schedule();
-  return () => { stopped = true; clearTimeout(timer); };
+  return () => { stopped = true; clearTimeout(timer); clearTimeout(readTimer); activeRead?.abort(); };
 }
 // Renderer previews use a small local sample to detect changes after input.
 async function previewSignature(dataUrl) {

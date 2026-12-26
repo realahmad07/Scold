@@ -186,6 +186,10 @@ if (process.platform !== 'win32' || !process.argv.includes('--live')) {
           return;
         }
         await enter('In the selected Windows app, click the Run sample button and verify the status changes to Completed.');
+        // The desktop route requires an explicit target selection and start.
+        // Only select this disposable fixture in the automated test.
+        await until(() => dom("[...document.querySelectorAll('#agent-thread button')].some(b => b.textContent === 'Start desktop task')"), 20000);
+        await dom("(() => { const select = document.querySelector('#screen-window-select'); const option = [...select.options].find(o => o.text.includes('Scold Test Workspace')); const start = [...document.querySelectorAll('#agent-thread button')].find(b => b.textContent === 'Start desktop task'); if (!option || !start) throw Error('Fixture target unavailable'); select.value = option.value; document.querySelector('#background-window-control').checked = false; start.click(); })()");
         for (let round = 0; round < 4; round++) {
           if (await dom('Boolean(activeScreenTask?.paused)')) {
             const reason = await dom("document.querySelector('#agent-thread > [data-role=assistant]:last-child')?.textContent.slice(0, 180) || 'No explanation'");
@@ -204,7 +208,10 @@ if (process.platform !== 'win32' || !process.argv.includes('--live')) {
           await dom(`(() => { const button = [...document.querySelectorAll('.screen-preview-controls button')].find(b => b.textContent === 'Share preview and continue'); button?.click(); })()`);
           await delay(500);
         }
-        if (await fixture.webContents.executeJavaScript(`document.querySelector('#status').textContent`) !== 'Completed') throw new Error('The fixture button was not activated.');
+        if (await fixture.webContents.executeJavaScript(`document.querySelector('#status').textContent`) !== 'Completed') {
+          const detail = await dom("document.querySelector('#agent-thread > [data-role=assistant]:last-child')?.textContent.slice(-250) || 'No assistant result'");
+          throw new Error('The fixture button was not activated. ' + detail);
+        }
         await until(() => dom(`!activeScreenTask && !isSubmittingTask && !activeAgentRun`), 45000);
       } finally { if (!fixture.isDestroyed()) fixture.destroy(); }
     });

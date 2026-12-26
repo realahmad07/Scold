@@ -152,6 +152,10 @@ test('connector writes require approval of the exact action and stop before send
     electron.dialog.showMessageBox = async options => { previews.push(options); return { response: 1 }; };
     await run(event, 'slack', 'write', { channelId: 'C123', text: 'Hello' }, 'task1');
     assert.equal(calls.length, 1);
+    const priorPreviews = previews.length;
+    await run(event, 'slack', 'write', { channelId: 'C123', text: 'Requested update' }, 'task2', 'act');
+    assert.equal(calls.length, 2);
+    assert.equal(previews.length, priorPreviews);
     assert.deepEqual(JSON.parse(calls[0].options.body), { channel: 'C123', text: 'Hello' });
     let approve;
     electron.dialog.showMessageBox = () => new Promise(resolve => { approve = resolve; });
@@ -159,7 +163,7 @@ test('connector writes require approval of the exact action and stop before send
     listeners.get('fluffy:agent:cancel')(event, 'task2');
     approve({ response: 1 });
     await assert.rejects(pending, /cancelled/);
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
   } finally {
     global.fetch = originalFetch; electron.dialog.showMessageBox = originalDialog;
     fs.rmSync(directory, { recursive: true, force: true });

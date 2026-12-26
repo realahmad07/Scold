@@ -36,7 +36,10 @@ function createMenu() {
   assert.ok(sidebarSource && initSource, 'workspace menu functions exist');
   const context = {
     $: element,
-    window: { addEventListener: (name, listener) => { if (name === 'keydown') keydownListener = listener; } }
+    window: {
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+      addEventListener: (name, listener) => { if (name === 'keydown') keydownListener = listener; }
+    }
   };
   vm.createContext(context);
   vm.runInContext(sidebarSource + '\n' + initSource, context);

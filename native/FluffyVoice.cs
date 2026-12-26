@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Speech.Recognition;
+using System.Speech.Synthesis;
 using System.Text;
 using System.Threading;
 
@@ -32,8 +33,20 @@ internal static class FluffyVoice
     private static int Main(string[] args)
     {
         Console.OutputEncoding = new UTF8Encoding(false);
+        Console.InputEncoding = new UTF8Encoding(false);
         try
         {
+            if (args.Length > 0 && args[0] == "--speak")
+            {
+                string text = Console.In.ReadToEnd();
+                if (text.Length > 8000) text = text.Substring(0, 8000);
+                using (SpeechSynthesizer speaker = new SpeechSynthesizer())
+                {
+                    speaker.SetOutputToDefaultAudioDevice();
+                    speaker.Speak(text);
+                }
+                return 0;
+            }
             string language = args.Length > 0 ? args[0] : "en-US";
             string prefix = language.Split('-')[0];
             RecognizerInfo selected = null;

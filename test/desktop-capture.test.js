@@ -12,10 +12,10 @@ test('window capture retries incomplete labels and compares frames from the same
     toJPEG: () => Buffer.from('image')
   });
   const thumbnail = image('thumbnail'), native = image('native');
-  let scans = 0, initialFrame, readFrame, notifyFrameChange;
+  let scans = 0, initialFrame, readFrame, notifyFrameChange, currentThumbnail = thumbnail, requests = 0;
   const electron = {
     ipcMain: { handle: (name, fn) => handlers.set(name, fn), on: (name, fn) => listeners.set(name, fn) },
-    desktopCapturer: { getSources: async () => [{ id: 'window:123:0', name: 'Fixture', thumbnail }] },
+    desktopCapturer: { getSources: async () => [{ id: 'window:123:0', name: 'Fixture', thumbnail: currentThumbnail }] },
     nativeImage: { createFromBuffer: () => native },
     screen: { getAllDisplays: () => [] }, app: {}
   };
@@ -42,12 +42,14 @@ test('window capture retries incomplete labels and compares frames from the same
       if (name === 'node:child_process') return { spawn };
       if (name === './frame-observer') return {
         frameSignature: value => value.tag,
+        frameDifference: (a, b) => a == null || b == null ? null : a === b ? 0 : 1,
+        meaningfulFrameChange: (a, b) => a !== b,
         watchSelectedFrame: (initial, read, onChange) => {
           initialFrame = initial; readFrame = read; notifyFrameChange = onChange; return () => {};
         }
       };
       if (name === './desktop-decision') return {
-        requestDesktopDecision: async () => '{"status":"continue","actions":[],"summary":"Inspect"}'
+        requestDesktopDecision: async () => { requests++; return '{"status":"continue","actions":[],"summary":"Inspect"}'; }
       };
       return original.call(this, name, parent, isMain);
     };
@@ -73,4 +75,9 @@ test('window capture retries incomplete labels and compares frames from the same
   const timedWait = await waitForChange({ sender: { id: 1 } }, { captureId: capture.captureId, waitId: 'timed', timeoutMs: 1 });
   assert.deepEqual(timedWait, { status: 'timeout' });
   await assert.rejects(waitForChange({ sender: { id: 1 } }, { captureId: capture.captureId, waitId: 'x'.repeat(101) }), /valid wait ID/);
+  const stale = await handlers.get('fluffy:desktop:capture-preview')(null, 'window:123:0');
+  currentThumbnail = image('changed');
+  await assert.rejects(handlers.get('fluffy:desktop:analyze-window')({ sender: { id: 1 } },
+    { captureId: stale.captureId, prompt: 'Click Run sample' }), /changed during analysis/);
+  assert.equal(requests, 1, 'stale preview must not be sent to the model');
 });

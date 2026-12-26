@@ -20,6 +20,7 @@ function harness() {
       stopVoice: async () => true, planTask: async () => ({ output: '{}' })
     } },
     isSubmittingTask: false, submissionCancelled: false, submittingPrompt: '',
+    nativeSpeaking: false, stopNativeSpeech() {}, speakAgentReply() {},
     activeAgentRun: null, activeScreenTask: null,
     stopAgentRun() { calls.stop++; }, stopScreenTaskOnNavigation() { calls.screenStop++; },
     saveScreenTaskCheckpoint: task => calls.checkpoints.push(task),
