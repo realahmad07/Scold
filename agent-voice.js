@@ -19,7 +19,7 @@ async function initializeSpeechLanguages() {
     saved = localStorage.getItem('scold-speech-language') || '';
     savedEngine = localStorage.getItem('scold-speech-engine') || 'windows';
   } catch {}
-  if (engine && ['windows', 'groq', 'whisper-local', 'openai-live'].includes(savedEngine)) engine.value = savedEngine;
+  if (engine && ['windows', 'gemini', 'groq', 'whisper-local', 'openai-live'].includes(savedEngine)) engine.value = savedEngine;
   // Windows speech exists only on Windows.
   if (engine && !/Windows/i.test(navigator.userAgent || 'Windows')) {
     engine.querySelector?.('option[value="windows"]')?.remove();

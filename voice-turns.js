@@ -80,5 +80,16 @@ function soundsLike(heard, spoken) {
   }
   return false;
 }
-return { soundsLike, isFiller, turnDelay, remainingDelay, wakeCommand, pickVoice, approvalAnswer, createBargeInDetector };
+// Finds speech above the room's own noise. The quietest moment of the last three
+// seconds is the room, so a fan does not count as talking and a quiet voice does.
+function createSpeechDetector() {
+  const recent = [];
+  return level => {
+    const value = Number.isFinite(level) ? Math.max(0, level) : 0;
+    recent.push(value); if (recent.length > 30) recent.shift();
+    const floor = recent.length < 10 ? 0.004 : Math.min(...recent);
+    return value > Math.min(0.05, Math.max(0.008, floor * 2.5));
+  };
+}
+return { createSpeechDetector, soundsLike, isFiller, turnDelay, remainingDelay, wakeCommand, pickVoice, approvalAnswer, createBargeInDetector };
 });

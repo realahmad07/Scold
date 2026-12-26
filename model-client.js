@@ -392,5 +392,5 @@ function warmConnection(settings, session, now = Date.now()) {
   return true;
 }
 
-module.exports = { warmConnection, presets, providerConfig, providerDestination, requestModel, setModelObserver, setFallbackKeyProvider,
+module.exports = { modelFetch, warmConnection, presets, providerConfig, providerDestination, requestModel, setModelObserver, setFallbackKeyProvider,
   formatProviderError, MAX_RETRIES, REQUEST_TIMEOUT_MS };

@@ -276,6 +276,39 @@ function receiveConversationVoice(event) {
   };
   session.finalTimer = setTimeout(finishTurn, globalThis.ScoldVoiceTurns?.remainingDelay(session.parts.join(' '), event.quietMs) ?? 850);
 }
+// Windows recognition is weak at free speech. Offer the person's own online provider
+// once, and never send microphone audio anywhere before they agree.
+let speechChoicePending = false;
+async function withSpeechChoice(start) {
+  const engine = document.querySelector('#voice-engine'), panel = document.querySelector('#voice-review');
+  let asked = true;
+  try { asked = localStorage.getItem('scold-speech-choice') === 'done'; } catch {}
+  if (speechChoicePending) return;
+  if (asked || !engine || !panel || engine.value !== 'windows' || conversationVoice) return void start();
+  speechChoicePending = true;
+  try {
+    const settings = await window.fluffy.getSettings(), ready = settings.configuredProviders || [];
+    const choice = [settings.provider, 'gemini', 'groq'].find(id => ['gemini', 'groq'].includes(id) && ready.includes(id));
+    if (choice) {
+      const name = choice === 'gemini' ? 'Gemini' : 'Groq', company = choice === 'gemini' ? 'Google' : 'Groq';
+      const picked = await new Promise(resolve => {
+        const text = document.createElement('p'), actions = document.createElement('div');
+        text.textContent = 'Windows speech recognition often gets words wrong. ' + name + ' understands speech better, including Urdu, Hindi and mixed speech. ' +
+          'It uses your saved ' + name + ' key and sends your microphone audio to ' + company + ' while voice is on.';
+        actions.className = 'voice-review-options';
+        for (const [label, value] of [['Use ' + name, choice], ['Keep Windows', 'windows']]) {
+          const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
+          button.onclick = () => resolve(value); actions.append(button);
+        }
+        panel.replaceChildren(text, actions); panel.hidden = false;
+      });
+      panel.replaceChildren(); panel.hidden = true;
+      if (picked !== 'windows') { engine.value = picked; engine.dispatchEvent(new Event('change')); }
+      try { localStorage.setItem('scold-speech-choice', 'done'); } catch {}
+    }
+  } catch {} finally { speechChoicePending = false; }
+  start();
+}
 function toggleVoiceConversation() {
   if (typeof realtimeVoiceActive === 'function' && realtimeVoiceActive()) return stopRealtimeVoice();
   if (conversationVoice) return stopVoiceConversation();
@@ -287,9 +320,10 @@ function toggleVoiceConversation() {
   if (typeof startBargeIn === 'function') {
     const session = conversationVoice;
     // Online recognition returns words later than Windows, so hold the reply longer for it.
-    const wait = ['groq', 'whisper-local'].includes(document.querySelector('#voice-engine')?.value) ? 4000 : 2500;
+    const wait = ['gemini', 'groq', 'whisper-local'].includes(document.querySelector('#voice-engine')?.value) ? 4000 : 2500;
     void startBargeIn(session, () => {
       if (conversationVoice !== session) return;
+      session.bargedAt = Date.now();
       holdSpeech(session, wait);
       $('#voice-conversation-status').textContent = 'Listening · go ahead';
     }).catch(() => {});

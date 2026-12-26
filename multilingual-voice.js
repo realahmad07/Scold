@@ -1,4 +1,4 @@
-// Browser microphone capture is used only after the user selects Groq or local Whisper.
+// Browser microphone capture is used only after the user selects Gemini, Groq or local Whisper.
 // Local Whisper servers read WAV, so convert the recording to 16 kHz mono first.
 function encodeWav(samples, rate) {
   const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
@@ -33,12 +33,12 @@ function stopSelectedVoice(id) {
 }
 function startSelectedVoice(options) {
   const engine = document.querySelector('#voice-engine')?.value;
-  if (engine === 'groq' || engine === 'whisper-local') return startGroqVoice({ ...options, engine });
-  if (engine === 'openai-live' && !/Windows/i.test(navigator.userAgent)) return Promise.reject(new Error('Dictation needs Groq or local Whisper here. Live voice is for conversation.'));
+  if (['gemini', 'groq', 'whisper-local'].includes(engine)) return startGroqVoice({ ...options, engine });
+  if (engine === 'openai-live' && !/Windows/i.test(navigator.userAgent)) return Promise.reject(new Error('Dictation needs Gemini, Groq or local Whisper here. Live voice is for conversation.'));
   return window.fluffy.startVoice(options);
 }
 async function startGroqVoice({ id, language, engine = 'groq' }) {
-  const local = engine === 'whisper-local';
+  const local = engine === 'whisper-local', wav = local || engine === 'gemini';
   const emit = event => {
     if (id.startsWith('conversation-')) receiveConversationVoice({ ...event, id });
     else receiveLocalVoice({ ...event, id });
@@ -63,6 +63,17 @@ async function startGroqVoice({ id, language, engine = 'groq' }) {
     if (!mimeType) throw new Error('WebM microphone recording is unavailable.');
     let lastSpeech = 0, started = 0, voiced = 0, heard = false;
     session.talking = () => heard && Date.now() - lastSpeech < 400;
+    const isSpeech = ScoldVoiceTurns.createSpeechDetector();
+    // The speakers reach the microphone, so ignore it while Scold talks unless the
+    // person talks over the reply. The limit covers a voice that never reports its end.
+    let ownSince = 0, ownUntil = 0;
+    function hearingItself(now) {
+      const talk = id.startsWith('conversation-') && typeof conversationVoice !== 'undefined' ? conversationVoice : null;
+      if (!talk || talk.heldSpeech || now - (talk.bargedAt || 0) < 5000) { ownSince = ownUntil = 0; return false; }
+      if (typeof speechPlaying === 'function' && speechPlaying()) { ownSince ||= now; ownUntil = now + 350; }
+      else if (now > ownUntil) ownSince = 0;
+      return !!ownSince && now - ownSince < 90000;
+    }
     function record() {
       if (session.stopped) return;
       const recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 64000 });
@@ -78,13 +89,15 @@ async function startGroqVoice({ id, language, engine = 'groq' }) {
         const spokeUntil = lastSpeech;
         const blob = new Blob(chunks, { type: 'audio/webm' });
         session.pending++;
+        emit({ type: 'notice', message: 'working out what you said…' });
         session.queue = session.queue.then(async () => {
           if (session.stopped) return;
           let audio = await blob.arrayBuffer();
-          if (local) audio = await toWav(audio);
+          if (wav) audio = await toWav(audio);
           if (session.stopped) return;
           const result = await window.fluffy.transcribeVoice(audio, language || 'auto', id, engine);
           session.failures = 0;
+          if (!session.stopped && !result.text) emit({ type: 'notice', message: 'speak or type at any time' });
           if (!session.stopped && result.text) emit({ type: 'final', ...result, quietMs: Date.now() - spokeUntil });
         }).catch(error => {
           if (session.stopped) return;
@@ -125,16 +138,24 @@ async function startGroqVoice({ id, language, engine = 'groq' }) {
       let energy = 0;
       for (const sample of samples) energy += sample * sample;
       const now = Date.now();
-      if (Math.sqrt(energy / samples.length) > 0.014) {
+      const speech = isSpeech(Math.sqrt(energy / samples.length));
+      if (hearingItself(now)) {
+        // Keep the recording short so an interruption starts nearly clean.
+        heard = false; voiced = 0;
+        if (now - started > 800) session.recorder.stop();
+        return;
+      }
+      if (speech) {
         if (!heard) window.fluffy.warmModel?.();
+        if (voiced === 200) emit({ type: 'notice', message: 'hearing you…' });
         heard = true; lastSpeech = now; voiced += 100;
       }
-      if ((heard && now - lastSpeech > 650) || now - started > 12000) session.recorder.stop();
+      if ((heard && now - lastSpeech > 800) || now - started > 12000) session.recorder.stop();
     }, 100);
     stream.getAudioTracks().forEach(track => { track.onended = () => {
       if (!session.stopped) { emit({ type: 'error', message: 'Microphone disconnected.' }); void stopSelectedVoice(id); }
     }; });
-    emit({ type: 'ready', text: local ? 'Local Whisper' : 'Groq multilingual' });
+    emit({ type: 'ready', text: local ? 'Local Whisper' : engine === 'gemini' ? 'Gemini' : 'Groq multilingual' });
   } catch (error) {
     if (!session.stopped) { await stopSelectedVoice(id); throw error; }
   }
