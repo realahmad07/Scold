@@ -142,12 +142,12 @@
                   <label><input type="checkbox" id="voice-wake"> Only respond after “Hey Scold”</label>
                   <button type="button" id="voice-dictation">Dictate into message</button>
                   <label>Speech recognition
-                    <select id="voice-engine"><option value="windows">Windows · on device</option><option value="whisper-local">Whisper · on device server</option><option value="groq">Groq · multilingual online</option><option value="openai-live">OpenAI Live · natural conversation</option></select>
+                    <select id="voice-engine"><option value="windows">Windows · on device</option><option value="whisper-local">Whisper · on device server</option><option value="gemini">Gemini · multilingual online</option><option value="groq">Groq · multilingual online</option><option value="openai-live">OpenAI Live · natural conversation</option></select>
                   </label>
                   <label>Speech language
                     <select id="voice-language"><option value="">Windows / browser default</option></select>
                   </label>
-                  <p id="voice-engine-note">Windows uses installed speech languages. Whisper uses a whisper-server you run on this PC (port 8178). Groq recognises mixed languages and sends microphone audio to Groq, also while waiting for “Hey Scold”. OpenAI Live listens while it speaks, needs a saved OpenAI key, and streams your microphone to OpenAI for as long as it is on; OpenAI bills that audio.</p>
+                  <p id="voice-engine-note">Windows uses installed speech languages. Whisper uses a whisper-server you run on this PC (port 8178). Gemini and Groq recognise mixed languages with your saved key and send microphone audio to Google or Groq, also while waiting for “Hey Scold”. OpenAI Live listens while it speaks, needs a saved OpenAI key, and streams your microphone to OpenAI for as long as it is on; OpenAI bills that audio.</p>
                   <p>Continuous voice sends stable interim transcripts to your configured model for planning. Stop the session at any time.</p>
                   <button type="button" id="read-reply">Read last reply aloud</button>
                 </div>

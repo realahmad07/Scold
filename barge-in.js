@@ -25,7 +25,14 @@ function holdSpeech(session, wait) {
   if (!synthesis?.speaking) return;
   synthesis.pause(); session.heldSpeech = true;
   clearTimeout(session.holdTimer);
-  session.holdTimer = setTimeout(() => { if (session.heldSpeech) { session.heldSpeech = false; synthesis.resume(); } }, wait);
+  const release = () => {
+    if (!session.heldSpeech) return;
+    // Do not talk over someone who is still speaking or whose words are on their way.
+    const online = typeof onlineVoiceSessions !== 'undefined' ? onlineVoiceSessions.get(session.id) : null;
+    if (online?.talking?.() || online?.pending) { session.holdTimer = setTimeout(release, 500); return; }
+    session.heldSpeech = false; synthesis.resume();
+  };
+  session.holdTimer = setTimeout(release, wait);
 }
 function dropHeldSpeech(session) {
   clearTimeout(session.holdTimer);

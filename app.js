@@ -634,12 +634,12 @@ $('#agent-form').addEventListener('submit', event => {
   input.style.height = '';
   saveComposerDraft('');
 });
-$('#mic').onclick = () => activeLocalDictation ? finishLocalDictation() : toggleVoiceConversation();
+$('#mic').onclick = () => activeLocalDictation ? finishLocalDictation() : withSpeechChoice(toggleVoiceConversation);
 $('#agent-input').addEventListener('input', () => window.fluffy.warmModel?.());
 try { $('#voice-wake').checked = localStorage.getItem('scold-voice-wake') === 'on'; } catch {}
 $('#voice-wake').onchange = event => { try { localStorage.setItem('scold-voice-wake', event.target.checked ? 'on' : 'off'); } catch {} };
-$('#voice-dictation').onclick = () => toggleLocalDictation($('#mic'), $('#agent-input'));
-$('#voice-conversation').onclick = toggleVoiceConversation;
+$('#voice-dictation').onclick = () => withSpeechChoice(() => toggleLocalDictation($('#mic'), $('#agent-input')));
+$('#voice-conversation').onclick = () => withSpeechChoice(toggleVoiceConversation);
 $('#read-reply').onclick = readLastAgentReply;
 // The frameless chat controls are wired in initializeChatChrome().
 const dialog = $('#settings-dialog');
