@@ -16,7 +16,7 @@
 
 <p align="center"><a href="#install-on-windows">Install</a> · <a href="#try-a-task">Try a task</a> · <a href="#what-it-does">Capabilities</a> · <a href="docs/workflow-learning.md">Workflow learning</a> · <a href="docs/meeting-assistant.md">Meetings</a> · <a href="docs/mcp.md">MCP tools</a> · <a href="docs/comparison-benchmarks.md">Benchmarks</a> · <a href="docs/privacy.md">Privacy</a> · <a href="SUPPORT.md">Support</a> · <a href="docs/artwork.md">Artwork</a> · <a href="docs/architecture.md">Architecture</a></p>
 
-Scold is an open-source Windows desktop agent with a floating cloud companion and a compact chat window. Ask in plain language, then let Scold use supported Windows controls, a managed browser, local files, Office, and connected services. Use text or voice, keep work in local Spaces, and pause or redirect tasks when needed.
+Scold is an open-source, local-first Windows desktop agent with a floating cloud companion and compact chat workspace. Ask by text or voice, then let Scold use supported Windows controls, a managed browser, local files, Office, and connected services. Keep work in local Spaces, choose how each task should run, and pause or redirect it whenever you need control.
 
 | 🖥️ Windows | 🌐 Browser | 📄 Work files | 🎙️ Voice |
 | --- | --- | --- | --- |
@@ -26,8 +26,6 @@ Scold is an open-source Windows desktop agent with a floating cloud companion an
 ## Install on Windows
 
 Download and run the NSIS installer from [Releases](https://github.com/realahmad07/Scold/releases/latest). For a newer commit, open its [Windows build workflow](https://github.com/realahmad07/Scold/actions/workflows/windows-release.yml) and download the `Scold-Windows-<commit>` artifact from a successful run. Artifacts expire after 14 days and require a GitHub sign-in. The installer may be unsigned. See [Windows releases](docs/releases.md) for details.
-
-Fluffy Scold is a local-first Windows desktop agent with an animated corner companion and a polished frameless chat workspace. Ask by typing or dictating, keep related work in local Spaces, and delegate browser, file, Office, app-window, or full-display computer tasks while retaining task controls and approval checkpoints.
 
 The interaction draws inspiration from [Freefall](https://github.com/walidboulanouar/freefall), Meta Muse, OpenAI Dots, Skydive, and Claude Cowork. Scold is an independent Windows desktop agent with an optional Google Apps Script cloud runner. Windows computer actions require the connected PC. Cloud tasks can use Google services while the PC is off.
 
