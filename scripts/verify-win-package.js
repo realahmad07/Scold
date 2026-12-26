@@ -28,6 +28,9 @@ const bundledApplicationFiles = [
   'desktop.js', 'desktop-actions.js', 'desktop-context.js', 'desktop-workflow.js', 'desktop-wait.js', 'desktop-decision.js',
   'window-preview.js', 'onboarding.js', 'planner.js', 'provider-keys.js', 'chat-store.js', 'task-state-machine.js',
   'screen-agent.js', 'quality-metrics.js', 'agent-state.js', 'agent-tools.js', 'agent-tools-panel.js', 'index.html'
+  , 'spreadsheet-formulas.js', 'artifacts.js', 'artifact-ui.js', 'outcome-evidence.js',
+  'memory-policy.js', 'skill-inputs.js', 'skill-revisions.js', 'skill-discovery.js',
+  'meeting-notes.js', 'meeting-notes-ui.js'
 ];
 for (const entry of bundledApplicationFiles) {
   if (!entries.has(entry)) throw new Error('Windows package is missing an application file: ' + entry);

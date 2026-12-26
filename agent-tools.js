@@ -104,7 +104,7 @@ function summarizeBrowserResult(tool, value) {
 
 function completedPageHeading(prompt, steps, index, page) {
   if (!/\bread\s+(?:the\s+)?(?:page(?:'s)?\s+)?heading\b/i.test(prompt) ||
-      /\b(?:headings|second|third|fourth|first|summari[sz]e|compare|translate)\b/i.test(prompt) ||
+      /\b(?:headings|second|third|fourth|first|summari[sz]e|compare|translate)\b|\b(?:and|then|to)\s+(?:save|send|export|upload|email|write|create|verify|check|print|download|publish|share)\b/i.test(prompt) ||
       index !== steps.length - 1 || !steps.every(step => ['browser_navigate', 'browser_read_page'].includes(step.tool)) ||
       !Array.isArray(page?.headings) || !page.headings.length || typeof page.headings[0] !== 'string' || !page.headings[0].trim() || !page.url) return '';
   return 'Page heading: ' + page.headings[0].slice(0, 300) + ' (' + String(page.url).slice(0, 500) + ').';
@@ -611,7 +611,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       lastBatch = new Set();
       const priorObservationCount = observations.length;
       let batchFailed = false;
-      let terminalOutcome = '', directPageOutcome = false;
+      let terminalOutcome = '', directPageOutcome = false, directTool = '';
       const list = document.createElement('ol'); list.className = 'step-list';
       plan.steps.forEach(step => { const item = document.createElement('li'); item.textContent = describeAgentStep(step); list.append(item); });
       stage.append(list);
@@ -700,7 +700,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           batchFailed = findings.some(item => !item.ok);
         } else if (step.tool === 'create_artifact') {
           createArtifactCard(answer, step.args); result = 'Created editable ' + step.args.kind + ' in the conversation.';
-          terminalOutcome = result;
+          terminalOutcome = result; directTool = step.tool;
         } else if (step.tool === 'write_folder_file' || step.tool === 'create_folder_artifact') {
           result = await runFolderWrite(stage, step, mode, run);
           if (!result) break;
@@ -744,7 +744,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           const due = state.meetings.filter(item => item.joinAvailable && (!wanted || item.provider.includes(wanted)));
           if (due.length !== 1) throw new Error(due.length ? 'More than one meeting is ready. Open the intended meeting from the calendar monitor.' : 'No monitored meeting is in its join window. Start or refresh the calendar monitor first.');
           result = JSON.stringify(await window.fluffy.meetings('open', due[0].id));
-          terminalOutcome = 'Opened the ' + due[0].provider + ' meeting link. Scold has not joined or spoken in the call.';
+          terminalOutcome = 'Opened the ' + due[0].provider + ' meeting link. Scold has not joined or spoken in the call.'; directTool = step.tool;
         } else if (step.tool === 'open_app') {
           const appName = String(step.args.name || '').trim().toLowerCase();
           let opened;
@@ -834,7 +834,7 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
           }
           if (step.tool === 'browser_youtube_play' && browserResult.found && browserResult.playback?.verified ||
               step.tool === 'browser_media' && browserArgs.action === 'play' && browserResult.verified) {
-            terminalOutcome = summarizeBrowserResult(step.tool, browserResult);
+            terminalOutcome = summarizeBrowserResult(step.tool, browserResult); directTool = step.tool;
           }
           if ((step.tool === 'browser_youtube_play' && (!browserResult.found || !browserResult.playback?.verified)) ||
               (step.tool === 'browser_media' && browserArgs.action === 'play' && !browserResult.verified)) batchFailed = true;
@@ -893,7 +893,8 @@ async function runAgentTask(text, history, answer, mode, officeContext = null, r
       recovering = batchFailed;
       // A completed local artifact or verified playback has direct evidence.
       // Only skip the extra model round when the planner declared the task done.
-      if (!run.stopped && !batchFailed && priorObservationCount === 0 && (plan.steps.length === 1 || directPageOutcome) && plan.continue === false && terminalOutcome) {
+      const directCovered = directPageOutcome || globalThis.ScoldEvidence?.canFinishDirect(text, directTool);
+      if (!run.stopped && !batchFailed && priorObservationCount === 0 && (plan.steps.length === 1 || directPageOutcome) && plan.continue === false && terminalOutcome && directCovered) {
         clearAgentTaskCheckpoint(run.spaceId);
         setPhase('completed', 'Action result was checked');
         run.resultText = terminalOutcome;

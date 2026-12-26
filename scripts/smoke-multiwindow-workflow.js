@@ -43,6 +43,7 @@ async function run() {
       constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.value='';}
       append(...items){this.children.push(...items);}
       addEventListener(){}
+      setAttribute(name,value){this[name]=value;}
       remove(){}
     }
     const ids=new Map(), document={getElementById:id=>{if(!ids.has(id)) ids.set(id,new Element(id));return ids.get(id);},
@@ -79,6 +80,7 @@ async function run() {
       });
     };
     const context=vm.createContext({document,Option,window:{fluffy:bridge},ScoldDesktopWorkflow:workflow,
+      ScoldSkillInputs:require('../skill-inputs'),
       chooseRunAction:async()=>true,queueMicrotask,console,setTimeout});
     vm.runInContext(fs.readFileSync(path.join(root,'desktop-workflow-ui.js'),'utf8'),context);
     const step=(type,name,role,parameter)=>({type,name,role,...(parameter?{parameter}:{})});

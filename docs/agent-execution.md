@@ -9,6 +9,12 @@
 5. After meaningful changes Scold captures a fresh observation. A separate verification request checks the original goal and current visible evidence before accepting a desktop completion claim. Tool workflows also check recorded results before accepting a planner's final reply. Directly verified playback and simple completed artifacts can finish without another model request.
 6. If evidence is incomplete, Scold replans or pauses with a checkpoint. A temporary read failure can retry once. Repeated failures stop the same action, and uncertain writes require inspection before another attempt. Workspace writes read the saved bytes back to verify the result.
 
+Direct completion shortcuts are limited to requests that match the observed action. Creating one artifact or starting playback cannot establish completion of a compound request. Those requests continue through the independent outcome check.
+
+## Spreadsheet artifacts
+
+New Excel exports support numeric cells and typed formulas with same-sheet references, arithmetic, SUM, AVERAGE, MIN, MAX and COUNT. Enter a formula beginning with `=` in the artifact editor. The exporter calculates a bounded subset locally, rejects circular references and unsupported expressions, and reopens the generated workbook to check formula text and cached results. Existing text cells remain text. These checks do not implement the full Excel calculation engine.
+
 ## Coordinating independent work
 
 The planner can start up to three independent workers at once. A worker can analyze supplied context, read an authorized connector, or use an isolated browser session for search and reading. A task can name dependencies by ID. Scold starts it after those dependencies succeed and supplies their results to analysis workers. Failed dependencies prevent the dependent task from running.

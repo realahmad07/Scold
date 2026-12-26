@@ -17,6 +17,7 @@ function harness(plans, browserResult = {}) {
   const calls = { plans: [], artifacts: [], browser: [], apps: [], checkpoints: [], replies: [], cancelled: [], metrics: [], mcpUpdates: [] };
   const context = vm.createContext({
     ScoldTaskStateMachine: require('../task-state-machine'),
+    ScoldEvidence: require('../outcome-evidence'),
     setTimeout,
     document: { createElement: element, createTextNode: text => ({ textContent: text }) },
     window: { crypto: { randomUUID: () => 'test-task' }, fluffy: {
@@ -43,7 +44,7 @@ function harness(plans, browserResult = {}) {
   context.saveAgentTaskCheckpoint = (_run, state) => { calls.checkpoints.push(state); return {}; };
   context.clearAgentTaskCheckpoint = () => calls.checkpoints.push('cleared');
   context.reviewObservation = async () => true;
-  const run = () => vm.runInContext("runAgentTask('Test task', [], testAnswer, 'act')", Object.assign(context, { testAnswer: element() }));
+  const run = (prompt = 'Test task') => vm.runInContext("runAgentTask(testPrompt, [], testAnswer, 'act')", Object.assign(context, { testAnswer: element(), testPrompt: prompt }));
   return { context, calls, run };
 }
 const plan = (steps, more = {}) => ({ route: 'tools', reply: 'Working', steps, continue: false, ...more });
@@ -56,7 +57,7 @@ test('a completed artifact needs one planning call', async () => {
     { kind: 'spreadsheet', title: 'Table', rows: [['Name'], ['A']] }
   ]) {
     const h = harness([plan([{ tool: 'create_artifact', args: artifact }])]);
-    await h.run();
+    await h.run('Create a ' + artifact.kind + ' titled ' + artifact.title);
     assert.equal(h.calls.plans.length, 1);
     assert.equal(h.calls.artifacts.length, 1);
     assert.ok(h.calls.checkpoints.includes('cleared'));
@@ -67,7 +68,7 @@ test('completed task state is recorded as completed in benchmark metrics', async
   const h = harness([plan([{ tool: 'create_artifact', args: {
     kind: 'document', title: 'Verified notes', body: 'A useful summary.'
   } }])]);
-  await h.run();
+  await h.run('Create a document titled Verified notes');
   assert.equal(h.calls.metrics.length, 1);
   assert.equal(h.calls.metrics[0].status, 'completed');
   assert.equal(h.calls.metrics[0].kind, 'tools');
@@ -86,13 +87,33 @@ test('MCP task execution reports visible progress and the final Scold result', a
 test('verified playback ends immediately, unverified playback replans', async () => {
   const step = { tool: 'browser_youtube_play', args: { query: 'Example track' } };
   const success = harness([plan([step])], { found: true, title: 'Example', playback: { verified: true } });
-  await success.run();
+  await success.run('Play Example track');
   assert.equal(success.calls.plans.length, 1);
   assert.match(success.calls.replies[0], /verified/);
   const failed = harness([plan([step]), chat], { found: true, title: 'Example', playback: { verified: false } });
   await failed.run();
   assert.equal(failed.calls.plans.length, 2);
   assert.equal(failed.calls.plans[1].recovery, true);
+});
+
+test('a single artifact cannot finish a compound cross-application goal', async () => {
+  const h = harness([
+    plan([{ tool: 'create_artifact', args: { kind: 'document', title: 'Notes', body: 'Summary' } }]),
+    chat,
+    plan([{ tool: 'open_app', args: { name: 'Notepad' } }]),
+    chat
+  ]);
+  const checks = [];
+  h.context.window.fluffy.verifyTask = async payload => {
+    checks.push(payload);
+    return checks.length === 1 ? { complete: false, evidence: 'Only a document exists', missing: ['Open Notepad'] }
+      : { complete: true, evidence: 'Document created and Notepad opened', missing: [] };
+  };
+  await h.run('Create a document and open Notepad');
+  assert.equal(h.calls.artifacts.length, 1);
+  assert.deepEqual(h.calls.apps, ['Notepad']);
+  assert.equal(checks.length, 2);
+  assert.equal(checks[0].goal, 'Create a document and open Notepad');
 });
 test('a transient read can recover once and still requires outcome verification', async () => {
   const step = { tool: 'browser_read_page', args: {} };
