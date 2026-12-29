@@ -103,7 +103,13 @@ jobs:
           body: |
             Electron desktop release for Windows.
 
-            New in 0.6.5:
+            New in 0.6.6:
+            - Meetings: Scold answers spoken questions even when nobody says its name. For group calls you can choose that it answers only when it is named.
+            - The Meeting window shows whether Scold hears the call, and why it cannot write it down if something is wrong.
+            - It recognises its name when it is misheard or written in Urdu or Hindi, hears more kinds of call sound, and says so when it cannot answer instead of staying silent.
+            - Tested in a practice call with real speech, not yet in a live Google Meet, Teams or Zoom call.
+
+            In 0.6.5:
             - Free limits last longer. Everyday requests start with Gemini 3.1 Flash-Lite, then Groq. Hard tasks start with Gemini 3.8 Flash. Prefer the strongest model every time? Choose "Get the best answers first" in Settings, AI.
             - Sharing questions name every service that switching may use.
 

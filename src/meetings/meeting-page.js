@@ -8,20 +8,30 @@ function meetingAudio(label) {
   if (!home.__scoldMeeting) {
     const report = value => { try { window.scoldMeetingEvent?.(JSON.stringify(value)); } catch {} };
     const RealContext = window.AudioContext, heard = new Map();
-    let listener, mixer, voice, voiceOut, speaking = null;
+    let listener, calls, pages, voice, voiceOut, speaking = null, callAt = 0;
+    // Tracks that carry Scold's own voice, copies included, so it never listens to itself.
+    const own = new WeakSet(), copy = MediaStreamTrack.prototype.clone, copyAll = MediaStream.prototype.clone;
+    MediaStreamTrack.prototype.clone = function () { const made = copy.call(this); if (own.has(this)) own.add(made); return made; };
+    MediaStream.prototype.clone = function () { const made = copyAll.call(this); if (this.getAudioTracks().some(track => own.has(track))) made.getAudioTracks().forEach(track => own.add(track)); return made; };
+    const loud = samples => { let sum = 0; for (const value of samples) sum += value * value; return Math.sqrt(sum / samples.length) > 0.0005; };
     const ready = () => {
       if (listener) return;
       listener = new RealContext({ sampleRate: RATE }); listener.__scold = true;
-      mixer = listener.createGain();
-      const reader = listener.createScriptProcessor(2048, 1, 1), silent = listener.createGain(); silent.gain.value = 0;
+      calls = listener.createGain(); pages = listener.createGain();
+      for (const bus of [calls, pages]) { bus.channelCount = 1; bus.channelCountMode = 'explicit'; }
+      const both = listener.createChannelMerger(2); calls.connect(both, 0, 0); pages.connect(both, 0, 1);
+      const reader = listener.createScriptProcessor(2048, 2, 1), silent = listener.createGain(); silent.gain.value = 0;
       reader.onaudioprocess = event => {
-        const input = event.inputBuffer.getChannelData(0), out = new Int16Array(input.length);
+        // A call can carry a silent track while its sound is played by the page itself. Whichever speaks is heard, never both at once.
+        const call = event.inputBuffer.getChannelData(0), page = event.inputBuffer.getChannelData(1);
+        if (loud(call)) callAt = Date.now();
+        const input = Date.now() - callAt < 3000 || !loud(page) ? call : page, out = new Int16Array(input.length);
         for (let i = 0; i < input.length; i++) out[i] = Math.max(-1, Math.min(1, input[i])) * 32767;
         const bytes = new Uint8Array(out.buffer); let text = '';
         for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
         report({ type: 'audio', data: btoa(text) });
       };
-      mixer.connect(reader); reader.connect(silent); silent.connect(listener.destination);
+      both.connect(reader); reader.connect(silent); silent.connect(listener.destination);
     };
     const speaker = () => {
       if (!voice) { voice = new RealContext(); voice.__scold = true; voiceOut = voice.createMediaStreamDestination(); }
@@ -29,19 +39,16 @@ function meetingAudio(label) {
     };
     home.__scoldMeeting = {
       hear(stream, kind) {
-        if (!stream.getAudioTracks().length || heard.has(stream.getAudioTracks()[0].id)) return;
-        // Page sound is only used where a service does not send ordinary call tracks.
-        if (kind === 'page' && [...heard.values()].some(item => item.kind === 'call')) return;
+        if (!stream.getAudioTracks().length || heard.has(stream.getAudioTracks()[0].id) || own.has(stream.getAudioTracks()[0])) return;
         ready(); void listener.resume();
-        if (kind === 'call') for (const [id, item] of heard) if (item.kind === 'page') { item.source.disconnect(); heard.delete(id); }
         const track = stream.getAudioTracks()[0], source = listener.createMediaStreamSource(new MediaStream([track]));
         // Chromium only delivers a remote track that some element is playing.
-        const player = new Audio(); player.muted = true; player.srcObject = new MediaStream([track]); void player.play().catch(() => {});
-        source.connect(mixer); heard.set(track.id, { source, kind, player });
+        const player = new Audio(); player.muted = true; player.__scoldPlayer = true; player.srcObject = new MediaStream([track]); void player.play().catch(() => {});
+        source.connect(kind === 'call' ? calls : pages); heard.set(track.id, { source, kind, player });
         track.addEventListener('ended', () => { source.disconnect(); heard.delete(track.id); });
         report({ type: 'hearing', kind });
       },
-      microphone: () => { const out = speaker(); void voice.resume(); return out.stream.getAudioTracks()[0].clone(); },
+      microphone: () => { const out = speaker(); void voice.resume(); own.add(out.stream.getAudioTracks()[0]); return out.stream.getAudioTracks()[0].clone(); },
       async say(id, data) {
         speaker(); await voice.resume();
         const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0)), sound = await voice.decodeAudioData(bytes.buffer);
@@ -72,6 +79,15 @@ function meetingAudio(label) {
     Wrapped.prototype = Real.prototype; Object.setPrototypeOf(Wrapped, Real); Wrapped.__scold = true;
     window.RTCPeerConnection = Wrapped;
     if (window.webkitRTCPeerConnection) window.webkitRTCPeerConnection = Wrapped;
+  }
+  // Some pages play the others through a sound element that no call track leads to.
+  const plays = window.HTMLMediaElement && Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject');
+  if (plays?.set && !HTMLMediaElement.prototype.__scold) {
+    HTMLMediaElement.prototype.__scold = true;
+    Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', { ...plays, set(stream) {
+      plays.set.call(this, stream);
+      if (!this.__scoldPlayer && stream instanceof MediaStream) for (const track of stream.getAudioTracks()) shared.hear(new MediaStream([track]), 'page');
+    } });
   }
   if (window.AudioNode && !AudioNode.prototype.__scold) {
     const connect = AudioNode.prototype.connect, taps = new WeakMap();

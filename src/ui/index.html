@@ -464,10 +464,11 @@
   <dialog id="attend-dialog" class="app-dialog" aria-labelledby="attend-title">
     <div class="dialog-heading"><h2 id="attend-title">Send Scold to a meeting</h2><button type="button" id="attend-close" class="dialog-close" aria-label="Close">×</button></div>
     <form id="attend-form">
-      <p>Scold joins for you, says it is your AI assistant, writes down what is said and answers when someone asks it by name.</p>
+      <p>Scold joins for you, says it is your AI assistant, writes down what is said and answers their questions.</p>
       <label id="attend-link-row">Meeting link<input id="attend-link" maxlength="3000" placeholder="Google Meet, Teams or Zoom link" autocomplete="off"></label>
       <label>Your name<input id="attend-user" maxlength="60" autocomplete="name" required></label>
       <label>What Scold may tell people<textarea id="attend-brief" maxlength="6000" rows="4" placeholder="For example: the design is finished, the report comes on Thursday, I can meet on Friday after 2."></textarea></label>
+      <label>Scold answers<select id="attend-answers"><option value="any">Any question (best for one-to-one calls)</option><option value="named">Only when it hears “Scold” or my name (best for groups)</option></select></label>
       <details><summary>Sign in and other names</summary>
         <p>Some meetings only let members in. Sign in once yourself; Scold never sees your password.</p>
         <div class="attend-buttons"><button type="button" id="attend-sign-google">Google</button><button type="button" id="attend-sign-microsoft">Microsoft</button><button type="button" id="attend-sign-zoom">Zoom</button></div>
@@ -479,6 +480,7 @@
     </form>
     <section id="attend-live" hidden>
       <p id="attend-state" role="status"></p>
+      <p id="attend-ears" hidden></p>
       <div id="attend-controls" class="attend-buttons"><button type="button" id="attend-catch">Catch me up</button><button type="button" id="attend-mute" aria-pressed="false">Only listen</button><button type="button" id="attend-leave" class="danger-button">Leave meeting</button></div>
       <p id="attend-summary" role="status" hidden></p>
       <div id="attend-waiting" hidden><h3>Waiting for your answer</h3><ul id="attend-questions"></ul></div>

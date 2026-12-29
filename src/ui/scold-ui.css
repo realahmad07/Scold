@@ -230,7 +230,10 @@ body.app-body { background: linear-gradient(180deg, #fbfaff 0%, #f1ecff 100%); }
 #attend-dialog #attend-form .attend-check input { flex: none; width: auto; margin: 3px 0 0; }
 #attend-link-row[hidden] { display: none !important; }
 .attend-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-#attend-state { font-weight: 600; }
+#attend-state { font-weight: 600; margin-bottom: 4px; }
+#attend-ears { position: relative; margin: 0 0 12px; padding-left: 16px; font-size: 13px; color: var(--muted); }
+#attend-ears::before { content: ""; position: absolute; left: 0; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: #b9b0d6; }
+#attend-ears[data-state="ok"]::before { background: #3f9d6a; } #attend-ears[data-state="fix"]::before { background: #c4672a; }
 #attend-lines { max-height: 300px; overflow: auto; margin: 12px 0; padding: 0; list-style: none; font-size: 13px; }
 #attend-lines li { padding: 7px 10px; border-radius: 10px; overflow-wrap: anywhere; }
 #attend-lines .said-by-scold { background: var(--accent-soft); }

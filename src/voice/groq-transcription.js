@@ -130,19 +130,23 @@ async function withEachKey(keys, provider, attempt, now = Date.now) {
 // Writes down meeting sound with whichever saved speech service answers.
 function createTranscriber(keys, request = fetch) {
   const service = () => ['gemini', 'groq'].find(name => keys.configured?.(name)) || '';
-  const groq = (audio, signal) => withEachKey(keys, 'groq', async key => {
+  const groq = (audio, signal, names = []) => withEachKey(keys, 'groq', async key => {
+    // Whisper spells names the way they appear in this hint.
+    const body = transcriptionRequest(audio, 'auto', true); if (names.length) body.append('prompt', names.join(', ') + '.');
     const response = await request('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + key },
-      body: transcriptionRequest(audio, 'auto', true), redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) });
+      body, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) });
     if (!response.ok) throw Object.assign(new Error('Groq transcription failed (HTTP ' + response.status + ').'), { nextKey: [401, 403, 429].includes(response.status) });
-    return parseTranscription(await response.json());
+    const result = parseTranscription(await response.json()), bare = value => String(value).toLowerCase().replace(/[^\p{L}\p{M}]+/gu, ' ').trim();
+    // Over silence it sometimes repeats the hint itself.
+    return names.length && bare(result.text) === bare(names.join(' ')) ? { ...result, text: '' } : result;
   });
   const transcribe = async (audio, signal, expected = []) => {
     const names = expected.map(name => String(name).replace(/[^\p{L}\p{M}\s.'-]/gu, '').trim().slice(0, 60)).filter(Boolean).slice(0, 10);
     const first = service();
     if (!first) throw new Error('Add a Gemini or Groq key in Settings first. Scold needs one to hear a meeting.');
-    if (first === 'groq') return groq(audio, signal);
-    try { return await withEachKey(keys, 'gemini', key => transcribeWithGemini({ audio, language: 'auto', key, signal, attemptMs: 15000, names })); }
-    catch (error) { if (signal?.aborted || !keys.configured?.('groq')) throw error; return groq(audio, signal); }
+    if (first === 'groq') return groq(audio, signal, names);
+    try { return await withEachKey(keys, 'gemini', key => transcribeWithGemini({ audio, language: 'auto', key, signal, attemptMs: 5000, names })); }
+    catch (error) { if (signal?.aborted || !keys.configured?.('groq')) throw error; return groq(audio, signal, names); }
   };
   return { service, transcribe };
 }

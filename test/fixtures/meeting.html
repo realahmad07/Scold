@@ -25,13 +25,15 @@ async function start() {
   b.ontrack = e => {
     if (window.recorder) return;
     window.recorder = new MediaRecorder(new MediaStream([e.track])); window.chunks = []; recorder.ondataavailable = x => chunks.push(x.data); recorder.start(500);
-    const player = new Audio(); player.muted = true; player.srcObject = new MediaStream([e.track]); player.play();
+    const player = new Audio(); player.__scoldPlayer = true; player.muted = true; player.srcObject = new MediaStream([e.track]); player.play();
     const meter = context.createAnalyser(), samples = new Float32Array(1024); context.createMediaStreamSource(new MediaStream([e.track])).connect(meter); window.loudMs = 0;
     setInterval(() => { meter.getFloatTimeDomainData(samples); if (Math.sqrt(samples.reduce((s, v) => s + v * v, 0) / 1024) > 0.01) window.loudMs += 100; }, 100);
   };
   await a.setLocalDescription(await a.createOffer()); await b.setRemoteDescription(a.localDescription);
   await b.setLocalDescription(await b.createAnswer()); await a.setRemoteDescription(b.localDescription);
   window.sayAsOther = async data => { const sound = await context.decodeAudioData(Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer), source = context.createBufferSource(); source.buffer = sound; source.connect(out); source.start(); return sound.duration; };
+  // Some services play the others through the page while the call's own track stays silent.
+  window.sayOnPage = async data => { const sound = await context.decodeAudioData(Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer), source = context.createBufferSource(); source.buffer = sound; source.connect(context.destination); source.start(); return sound.duration; };
   show('<button aria-label="Leave call">Leave</button><button aria-label="Turn on microphone">Mic</button><p>In the call</p>');
   window.inCall = true;
 }
