@@ -80,7 +80,7 @@ function registerMeetingAssistant(ipcMain, { keys, readSettings, modelKey, agent
       send('fluffy:meeting-assistant', value);
     } });
   const active = () => !['idle', 'ended', 'failed'].includes(assistant.status().state);
-  const setup = () => ({ user: saved().user || '', others: saved().others || '', brief: saved().brief || '', agreed: saved().agreed === destination().id, destination: destination(), session: assistant.status(), unwritten: active() ? '' : readDraft()?.title || '' });
+  const setup = () => ({ user: saved().user || '', others: saved().others || '', brief: saved().brief || '', answers: saved().answers || 'any', agreed: saved().agreed === destination().id, destination: destination(), session: assistant.status(), unwritten: active() ? '' : readDraft()?.title || '' });
   const handlers = {
     setup,
     status: () => assistant.status(),
@@ -90,8 +90,8 @@ function registerMeetingAssistant(ipcMain, { keys, readSettings, modelKey, agent
       const target = values.meetingId ? joinTarget(values.meetingId) : null;
       if (values.meetingId && !target) throw new Error('This meeting is not in its join window. Refresh the calendar and try again.');
       if (!destination().ready) throw new Error('Add a Gemini or Groq key in Settings first. Scold needs one to hear a meeting.');
-      const result = await assistant.join({ link: target?.joinUrl || values.link, user: values.user, others: values.others, brief: values.brief, title: values.title, consent: values.consent });
-      agentState.data.preferences.meetingAssistant = { user: String(values.user).trim().slice(0, 60), others: String(values.others || '').slice(0, 300), brief: String(values.brief || '').slice(0, 6000), agreed: destination().id };
+      const result = await assistant.join({ link: target?.joinUrl || values.link, user: values.user, others: values.others, brief: values.brief, title: values.title, answers: values.answers, consent: values.consent });
+      agentState.data.preferences.meetingAssistant = { user: String(values.user).trim().slice(0, 60), others: String(values.others || '').slice(0, 300), brief: String(values.brief || '').slice(0, 6000), answers: values.answers === 'named' ? 'named' : 'any', agreed: destination().id };
       agentState.save();
       return result;
     },

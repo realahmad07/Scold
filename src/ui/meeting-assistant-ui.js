@@ -26,6 +26,9 @@ if (typeof document !== 'undefined' && document.querySelector('#attend-dialog'))
     box('form').hidden = busy; box('live').hidden = !busy && !session.lines.length;
     box('state').textContent = session.message || ''; box('controls').hidden = !busy; box('say-form').hidden = session.state !== 'in-call';
     box('mute').textContent = session.muted ? 'Let Scold answer' : 'Only listen'; box('mute').setAttribute('aria-pressed', String(!!session.muted));
+    const ears = session.speaking ? ['ok', 'Scold is speaking.'] : session.thinking ? ['ok', 'Scold is thinking about an answer…'] : { none: ['fix', 'No sound from the call has reached Scold yet. Ask the others to unmute and say something.'], quiet: ['new', 'Listening. Nobody is speaking right now.'],
+      sound: ['ok', 'Hearing someone speak…'], writing: ['ok', 'Writing down what was said…'], trouble: ['fix', 'Scold hears the call but cannot turn it into text: ' + session.trouble] }[session.ears];
+    box('ears').hidden = !ears; if (ears) { box('ears').dataset.state = ears[0]; box('ears').textContent = ears[1]; }
     document.querySelector('#attend-open').classList.toggle('in-meeting', busy);
     showNotes(busy ? null : session.notes);
     if (session.notes && !busy) { box('form').hidden = again !== session.id; box('unwritten').hidden = true; }
@@ -48,6 +51,7 @@ if (typeof document !== 'undefined' && document.querySelector('#attend-dialog'))
     const setup = await window.fluffy.meetingAssistant('setup');
     for (const name of ['user', 'others', 'brief']) if (!box(name).value) box(name).value = setup[name];
     if (!box('user').value) box('user').value = (await window.fluffy.getSettings()).userName || '';
+    box('answers').value = setup.answers;
     if (values.link) box('link').value = values.link;
     if (values.brief) box('brief').value = values.brief;
     box('hears').textContent = setup.destination.hears || 'the speech service you choose in Settings'; box('thinks').textContent = setup.destination.thinks;
@@ -65,7 +69,7 @@ if (typeof document !== 'undefined' && document.querySelector('#attend-dialog'))
   const join = async () => {
     if (!box('consent').checked) throw new Error('Tick the box about how the meeting is processed first.');
     note(''); box('summary').hidden = true;
-    showSession(await window.fluffy.meetingAssistant('join', { link: box('link').value.trim(), meetingId, title: meetingTitle, user: box('user').value.trim(), others: box('others').value.trim(), brief: box('brief').value.trim(), consent: true }));
+    showSession(await window.fluffy.meetingAssistant('join', { link: box('link').value.trim(), meetingId, title: meetingTitle, user: box('user').value.trim(), others: box('others').value.trim(), brief: box('brief').value.trim(), answers: box('answers').value, consent: true }));
   };
   // Used by a chat or voice request. It joins at once only after the user has agreed before.
   globalThis.attendMeeting = async ({ link = '', brief = '' } = {}) => {

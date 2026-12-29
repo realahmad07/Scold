@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict');
 const { browserAddress, nextMove } = require('../src/meetings/meeting-join');
-const { addressed, safeReply, isEcho, decideReply } = require('../src/meetings/meeting-brain');
+const { addressed, isQuestion, safeReply, isEcho, decideReply } = require('../src/meetings/meeting-brain');
 const { createMeetingAssistant, wavFile } = require('../src/meetings/meeting-assistant');
 const { writeNotes, createSpeech } = require('../src/meetings/meeting-service');
 const button = (name, more = {}) => ({ name, id: '', tid: '', field: false, value: '', ...more }), field = (name, more = {}) => button(name, { field: true, ...more });
@@ -60,7 +60,7 @@ test('a refused promise is passed on to the user', async () => {
 
 function room({ heard = [], replies = {}, options = {}, onOpen = () => {}, speech = async () => Buffer.alloc(200), notes = async () => ({ id: 'n1' }), transcribe } = {}) {
   let send, screen = page('https://meet.google.com/x', '', button('Leave call')); const spoken = [], pressed = [], queue = [...heard], written = [];
-  const assistant = createMeetingAssistant({ ...options, pollMs: 1, speech: async text => { const sound = await speech(text); spoken.push(text); return sound; }, model: async () => ({ settings: {}, key: '' }),
+  const assistant = createMeetingAssistant({ politeMs: 1, ...options, pollMs: 1, speech: async text => { const sound = await speech(text); spoken.push(text); return sound; }, model: async () => ({ settings: {}, key: '' }),
     transcribe: transcribe || (async () => ({ text: queue.shift() || '' })), reply: async (_s, _k, { heard: text, recent }) => ({ recent, answer: false, say: '', passOn: '', ...replies[text] }), makeNotes: async note => { written.push(note); return notes(note); },
     openPage: async options => { onOpen(); send = options.onEvent; return { look: async () => { if (!screen) throw Error('closed'); return screen; }, act: async index => { pressed.push(screen.controls[index].name); return true; },
       say: async id => { setTimeout(() => send({ type: 'spoken', id }), 2); return 0.01; }, hush: async () => true, close: async () => {} }; } });
@@ -162,4 +162,34 @@ test('notes asked for in the call are confirmed, and private notes are never spo
   const before = call.spoken.length; call.assistant.mark('Ask about the price later'); await call.assistant.leave();
   assert.equal(call.spoken.length, before);
   assert.match(written.transcript, /Sara sends the budget/); assert.match(written.transcript, /Private note from Ahmad Raza, not said aloud: Ask about the price later/);
+});
+
+test('a question without a name is answered, unless only named questions were asked for', async () => {
+  const question = 'When will it be ready?', heard = ['It is cold today.', question], replies = { [question]: { answer: true, say: 'On Friday.' } };
+  for (const [answers, count] of [['any', 2], ['named', 1]]) {
+    const it = room({ heard, replies }); await it.assistant.join({ ...details, answers }); await settle();
+    assert.match(it.spoken[0], answers === 'any' ? /just ask me/ : /say my name/);
+    await it.talk(); assert.equal(it.spoken.length, 1); await it.talk(); await settle(); assert.equal(it.spoken.length, count, answers); await it.assistant.leave();
+  }
+  for (const text of ['Can you tell us the price', 'ye kab tak ho jayega', 'یہ کب تیار ہوگا', 'यह कब तैयार होगा', 'Hello?']) assert.ok(isQuestion(text), text);
+  for (const text of ['I sent it yesterday.', 'Thanks, that works.']) assert.ok(!isQuestion(text), text);
+});
+
+test('its name is recognised when it is misheard or written in another script', () => {
+  for (const text of ['Hey school, what is the plan', 'Cold, can you hear me?', 'اسکولڈ، یہ کب ہوگا', 'स्कोल्ड यह कब होगा']) assert.equal(addressed(text, { user: 'Ahmad' }), 'yes', text);
+  for (const text of ['My school is closed', 'It got cold, so we left']) assert.equal(addressed(text, { user: 'Ahmad' }), 'no', text);
+});
+
+test('shows whether it hears the call and says why it cannot write it down', async () => {
+  const it = room({ transcribe: async () => { throw Error('Gemini quota or rate limit reached.'); } });
+  await it.assistant.join(details); await settle(); assert.equal(it.assistant.status().ears, 'none');
+  await it.talk(); assert.equal(it.assistant.status().ears, 'trouble'); assert.match(it.assistant.status().trouble, /quota/); await it.assistant.leave();
+});
+
+test('a quiet AI service is asked again, and people are told when no answer comes', async () => {
+  let asked = 0; const quiet = async () => { if (!asked++) throw Error('The model did not respond within 5 seconds.'); return '{"answer":true,"say":"On Friday.","passOn":""}'; };
+  assert.equal((await decideReply({}, '', { user: 'Ahmad', recent: [], heard: 'When?', open: true }, null, quiet)).say, 'On Friday.'); assert.equal(asked, 2);
+  const question = 'Scold, when is it ready?', it = room({ heard: [question], replies: { get [question]() { throw Error('used up'); } } });
+  await it.assistant.join(details); await settle(); await it.talk(); await settle();
+  assert.match(it.spoken[1], /can’t answer that right now/); assert.equal(it.assistant.status().passOn[0].text, question); await it.assistant.leave();
 });

@@ -1,10 +1,10 @@
 'use strict';
 // Attends one meeting at a time in Scold's own browser window: joins, introduces itself,
-// writes down what is said, answers when it is asked by name, and leaves notes behind.
+// writes down what is said, answers questions, and leaves notes behind.
 const { randomUUID } = require('node:crypto');
 const { createSegmenter } = require('../voice/voice-segments');
 const { browserAddress, nextMove, unmuteControl, leaveControl } = require('./meeting-join');
-const { addressed, isEcho, introduction, decideReply, commandFor } = require('./meeting-brain');
+const { addressed, isQuestion, isEcho, introduction, decideReply, commandFor } = require('./meeting-brain');
 const RATE = 16000, FRAME = 512;
 function wavFile(samples) {
   const data = Buffer.alloc(44 + samples.length * 2);
@@ -21,10 +21,13 @@ const helpText = {
   waiting: 'Waiting for the host to let Scold in.', denied: 'The meeting did not let Scold in.', reconnecting: 'The connection dropped. Joining again…', opening: 'Opening the meeting…', joining: 'Joining…'
 };
 function createMeetingAssistant({ openPage, transcribe, speech, reply = decideReply, model, makeNotes, summarize, keep = () => {}, onQuestion = () => {}, onUpdate = () => {}, now = Date.now,
-  wait = ms => new Promise(resolve => setTimeout(resolve, ms)), pollMs = 1000, joinMinutes = 10, quietMinutes = 25, maxHours = 4, keepEveryMs = 10000, lostLooks = 20 }) {
+  wait = ms => new Promise(resolve => setTimeout(resolve, ms)), pollMs = 1000, joinMinutes = 10, quietMinutes = 25, maxHours = 4, keepEveryMs = 10000, lostLooks = 20, politeMs = 500 }) {
   let current = null;
+  // Shown to the user, so silence is never a riddle: is there sound, and is it being written down?
+  const earsOf = item => item.state !== 'in-call' ? '' : item.trouble ? 'trouble' : !item.hearing ? 'none' : now() - item.soundAt < 1500 ? 'sound' : item.writing ? 'writing' : 'quiet';
+  const listen = item => { const ears = earsOf(item); if (ears !== item.ears) { item.ears = ears; tell(); } };
   const view = item => item ? { id: item.id, state: item.state, message: item.message, provider: item.provider, title: item.title, muted: item.muted, startedAt: item.startedAt,
-    lines: item.lines.slice(-80), passOn: item.passOn.filter(entry => !entry.answered).slice(-30), noteId: item.noteId || '', notes: item.notes || null, hearing: item.hearing, speaking: !!item.saying } : { state: 'idle', message: '', lines: [], passOn: [] };
+    lines: item.lines.slice(-80), passOn: item.passOn.filter(entry => !entry.answered).slice(-30), noteId: item.noteId || '', notes: item.notes || null, hearing: item.hearing, ears: earsOf(item), trouble: item.trouble, thinking: !!item.thinking, speaking: !!item.saying } : { state: 'idle', message: '', lines: [], passOn: [] };
   const status = () => view(current);
   const tell = () => onUpdate(status());
   const set = (item, state, message = '') => { if (item.state === state && item.message === message) return; item.state = state; item.message = message; tell(); };
@@ -48,12 +51,13 @@ function createMeetingAssistant({ openPage, transcribe, speech, reply = decideRe
     let at = 0;
     for (; at + FRAME <= samples.length; at += FRAME) {
       const result = item.segments.feed(samples.slice(at, at + FRAME));
+      if (item.segments.talking) item.soundAt = now();
       item.talkMs = item.segments.talking ? item.talkMs + FRAME / RATE * 1000 : 0;
       // Someone started talking over the assistant: stop and listen.
       if (item.saying && !item.saying.intro && item.talkMs > 900) { item.saying.done(false); void item.page.hush().catch(() => {}); }
       if (result.phrase) { item.waiting.push(result.phrase.samples); void drain(item); }
     }
-    item.rest = samples.slice(at);
+    item.rest = samples.slice(at); listen(item);
   }
   // Phrases that arrive while one is being written down are sent together, so a lively
   // conversation needs few requests.
@@ -65,9 +69,10 @@ function createMeetingAssistant({ openPage, transcribe, speech, reply = decideRe
         const batch = []; let length = 0;
         while (item.waiting.length && (!batch.length || length + item.waiting[0].length < RATE * 28)) { length += item.waiting[0].length; batch.push(item.waiting.shift()); }
         let text = '';
-        try { text = (await transcribe(wavFile(joinAudio(batch)), item.abort.signal, ['Scold', item.user.split(' ')[0], ...item.others.split(',')])).text; item.deaf = 0; }
+        try { text = (await transcribe(wavFile(joinAudio(batch)), item.abort.signal, ['Scold', item.user.split(' ')[0], ...item.others.split(',')])).text; item.deaf = 0; item.trouble = ''; }
         catch (error) {
           if (item.abort.signal.aborted) return;
+          item.trouble = String(error.message).slice(0, 160); tell();
           if (++item.deaf <= 2) { item.waiting.unshift(joinAudio(batch).slice(-RATE * 28)); await wait(4000 * item.deaf); continue; }
           item.lines.push({ at: now(), who: 'note', text: 'Part of the meeting could not be written down: ' + String(error.message).slice(0, 160) }); item.deaf = 0; tell();
         }
@@ -75,7 +80,7 @@ function createMeetingAssistant({ openPage, transcribe, speech, reply = decideRe
         item.lastHeard = now(); add(item, 'meeting', text);
         void consider(item, text);
       }
-    } finally { item.writing = false; }
+    } finally { item.writing = false; listen(item); }
   }
   async function consider(item, text) {
     if (finished.has(item.state)) return;
@@ -95,18 +100,29 @@ function createMeetingAssistant({ openPage, transcribe, speech, reply = decideRe
     const call = addressed(text, { user: item.user, others: item.others });
     // Straight after an answer, a follow-up question often leaves the name out.
     const followUp = call === 'no' && item.answeredAt && now() - item.answeredAt < 20000 && /\?\s*$/.test(text);
-    if (call === 'no' && !followUp) return;
+    if (call === 'no' && !followUp) {
+      if (item.answers === 'named' || !isQuestion(text) || item.holding) return;
+      // Nobody was named. Let the speaker finish, and let somebody else answer first.
+      const line = item.lines.at(-1), asked = now(); item.holding = true;
+      try { for (let i = 0; i < 20; i++) { await wait(politeMs); if (!item.segments.talking && !item.waiting.length && !item.writing) break; } }
+      finally { item.holding = false; }
+      if (item.state !== 'in-call' || item.answeredAt >= asked) return;
+      text = item.lines.slice(item.lines.lastIndexOf(line)).filter(entry => entry.who === 'meeting').map(entry => entry.text).join(' ').slice(-1200) || text;
+    }
     if (item.thinking) { item.next = text; return; }
-    item.thinking = true;
+    item.thinking = true; tell();
     try {
       const { settings, key } = await model();
-      const result = await reply(settings, key, { user: item.user, brief: item.brief, heard: text, certain: call === 'yes',
+      const result = await reply(settings, key, { user: item.user, brief: item.brief, heard: text, certain: call === 'yes', open: call === 'no',
         recent: item.lines.slice(-400, -1).filter(line => !['note', 'user'].includes(line.who)).map(line => (line.who === 'scold' ? 'Scold: ' : 'Someone: ') + line.text) }, item.abort.signal);
       // While it only listens, a question for the user still reaches the user.
       ask(item, result.passOn || (item.muted && result.answer ? text.slice(0, 400) : ''));
+      for (let i = 0; i < 200 && item.saying && !item.muted; i++) await wait(100);
       if (result.answer && !item.muted) { await say(item, result.say); item.answeredAt = now(); }
-    } catch (error) { if (!item.abort.signal.aborted) { ask(item, text.slice(0, 400)); add(item, 'note', 'Scold could not answer: ' + String(error.message).slice(0, 160)); } }
-    finally { item.thinking = false; const next = item.next; item.next = ''; if (next) void consider(item, next); }
+    } catch (error) { if (!item.abort.signal.aborted) { ask(item, text.slice(0, 400)); add(item, 'note', 'Scold could not answer: ' + String(error.message).slice(0, 160));
+      // Silence would look as if nobody had listened.
+      if (!item.muted && !item.saying && now() - item.sorryAt > 60000) { item.sorryAt = now(); await say(item, 'Sorry, I can’t answer that right now. I’ll pass it on to ' + item.user.split(' ')[0] + '.').catch(() => {}); } } }
+    finally { item.thinking = false; tell(); const next = item.next; item.next = ''; if (next) void consider(item, next); }
   }
   async function say(item, text, intro = false) {
     const sound = await speech(text);
@@ -148,12 +164,12 @@ function createMeetingAssistant({ openPage, transcribe, speech, reply = decideRe
         const next = nextMove(page, { provider: item.provider, name: item.shownName, done: item.done });
         if (next.move) { item.done.set(next.move.key, (item.done.get(next.move.key) || 0) + 1); await item.page.act(next.move.index, next.move.value); }
         if (next.state === 'in-call') {
-          item.lost = 0;
+          item.lost = 0; listen(item);
           if (!item.joinedAt || item.returnBy) {
             const back = !!item.returnBy; item.returnBy = 0;
             item.joinedAt ||= now(); item.lastHeard = now(); set(item, 'in-call', 'In the meeting.'); if (back) add(item, 'note', 'The connection dropped and Scold joined again. Some words may be missing.');
             // People must know who is listening. Without the introduction Scold does not stay.
-            void say(item, introduction(item.user), true).then(ok => { if (ok) { item.introduced = true; } })
+            void say(item, introduction(item.user, item.answers !== 'named'), true).then(ok => { if (ok) { item.introduced = true; } })
               .catch(error => leaveNow(item, 'failed', 'Scold left because it could not introduce itself: ' + String(error.message).slice(0, 160)));
           }
         } else if (['ended', 'denied'].includes(next.state)) return await finish(item, next.state === 'denied' ? 'failed' : 'ended', next.state === 'denied' ? helpText.denied : 'The meeting ended.');
@@ -183,7 +199,7 @@ function createMeetingAssistant({ openPage, transcribe, speech, reply = decideRe
   }
   return {
     status,
-    async join({ link, user, others = '', brief = '', title = '', consent }) {
+    async join({ link, user, others = '', brief = '', title = '', answers = 'any', consent }) {
       if (consent !== true) throw new Error('Confirm how the meeting is processed first.');
       if (current && !finished.has(current.state)) throw new Error('Scold is already in a meeting. Leave it first.');
       const name = String(user || '').replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -192,7 +208,7 @@ function createMeetingAssistant({ openPage, transcribe, speech, reply = decideRe
       current = { id: randomUUID(), state: 'opening', message: helpText.opening, provider, url, user: name, shownName: ('Scold, AI assistant for ' + name).slice(0, 60), others: String(others).slice(0, 300), brief: String(brief).slice(0, 6000),
         title: String(title || '').trim().slice(0, 160) || 'Meeting on ' + new Date(now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
         startedAt: now(), joinedAt: 0, lastHeard: now(), done: new Map(), lines: [], passOn: [], waiting: [], said: [], rest: new Float32Array(0), segments: createSegmenter({ silenceMs: 700, maxMs: 24000 }),
-        talkMs: 0, deaf: 0, lost: 0, returns: 0, returnBy: 0, mutedBy: '', muted: false, hearing: false, abort: new AbortController() };
+        answers: answers === 'named' ? 'named' : 'any', soundAt: 0, ears: '', trouble: '', holding: false, answeredAt: 0, sorryAt: -Infinity, talkMs: 0, deaf: 0, lost: 0, returns: 0, returnBy: 0, mutedBy: '', muted: false, hearing: false, abort: new AbortController() };
       tell(); void attend(current);
       return status();
     },

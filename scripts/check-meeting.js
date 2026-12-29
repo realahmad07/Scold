@@ -29,7 +29,7 @@ async function main() {
   const room = createMeetingWindow({ userDataPath: () => profile, executable, allow: () => true, extraArgs: windows ? [] : ['--headless=new', '--no-sandbox', '--no-proxy-server'] });
   const assistant = createMeetingAssistant({
     openPage: options => room.open({ ...options, url: place }), speech: async text => speak(text),
-    transcribe: async audio => { heard.push(audio.byteLength ?? audio.length); return { text: 'Scold, when is the report due?' }; },
+    transcribe: async audio => { heard.push(audio.byteLength ?? audio.length); return { text: heard.length === 1 ? 'Scold, when is the report due?' : 'And where will it be held?' }; },
     model: async () => ({ settings: {}, key: '' }), makeNotes: async () => ({ id: 'check' }),
     reply: async (_settings, _key, { heard: text }) => ({ answer: true, say: 'The report is due on Thursday.', passOn: '', text }) });
   const page = code => room.controller().evaluate(code), passed = text => console.log('ok - ' + text);
@@ -45,7 +45,12 @@ async function main() {
     await until(() => heard.length, 'the question to arrive'); assert.ok(heard[0] > 16000, 'about a second of sound arrived');
     await until(() => assistant.status().lines.some(line => line.who === 'scold' && /Thursday/.test(line.text)), 'an answer'); await until(async () => await page('window.loudMs') > before + 500, 'the answer to be heard');
     passed('hears a question and answers into the call');
-    await until(() => !assistant.status().speaking, 'the answer to end'); await assistant.leave();
+    await until(() => !assistant.status().speaking, 'the answer to end'); await wait(3500);
+    const count = heard.length, answers = () => assistant.status().lines.filter(line => line.who === 'scold').length, already = answers();
+    await page('sayOnPage(' + JSON.stringify(speak('And where will it be held?').toString('base64')) + ')');
+    await until(() => heard.length > count, 'sound that the page plays itself'); await until(() => answers() > already, 'an answer to a question without a name');
+    passed('hears sound the page plays while the call track is silent, and answers without being named');
+    await until(() => !assistant.status().speaking, 'the last answer to end'); await assistant.leave();
     assert.equal(assistant.status().state, 'ended', assistant.status().message); passed('leaves when told to');
   } finally {
     if (process.exitCode || assistant.status().state !== 'ended') console.log(JSON.stringify(assistant.status()));

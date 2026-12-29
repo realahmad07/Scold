@@ -1,6 +1,6 @@
 # Meeting assistant
 
-Scold can attend a Google Meet, Microsoft Teams or Zoom meeting for you. It joins as your AI assistant, writes down what is said, answers when someone asks it by name, and tells you afterwards what needs your decision.
+Scold can attend a Google Meet, Microsoft Teams or Zoom meeting for you. It joins as your AI assistant, writes down what is said, answers questions, and tells you afterwards what needs your decision.
 
 > **How far this is tested.** The whole path (joining, hearing, answering, leaving) is checked in a real browser against a pretend meeting page with a true two-way call, on Linux and in the Windows checks. It has not been tested inside a live Google Meet, Teams or Zoom call. Those services change their pages without notice, so try it in a test meeting before you rely on it.
 >
@@ -10,10 +10,11 @@ Scold can attend a Google Meet, Microsoft Teams or Zoom meeting for you. It join
 
 1. Choose **Meeting** in the rail, or say "join this meeting for me" and give the link. For a meeting in your calendar, choose **Send Scold** in the calendar monitor.
 2. Enter your name and what Scold may tell people, for example "the report comes on Thursday". Scold answers only from this and from what was said in the meeting.
-3. Tick the notice about how the meeting is processed, then press **Join for me**.
-4. Follow the conversation in the same window. **Only listen** stops it answering, **Say it** speaks a message from you, and **Leave meeting** ends it. Closing Scold also leaves.
-5. When a question needs you, it appears under **Waiting for your answer**, and Windows shows a notice if you are in another app. Type your answer there and Scold says it as yours.
-6. **Catch me up** sums up the meeting so far.
+3. Choose when **Scold answers**: any question, which suits one-to-one calls, or only when it hears "Scold" or your name, which suits groups. Without a name it lets the speaker finish first, and stays quiet when the question was for somebody else.
+4. Tick the notice about how the meeting is processed, then press **Join for me**.
+5. Follow the conversation in the same window. The line under **In the meeting** shows whether Scold hears the call, and why it cannot write it down if something is wrong. **Only listen** stops it answering, **Say it** speaks a message from you, and **Leave meeting** ends it. Closing Scold also leaves.
+6. When a question needs you, it appears under **Waiting for your answer**, and Windows shows a notice if you are in another app. Type your answer there and Scold says it as yours.
+7. **Catch me up** sums up the meeting so far.
 
 When you ask by chat or voice, Scold joins at once only if you agreed to the notice before and there is nothing under **What Scold may tell people**. Otherwise it opens the window so that you can check the text first.
 
@@ -59,7 +60,7 @@ The sound of the meeting goes to your speech service (Gemini or Groq). The recen
 
 ## Speed
 
-In a live run with Gemini and a pretend meeting, the reply began 4.0 and 4.5 seconds after the question ended. Most of that is waiting for the end of the sentence, transcription and the model.
+In a live run with Gemini and a pretend meeting, the reply began 4.0 and 4.5 seconds after the question ended. Most of that is waiting for the end of the sentence, transcription and the model. When the AI service is slow it can take 10 seconds or more. If no answer comes, Scold says so and passes the question on.
 
 ## Files
 
